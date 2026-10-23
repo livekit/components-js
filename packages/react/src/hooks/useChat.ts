@@ -39,8 +39,7 @@ import { useConnectionState } from './useConnectionStatus';
  * ```
  * @public
  */
-export function useChat(options?: ChatOptions & { room?: Room; enabled?: boolean }) {
-  const enabled = options?.enabled ?? true;
+export function useChat(options?: ChatOptions & { room?: Room }) {
   const room = useEnsureRoom(options?.room);
   const { channelTopic, updateChannelTopic, messageEncoder, messageDecoder } = options ?? {};
   const connectionState = useConnectionState(room);
@@ -48,19 +47,12 @@ export function useChat(options?: ChatOptions & { room?: Room; enabled?: boolean
     () => connectionState === ConnectionState.Disconnected,
     [connectionState],
   ); // used to reset the messages on room disconnect
-  const setup = React.useMemo<ReturnType<typeof setupChat> | null>(
-    () =>
-      enabled
-        ? setupChat(room, { channelTopic, updateChannelTopic, messageEncoder, messageDecoder })
-        : null,
-    [room, channelTopic, updateChannelTopic, messageEncoder, messageDecoder, isDisconnected, enabled],
+  const setup = React.useMemo<ReturnType<typeof setupChat>>(
+    () => setupChat(room, { channelTopic, updateChannelTopic, messageEncoder, messageDecoder }),
+    [room, channelTopic, updateChannelTopic, messageEncoder, messageDecoder, isDisconnected],
   );
-  const isSending = useObservableState(setup?.isSendingObservable, false);
-  const chatMessages = useObservableState<ReceivedChatMessage[]>(setup?.messageObservable, []);
+  const isSending = useObservableState(setup.isSendingObservable, false);
+  const chatMessages = useObservableState<ReceivedChatMessage[]>(setup.messageObservable, []);
 
-  const disabledSend = React.useCallback(async (): Promise<never> => {
-    throw new Error('useChat: cannot send while disabled');
-  }, []);
-
-  return { send: setup?.send ?? disabledSend, chatMessages, isSending };
+  return { send: setup.send, chatMessages, isSending };
 }

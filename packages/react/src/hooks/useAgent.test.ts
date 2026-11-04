@@ -1,49 +1,44 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { DEFAULT_AGENT_CONNECT_TIMEOUT_MILLISECONDS, useAgentTimeoutIdStore } from './useAgent';
+import { describe, test, expect } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
 
-const TIMEOUT_MS = DEFAULT_AGENT_CONNECT_TIMEOUT_MILLISECONDS;
+import { useThread } from './useThread';
+import { useAgent } from './useAgent';
 
-beforeEach(() => {
-  vi.useFakeTimers();
-});
+describe('useAgent (call-less / text-mode thread)', () => {
+  test('a thread with no active call settles to idle and is not connected', () => {
+    const { result } = renderHook(() => {
+      // A non-TokenSourceConfigurable value is treated as a fixed source; no fetch happens here.
+      const thread = useThread({} as never, {});
+      const agent = useAgent(thread);
+      return { thread, agent };
+    });
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
-
-describe('useAgentTimeoutIdStore', () => {
-  test('ending a session early clears its timeout so it cannot fail the next session', () => {
-    const { result } = renderHook(() => useAgentTimeoutIdStore());
-
-    // Like useAgent's effect, hold on to the callbacks from the first render rather than reading
-    // the latest ones off result.current.
-    const { startAgentTimeout, clearAgentTimeout } = result.current;
-
-    // Start a session, end it after 5s, then start a new one at 6s.
-    act(() => startAgentTimeout(TIMEOUT_MS));
-    act(() => vi.advanceTimersByTime(5_000));
-    act(() => clearAgentTimeout());
-    act(() => vi.advanceTimersByTime(1_000));
-    act(() => startAgentTimeout(TIMEOUT_MS));
-
-    // When the first session's timer would have fired, nothing should have failed.
-    act(() => vi.advanceTimersByTime(TIMEOUT_MS - 6_000 + 1));
-    expect(result.current.agentTimeoutFailureReason).toBeNull();
-
-    // The second session's own timer should fire 6s later.
-    act(() => vi.advanceTimersByTime(6_000));
-    expect(result.current.agentTimeoutFailureReason).toBe('Agent did not join the room.');
+    expect(result.current.agent.state).toBe('idle');
+    expect(result.current.agent.isConnected).toBe(false);
+    expect(result.current.agent.isPending).toBe(false);
+    expect(result.current.agent.failureReasons).toBeNull();
   });
 
-  test('start and clear callbacks keep the same identity across renders', () => {
-    const { result } = renderHook(() => useAgentTimeoutIdStore());
-    const { startAgentTimeout, clearAgentTimeout } = result.current;
+  test('reflects the thread text-agent lifecycle (thinking / typing)', () => {
+    const { result } = renderHook(() => {
+      const thread = useThread({} as never, {});
+      const agent = useAgent(thread);
+      return { thread, agent };
+    });
 
-    act(() => result.current.startAgentTimeout(TIMEOUT_MS));
+    act(() => result.current.thread.internal.setTextAgentState('thinking'));
+    expect(result.current.agent.state).toBe('thinking');
+    expect(result.current.agent.isConnected).toBe(false);
 
-    expect(result.current.startAgentTimeout).toBe(startAgentTimeout);
-    expect(result.current.clearAgentTimeout).toBe(clearAgentTimeout);
+    act(() => result.current.thread.internal.setTextAgentState('typing'));
+    expect(result.current.agent.state).toBe('typing');
+    expect(result.current.agent.isConnected).toBe(false);
+
+    act(() => result.current.thread.internal.setTextAgentState('idle'));
+    expect(result.current.agent.state).toBe('idle');
+  });
+
+  test('throws when no thread (and no session) is available', () => {
+    expect(() => renderHook(() => useAgent())).toThrow(/No thread/);
   });
 });

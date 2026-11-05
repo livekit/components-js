@@ -1,71 +1,57 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { TrackInfo, TrackSource, TrackType } from '@livekit/protocol';
-import {
-  ConnectionState,
-  LocalTrackPublication,
-  ParticipantEvent,
-  Room,
-  TokenSource,
-  Track,
-} from 'livekit-client';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { useSession } from './useSession';
+import { describe, test, expect } from 'vitest';
+import * as React from 'react';
+import { renderHook } from '@testing-library/react';
+import { ConnectionState, TokenSourceConfigurable } from 'livekit-client';
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
+import { useThread } from './useThread';
+import { useSession } from './useSession';
+import { ThreadProvider } from '../components/ThreadProvider';
+
+describe('useSession (attached form)', () => {
+  test('attaches to an explicitly passed thread rather than creating one', () => {
+    // A non-TokenSourceConfigurable value is treated as a fixed source; no fetch happens here.
+    const { result } = renderHook(() => {
+      const thread = useThread({} as never, {});
+      const session = useSession(thread, {});
+      return { thread, session };
+    });
+
+    // The session reuses the passed thread (its back-reference points at the same instance).
+    expect(result.current.session.internal.thread).toBe(result.current.thread);
+    expect(result.current.session.connectionState).toBe(ConnectionState.Disconnected);
+    expect(result.current.session.isConnected).toBe(false);
+  });
+
+  test('resolves the thread from a Thread provider when none is passed', () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => {
+      const thread = useThread({} as never, {});
+      return React.createElement(ThreadProvider, { thread }, children);
+    };
+
+    const { result } = renderHook(() => useSession(), { wrapper });
+
+    expect(result.current.internal.thread).toBeDefined();
+    expect(result.current.connectionState).toBe(ConnectionState.Disconnected);
+  });
 });
 
-describe('useSession local screen share', () => {
-  test.each([false, true])(
-    'updates the track when screen sharing changes from %s',
-    async (initiallySharing) => {
-      const room = new Room();
-      room.state = ConnectionState.Connected;
-      vi.spyOn(room, 'prepareConnection').mockResolvedValue(undefined);
-      vi.spyOn(room, 'disconnect').mockResolvedValue(undefined);
+describe('useSession (argument-form guard)', () => {
+  test('throws if the argument form changes between renders', () => {
+    // A token source instance (without running its constructor) to flip the hook into the legacy form.
+    const bogusTokenSource = Object.create(TokenSourceConfigurable.prototype);
 
-      const participant = room.localParticipant;
-      const publication = new LocalTrackPublication(
-        Track.Kind.Video,
-        new TrackInfo({
-          sid: 'screen-share',
-          name: 'screen-share',
-          type: TrackType.VIDEO,
-          source: TrackSource.SCREEN_SHARE,
-        }),
-      );
-      if (initiallySharing) {
-        participant.trackPublications.set(publication.trackSid, publication);
-      }
+    const wrapper = ({ children }: { children: React.ReactNode }) => {
+      const thread = useThread({} as never, {});
+      return React.createElement(ThreadProvider, { thread }, children);
+    };
 
-      const tokenSource = TokenSource.literal({
-        serverUrl: 'wss://example.invalid',
-        participantToken: 'test-token',
-      });
-      const { result } = renderHook(() => useSession(tokenSource, { room }));
-      const initialCamera = result.current.local.cameraTrack;
-      const initialMicrophone = result.current.local.microphoneTrack;
-      expect(result.current.local.screenShareTrack?.publication).toBe(
-        initiallySharing ? publication : undefined,
-      );
+    const { rerender } = renderHook(
+      ({ legacy }: { legacy: boolean }) =>
+        // first render: attached (context thread); switching to a token source is the illegal change.
+        useSession(legacy ? (bogusTokenSource as never) : undefined),
+      { initialProps: { legacy: false }, wrapper },
+    );
 
-      await act(async () => {
-        if (initiallySharing) {
-          participant.trackPublications.delete(publication.trackSid);
-          participant.emit(ParticipantEvent.LocalTrackUnpublished, publication);
-        } else {
-          participant.trackPublications.set(publication.trackSid, publication);
-          participant.emit(ParticipantEvent.LocalTrackPublished, publication);
-        }
-      });
-
-      expect(result.current.local.screenShareTrack?.publication).toBe(
-        initiallySharing ? undefined : publication,
-      );
-      expect(result.current.local.cameraTrack).toBe(initialCamera);
-      expect(result.current.local.microphoneTrack).toBe(initialMicrophone);
-      expect(result.current.connectionState).toBe(ConnectionState.Connected);
-    },
-  );
+    expect(() => rerender({ legacy: true })).toThrow(/argument form must not change/);
+  });
 });

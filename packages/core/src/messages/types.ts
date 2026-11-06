@@ -15,6 +15,18 @@ type ReceivedMessageWithType<Type extends string, Metadata extends object = obje
   attributes?: Record<string, string>;
 } & Metadata;
 
+/**
+ * The sender of a message, as a first-class discriminated field rather than a stringly-typed attribute.
+ * `origin` is the discriminator (`user` / `agent`) and `role` is the matching chat role, locked to it.
+ * The third branch (`origin?: never`) keeps messages that predate this field assignable, so adding it is
+ * backwards compatible.
+ * @public
+ */
+export type MessageSender =
+  | { origin: 'user'; role: 'user' }
+  | { origin: 'agent'; role: 'assistant' }
+  | { origin?: never; role?: never };
+
 /** @private */
 type ReceivedChatMessageWithRequiredType = ReceivedMessageWithType<
   'chatMessage',
@@ -42,7 +54,7 @@ export enum ReceivedMessageStatus {
 /** Fields shared by every {@link ReceivedChatMessage} variant, regardless of status. */
 type ReceivedChatMessageCommon = Omit<ReceivedChatMessageWithRequiredType, 'type'> & {
   type?: 'chatMessage';
-};
+} & MessageSender;
 
 /** A message still arriving. */
 type ReceivedChatMessageStreaming = ReceivedChatMessageCommon & {
@@ -98,7 +110,8 @@ export type ReceivedUserTranscriptionMessage = ReceivedMessageWithType<
     message: string;
   }
 > &
-  TranscriptionStatusFields;
+  TranscriptionStatusFields &
+  MessageSender;
 
 export type ReceivedAgentTranscriptionMessage = ReceivedMessageWithType<
   'agentTranscript',
@@ -106,7 +119,8 @@ export type ReceivedAgentTranscriptionMessage = ReceivedMessageWithType<
     message: string;
   }
 > &
-  TranscriptionStatusFields;
+  TranscriptionStatusFields &
+  MessageSender;
 
 /** @beta */
 export type ReceivedMessage =

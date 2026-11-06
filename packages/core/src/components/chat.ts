@@ -32,8 +32,8 @@ export interface LegacyChatMessage extends ChatMessage {
   ignoreLegacy?: boolean;
 }
 
-// A type intersection rather than `interface extends`, because `ReceivedChatMessage`
-// is now a discriminated union and an interface can only extend an object type.
+// A type alias (not `interface extends`) because ReceivedChatMessage is a discriminated union (on the
+// message sender), which an interface cannot extend.
 export type LegacyReceivedChatMessage = ReceivedChatMessage & {
   ignoreLegacy?: boolean;
 };

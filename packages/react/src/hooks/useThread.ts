@@ -387,7 +387,11 @@ export function useThread(
     textTransport,
     messageStore,
     pageSize: historyPageSize,
-    agent: (unstableRestOptions as TokenSourceFetchOptions).agentName,
+    // Fetch every lane's items (no agent filter). A thread's items are keyed by the agent's *lane*
+    // (the a2a_session `partition_key`), not the dispatch `agentName` — e.g. the frontdesk example
+    // stores under lane `frontend` while agentName is `dentist`, so filtering by agentName returned
+    // nothing. Per-lane selection is a future concern (see the multi-agent note on useThreadMessages).
+    agent: undefined,
   });
   const { onThreadStarted } = history;
 

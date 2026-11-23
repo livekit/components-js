@@ -142,10 +142,6 @@ function mintToken(
       read: true,
       write: true,
     },
-    // A text turn streams into the thread's database, which the agent-store's stream API guards behind a
-    // project-wide `agentDatabase.create` grant (streams aren't scoped per-database yet). Without this,
-    // sending a message fails with "token may not use streams without the agentDatabase create grant".
-    agentDatabase: { create: true },
   };
 
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;

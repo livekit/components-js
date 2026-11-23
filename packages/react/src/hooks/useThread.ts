@@ -111,6 +111,12 @@ type ThreadStateCommon = {
      * becomes `internal.room` while attached). Used by `useSessionCall`.
      */
     registerCall: (call: ActiveCall | null, room?: Room | null) => void;
+    /**
+     * Register a history consumer (a mounted `useThreadMessages`). The first registration opts the
+     * thread into its lazy latest-page load; `useThread` alone never fetches. Returns an unsubscribe
+     * (currently a no-op — the opt-in latch is monotonic). Used by `useThreadMessages`.
+     */
+    registerHistorySubscriber: () => () => void;
     /** The shared text-mode response lifecycle, driven by `useThreadMessages().send()`. */
     textAgentState: ThreadTextAgentState;
     /** Set the shared text-mode response lifecycle. Used by `useThreadMessages().send()`. */
@@ -346,6 +352,15 @@ export function useThread(
   // The last text-turn failure reason (folded into useAgent().failureReasons), cleared on next send.
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
 
+  // History is lazy: it loads only once a `useThreadMessages` mounts and registers as a consumer. A
+  // monotonic latch (set once, never reset) is all that gate needs, and it keeps the single load path
+  // in useThreadHistory free of a "last consumer left" cancellation edge.
+  const [hasHistoryConsumer, setHasHistoryConsumer] = React.useState(false);
+  const registerHistorySubscriber = React.useCallback(() => {
+    setHasHistoryConsumer(true);
+    return () => {};
+  }, []);
+
   const {
     // `textBaseUrl`/`threadId`/`history` are thread concerns; strip them so they never reach the token
     // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys).
@@ -392,6 +407,7 @@ export function useThread(
     // stores under lane `frontend` while agentName is `dentist`, so filtering by agentName returned
     // nothing. Per-lane selection is a future concern (see the multi-agent note on useThreadMessages).
     agent: undefined,
+    enabled: hasHistoryConsumer,
   });
   const { onThreadStarted } = history;
 
@@ -421,6 +437,7 @@ export function useThread(
       room,
       activeCall,
       registerCall,
+      registerHistorySubscriber,
       textAgentState,
       setTextAgentState,
       textAgentFailureReason,
@@ -435,6 +452,7 @@ export function useThread(
       room,
       activeCall,
       registerCall,
+      registerHistorySubscriber,
       textAgentState,
       setTextAgentState,
       textAgentFailureReason,

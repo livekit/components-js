@@ -135,14 +135,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   const { messages: storeMessages, upsertMessage, emitter } = resolvedThread.internal.messageStore;
   // The shared text-mode response lifecycle, read by `useAgent` (idle → thinking → typing → idle), plus
   // the text-turn failure signal (folded into `useAgent().failureReasons`).
-  const { setTextAgentState, setTextAgentFailureReason, history } = resolvedThread.internal;
-  const { ensureLoaded, loadOlder, refresh } = history;
+  const { setTextAgentState, setTextAgentFailureReason, history, registerHistorySubscriber } =
+    resolvedThread.internal;
+  const { loadOlder, refresh } = history;
 
-  // Load the latest page of history once this thread has an id and nothing has been fetched. It no-ops
-  // otherwise, and concurrent consumers share the one request.
-  React.useEffect(() => {
-    void ensureLoaded();
-  }, [ensureLoaded, history.status, resolvedThread.threadId]);
+  // Opt the thread into its lazy history load: `useThread` owns the single load path (one effect keyed
+  // on the thread id) and only runs it once a consumer has registered. Concurrent consumers share that
+  // one request; this hook just registers.
+  React.useEffect(() => registerHistorySubscriber(), [registerHistorySubscriber]);
 
   const [isSending, setIsSending] = React.useState(false);
 

@@ -490,7 +490,6 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
     } catch {
       return;
     }
-    console.log('FRAME', envelope);
 
     const response = StreamFrame.extractA2AStreamResponse(envelope);
 
@@ -533,7 +532,16 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
         .filter((part) => typeof part.text === 'string' && part.text.length > 0)
         .map((part) => part.text)
         .join('');
-      if (text) {
+      // The LiveKit agent repeats the streamed artifact answer as the turn's terminal status message
+      // (same taskId, a new messageId). Emitting it would upsert a second copy of the bubble that the
+      // artifact chunks already rendered, so drop it when this task already streamed an artifact
+      // holding this exact text. Agents that answer only via status messages (no artifact for the
+      // task) have no such entry and still fall through to emit normally.
+      const taskId = response.statusUpdate?.taskId;
+      const artifactSoFar =
+        typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
+      const isArtifactEcho = typeof artifactSoFar === 'string' && artifactSoFar === text;
+      if (text && !isArtifactEcho) {
         yield {
           kind: 'message',
           message: {

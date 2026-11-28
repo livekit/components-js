@@ -6,6 +6,7 @@ import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/comp
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
@@ -294,6 +295,12 @@ export interface AgentAudioVisualizerWaveProps {
    */
   volume?: number;
   /**
+   * How much the visualizer may move. `auto` (the default) follows the user's
+   * `prefers-reduced-motion` setting and uses `calm` when it is set. `calm` keeps showing
+   * the agent state and voice with slow, small motion; `still` stops ongoing motion.
+   */
+  motion?: AgentMotionPreference;
+  /**
    * Additional CSS class names to apply to the container.
    */
   className?: string;
@@ -327,6 +334,7 @@ export function AgentAudioVisualizerWave({
   blur,
   audioTrack,
   volume,
+  motion: motionPreference = 'auto',
   className,
   ref,
   ...props
@@ -346,10 +354,12 @@ export function AgentAudioVisualizerWave({
     }
   }, [lineWidth, size]);
 
+  const motion = useAgentMotion(motionPreference);
   const { speed, amplitude, frequency, opacity } = useAgentAudioVisualizerWave({
     state,
     audioTrack,
     volume,
+    motion,
   });
 
   return (

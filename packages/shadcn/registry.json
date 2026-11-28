@@ -105,6 +105,10 @@
         {
           "path": "hooks/agents-ui/use-agent-audio-visualizer-bar.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -128,6 +132,10 @@
         {
           "path": "hooks/agents-ui/use-agent-audio-visualizer-radial.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -149,6 +157,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-audio-visualizer-grid.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
         }
       ],
@@ -245,6 +257,10 @@
         {
           "path": "hooks/agents-ui/use-agent-audio-visualizer-wave.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -266,6 +282,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-audio-visualizer-aura.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
         }
       ],

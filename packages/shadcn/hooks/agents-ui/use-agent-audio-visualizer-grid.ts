@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
+import { type AgentMotion, stepIntervalForMotion } from '@/hooks/agents-ui/use-agent-motion';
 
 export interface Coordinate {
   x: number;
@@ -69,6 +70,7 @@ export function useAgentAudioVisualizerGridAnimator(
   columns: number,
   interval: number,
   radius?: number,
+  motion: AgentMotion = 'full',
 ): Coordinate {
   const [index, setIndex] = useState(0);
   const [sequence, setSequence] = useState<Coordinate[]>(() => [
@@ -97,7 +99,9 @@ export function useAgentAudioVisualizerGridAnimator(
   }, [state, rows, columns, radius]);
 
   useEffect(() => {
-    if (state === 'speaking') {
+    // Still holds the pattern's first frame; calm steps through it more slowly
+    const stepInterval = stepIntervalForMotion(interval, motion);
+    if (state === 'speaking' || stepInterval === null) {
       return;
     }
 
@@ -105,12 +109,15 @@ export function useAgentAudioVisualizerGridAnimator(
       setIndex((prev) => {
         return prev + 1;
       });
-    }, interval);
+    }, stepInterval);
 
     return () => clearInterval(indexInterval);
-  }, [interval, columns, rows, state, sequence.length]);
+  }, [interval, columns, rows, state, sequence.length, motion]);
 
   return (
-    sequence[index % sequence.length] ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) }
+    sequence[motion === 'still' ? 0 : index % sequence.length] ?? {
+      x: Math.floor(columns / 2),
+      y: Math.floor(rows / 2),
+    }
   );
 }

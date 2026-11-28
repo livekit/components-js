@@ -14,11 +14,16 @@ export default {
     return <AgentAudioVisualizerBar {...args} audioTrack={microphoneTrack} />;
   },
   args: {
+    motion: 'auto',
     size: 'xl',
     barCount: 5,
     state: 'connecting',
   },
   argTypes: {
+    motion: {
+      options: ['auto', 'full', 'calm', 'still'],
+      control: { type: 'radio' },
+    },
     size: {
       options: ['icon', 'sm', 'md', 'lg', 'xl'],
       control: { type: 'radio' },

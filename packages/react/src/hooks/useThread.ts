@@ -333,12 +333,22 @@ export function useThread(
     ...unstableRestOptions
   } = options;
 
+  // The thread id the caller explicitly asked to resume (a configurable source's `threadId` fetch
+  // option), or undefined. It is authoritative: it wins over the established state below, so changing it
+  // switches threads (and re-runs the decode effect). A fixed source has no such option (undefined).
+  const requestedThreadId = (unstableRestOptions as TokenSourceFetchOptions).threadId;
+
   // Carry the thread id as the agent dispatch's dedicated `thread_id` (`RoomAgentDispatch.thread_id`),
   // so an attached call's agent is dispatched against this thread. The agents-2.0 worker resolves the
   // call's thread from `Job.thread_id` (populated by the dispatcher from this field), not from the
   // free-form dispatch metadata. The room token is fetched through this same credential.
-  const tokenFetchOptions: TokenSourceFetchOptions =
-    threadId === null ? unstableRestOptions : { ...unstableRestOptions, threadId };
+  //
+  // Prefer the caller's explicit request; fall back to the id established so far (the thread the
+  // transport created on the first send, via `threadStarted`). Omitted for a brand-new thread.
+  const effectiveThreadId = requestedThreadId ?? threadId ?? undefined;
+  const tokenFetchOptions: TokenSourceFetchOptions = effectiveThreadId
+    ? { ...unstableRestOptions, threadId: effectiveThreadId }
+    : unstableRestOptions;
   const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, tokenFetchOptions);
 
   const textTransport = React.useMemo(
@@ -430,9 +440,10 @@ export function useThread(
     return () => {
       cancelled = true;
     };
-    // Re-run only if the token source itself changes (it is assumed stable, as elsewhere in this hook).
+    // Re-decode when the token source changes, or when the caller asks to resume a different thread
+    // (`requestedThreadId`). `threadStarted` sets the thread id directly, so it is not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tokenSource]);
+  }, [tokenSource, requestedThreadId]);
 
   const internal = React.useMemo(
     () => ({

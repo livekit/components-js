@@ -34,3 +34,16 @@ export function configurableSource(threadId?: string): TokenSourceConfigurable {
     participantToken: fakeToken(threadId),
   }));
 }
+
+/**
+ * A configurable token source whose issued token names whatever `threadId` is in the fetch options —
+ * i.e. it echoes the caller's requested thread, like a real endpoint that bakes `threadId` into the
+ * minted token. Lets a test change the requested thread and observe the token (and thus the thread)
+ * follow it.
+ */
+export function echoThreadSource(): TokenSourceConfigurable {
+  return TokenSource.custom(async (options) => ({
+    serverUrl: SERVER_URL,
+    participantToken: fakeToken(options.threadId),
+  }));
+}

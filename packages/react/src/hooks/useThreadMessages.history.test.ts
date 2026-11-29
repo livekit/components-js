@@ -3,7 +3,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThread } from './useThread';
 import { useThreadMessages } from './useThreadMessages';
-import { configurableSource, fixedSource } from './test-utils';
+import { configurableSource, echoThreadSource, fixedSource } from './test-utils';
 
 /**
  * Stand in for the Public API's GetThreadItems over `count` text items (`m1` oldest … `mN` newest),
@@ -225,6 +225,29 @@ describe('useThreadMessages history', () => {
     await waitFor(() => expect(result.current.thread.threadId).toBe('AT_new'));
     expect(result.current.messages).toMatchObject({ status: 'ready', hasOlder: false });
     expect(requests).toHaveLength(0);
+  });
+
+  test('changing the requested threadId (same source) re-decodes and loads the new thread', async () => {
+    // A real configurable endpoint bakes the requested threadId into the token; `echoThreadSource`
+    // mimics that. Changing the `threadId` option must switch threads even from a non-null one (the
+    // state injection must not override the caller's explicit request).
+    const requests = mockItemsApi(2);
+    const source = echoThreadSource();
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId: string | undefined }) => {
+        const thread = useThread(source, { threadId, history: { pageSize: 2 } });
+        return useThreadMessages(thread);
+      },
+      { initialProps: { threadId: 'AT_1' as string | undefined } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(requests[0].pathname).toBe('/v0/projects/p_/threads/AT_1/items');
+
+    rerender({ threadId: 'AT_2' });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(requests[1].pathname).toBe('/v0/projects/p_/threads/AT_2/items');
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
   });
 
   test('switching to another thread drops the transcript and loads the new thread', async () => {

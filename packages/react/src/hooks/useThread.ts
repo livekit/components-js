@@ -6,6 +6,7 @@ import {
   TokenSourceConfigurable,
   TokenSourceFixed,
   TokenSourceFetchOptions,
+  areTokenSourceFetchOptionsEqual,
   decodeTokenPayload,
   type TokenSourceResponseObject,
 } from 'livekit-client';
@@ -193,42 +194,6 @@ export type UseThreadConfigurableOptions = UseThreadCommonOptions & TokenSourceF
  * @beta
  */
 export type UseThreadFixedOptions = UseThreadCommonOptions;
-
-/**
- * Given two TokenSourceFetchOptions values, check to see if they are deep equal.
- *
- * FIXME: swap this for an import from livekit-client once
- * https://github.com/livekit/client-sdk-js/pull/1733 is merged and published!
- * */
-function areTokenSourceFetchOptionsEqual(a: TokenSourceFetchOptions, b: TokenSourceFetchOptions) {
-  const allKeysSet = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<
-    keyof TokenSourceFetchOptions
-  >;
-
-  for (const key of allKeysSet) {
-    switch (key) {
-      case 'roomName':
-      case 'participantName':
-      case 'participantIdentity':
-      case 'participantMetadata':
-      case 'participantAttributes':
-      case 'agentName':
-      case 'agentMetadata':
-      case 'deployment':
-      case 'threadId':
-        if (a[key] !== b[key]) {
-          return false;
-        }
-        break;
-      default:
-        // ref: https://stackoverflow.com/a/58009992
-        const exhaustiveCheckedKey: never = key;
-        throw new Error(`Options key ${exhaustiveCheckedKey} not being checked for equality!`);
-    }
-  }
-
-  return true;
-}
 
 /** Internal hook that builds a function which properly invokes `tokenSource.fetch(...)` with any
  * fetch options, memoizing the options so the returned callback stays stable across renders. */

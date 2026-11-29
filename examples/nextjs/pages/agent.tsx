@@ -21,7 +21,6 @@ import type { NextPage } from 'next';
 import { useMemo, useState, useEffect } from 'react';
 import { MediaDeviceFailure, TokenSource } from 'livekit-client';
 import styles from '../styles/VoiceAssistant.module.scss';
-import { generateRandomUserId } from '../lib/helper';
 
 // The A2A interface base URL (everything up to, but not including, `/v1`). The callback receives
 // the project id (the first DNS label of the token's server url), which lets the same code target a
@@ -234,6 +233,10 @@ function TextChat() {
 // const tokenSource = TokenSource.endpoint(process.env.NEXT_PUBLIC_LK_TOKEN_ENDPOINT!);
 const tokenSource = TokenSource.endpoint('/api/livekit/token');
 
+// A separate, less-strict endpoint for useThreadList: it mints a list-only token (no room join, no
+// agent dispatch) and so needs only a participant identity — no room name.
+const threadListTokenSource = TokenSource.endpoint('/api/livekit/thread-list-token');
+
 /** A scrollable sidebar of the user's threads. Clicking one resumes it (sets `threadId`). */
 function ThreadListSidebar({
   threadList,
@@ -317,7 +320,9 @@ const AgentExample: NextPage = () => {
       setRoomName('test-room-' + Math.random().toFixed(5));
     }
   }, []);
-  const [userIdentity] = useState(() => params?.get('user') ?? generateRandomUserId());
+  // A fixed demo identity (overridable with ?user=...) so it survives refreshes: threads are scoped by
+  // identity, so a stable identity keeps the useThreadList sidebar showing the threads you created.
+  const [userIdentity] = useState(() => params?.get('user') ?? 'test-user');
 
   const [threadId, setThreadId] = useState('');
 
@@ -343,7 +348,7 @@ const AgentExample: NextPage = () => {
 
   // The user's past threads, for the sidebar. Scope defaults to the token identity (`sub`), so it lists
   // this user's threads. Clicking one sets `threadId` above, which resumes that conversation.
-  const threadList = useThreadList(tokenSource, {
+  const threadList = useThreadList(threadListTokenSource, {
     participantIdentity: userIdentity,
     pageSize: 20,
     // TEMPORARY: same CORS proxy as useThread, until the Public API sends CORS headers. Remove then.

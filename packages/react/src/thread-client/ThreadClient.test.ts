@@ -5,6 +5,7 @@ import {
   ThreadClientError,
   publicApiUrlFromServerUrl,
   threadItemToReceivedMessage,
+  applyCorsProxy,
 } from './ThreadClient';
 
 type Call = { url: URL; init: RequestInit };
@@ -48,8 +49,38 @@ describe('publicApiUrlFromServerUrl', () => {
   });
 });
 
+describe('applyCorsProxy', () => {
+  test('prefixes the url with the proxy (cors-anywhere style), trimming a trailing slash', () => {
+    expect(applyCorsProxy('https://beta-api.livekit.cloud/x', 'https://proxy.test/')).toBe(
+      'https://proxy.test/https://beta-api.livekit.cloud/x',
+    );
+    expect(applyCorsProxy('https://beta-api.livekit.cloud/x', 'https://proxy.test')).toBe(
+      'https://proxy.test/https://beta-api.livekit.cloud/x',
+    );
+  });
+
+  test('returns the url unchanged when no proxy is set', () => {
+    expect(applyCorsProxy('https://beta-api.livekit.cloud/x', undefined)).toBe(
+      'https://beta-api.livekit.cloud/x',
+    );
+  });
+});
+
 describe('ThreadClient', () => {
   const serverUrl = 'wss://my-app.livekit.cloud';
+
+  test('routes requests through a CORS proxy when configured', async () => {
+    const calls = mockFetch({ body: { items: [], pageInfo: { nextCursor: '' } } });
+    const client = new ThreadClient(serverUrl, 'tok', {
+      corsProxy: 'https://cors-anywhere.herokuapp.com/',
+    });
+
+    await client.items('AT_7', { limit: 5 });
+
+    expect(calls[0].url.href).toMatch(
+      /^https:\/\/cors-anywhere\.herokuapp\.com\/https:\/\/beta-api\.livekit\.cloud\/v0\/projects\/p_\/threads\/AT_7\/items/,
+    );
+  });
 
   test('create posts to the project threads and sends the bearer token', async () => {
     const calls = mockFetch({ body: { thread: { threadId: 'AT_1', scope: 'user-1' } } });

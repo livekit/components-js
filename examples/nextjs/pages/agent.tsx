@@ -262,6 +262,10 @@ const AgentExample: NextPage = () => {
     participantIdentity: userIdentity,
     agentName: 'dentist',
     history: { pageSize: historyPageSize },
+    // TEMPORARY: route the thread's A2A / Public API requests through a CORS proxy for browser testing
+    // until those endpoints send CORS headers. Set NEXT_PUBLIC_LK_CORS_PROXY to e.g.
+    // https://cors-anywhere.herokuapp.com/ (unlock the demo at /corsdemo first). Remove once CORS lands.
+    corsProxy: process.env.NEXT_PUBLIC_LK_CORS_PROXY || undefined,
   });
 
   // A voice session attached to the thread. Created up front; connected only while "started".

@@ -177,6 +177,15 @@ type UseThreadCommonOptions = {
      */
     publicApiUrl?: string;
   };
+
+  /**
+   * TEMPORARY: route the thread's browser requests (the A2A text endpoint and the Public API history)
+   * through a cors-anywhere-style CORS proxy, so they work from a browser before those endpoints send
+   * CORS headers themselves. Each request url becomes `${corsProxy}/<original url>` (e.g.
+   * `https://cors-anywhere.herokuapp.com/https://beta-api.livekit.cloud/...`). It does not affect voice
+   * (livekit-client's own requests) or the token fetch. Remove this option once CORS lands server-side.
+   */
+  corsProxy?: string;
 };
 
 /**
@@ -263,7 +272,7 @@ export function useThread(
   tokenSource: TokenSourceConfigurable | TokenSourceFixed,
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
-  const { textBaseUrl, history: historyOptions } = options;
+  const { textBaseUrl, history: historyOptions, corsProxy } = options;
   const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
   const publicApiUrl = historyOptions?.publicApiUrl;
 
@@ -314,12 +323,13 @@ export function useThread(
   }, []);
 
   const {
-    // `textBaseUrl`/`history` are thread concerns; strip them so they never reach the token fetch
-    // options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
+    // `textBaseUrl`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
+    // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
     // left in: for a configurable source it is a valid `TokenSourceFetchOptions` key and flows to the
     // fetch so the minted token carries the thread.
     textBaseUrl: _textBaseUrl,
     history: _history,
+    corsProxy: _corsProxy,
     ...unstableRestOptions
   } = options;
 
@@ -338,8 +348,9 @@ export function useThread(
         getCredentials: tokenSourceFetch,
         threadId: threadId ?? undefined,
         publicApiUrl,
+        corsProxy,
       }),
-    [textBaseUrl, tokenSourceFetch, threadId, publicApiUrl],
+    [textBaseUrl, tokenSourceFetch, threadId, publicApiUrl, corsProxy],
   );
 
   // History paging, shared by every useThreadMessages. It also owns the transcript's lifecycle across

@@ -158,6 +158,11 @@ export type ThreadClientOptions = {
    * local mock).
    */
   baseUrl?: string;
+  /**
+   * TEMPORARY: route every request through a cors-anywhere-style proxy (`${corsProxy}/<original url>`),
+   * so the Public API works from a browser before it sends CORS headers. Remove once CORS lands.
+   */
+  corsProxy?: string;
 };
 
 /**
@@ -266,6 +271,19 @@ function durationFromSeconds(seconds: number): string {
 }
 
 /**
+ * TEMPORARY: route a request url through a cors-anywhere-style CORS proxy, so the Public API and the
+ * A2A endpoint work from a browser before they send CORS headers themselves. The proxied url is
+ * `${corsProxy}/<the full original url>`, matching how cors-anywhere forwards. Returns the url
+ * unchanged when no proxy is set. Remove this (and the `corsProxy` options) once CORS lands server-side.
+ */
+export function applyCorsProxy(url: string, corsProxy: string | undefined): string {
+  if (!corsProxy) {
+    return url;
+  }
+  return `${corsProxy.replace(/\/+$/, '')}/${url}`;
+}
+
+/**
  * A client for a LiveKit project's agent threads (the LiveKit Cloud Public API thread service): list,
  * create, inspect, update and delete threads, and read a thread's chat items and tasks.
  *
@@ -279,12 +297,15 @@ export class ThreadClient {
   private readonly baseUrl: string;
   private readonly token: ThreadClientToken;
   private readonly requestTimeoutMilliseconds: number;
+  // TEMPORARY: see ThreadClientOptions.corsProxy. Remove once the Public API sends CORS headers.
+  private readonly corsProxy?: string;
 
   constructor(serverUrl: string, token: ThreadClientToken, options: ThreadClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? publicApiUrlFromServerUrl(serverUrl)).replace(/\/+$/, '');
     this.token = token;
     this.requestTimeoutMilliseconds =
       options.requestTimeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS;
+    this.corsProxy = options.corsProxy;
   }
 
   /** Creates a thread (and its database). */
@@ -462,7 +483,7 @@ export class ThreadClient {
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await fetch(applyCorsProxy(url.toString(), this.corsProxy), {
         method,
         headers,
         body: typeof options.body !== 'undefined' ? JSON.stringify(options.body) : undefined,

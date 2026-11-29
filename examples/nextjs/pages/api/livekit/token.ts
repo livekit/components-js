@@ -63,22 +63,16 @@ function roomConfigClaim(roomConfigPayload: unknown): Record<string, unknown> | 
 }
 
 /**
- * The thread id the browser's `useThread` put in the agent dispatch metadata (`{ "thread_id": ... }`),
- * or null when the conversation has no thread yet.
+ * The thread id the browser's `useThread` put on the agent dispatch's dedicated `thread_id` field
+ * (`RoomAgentDispatch.thread_id`, camelCased to `threadId` by `roomConfigClaim`), or null when the
+ * conversation has no thread yet. This is the same field the agents-2.0 worker resolves the call's
+ * thread from; we read it here only to scope the browser's `agentThread` grant to that thread.
  */
 function threadIdFromRoomConfig(roomConfig: Record<string, unknown> | undefined): string | null {
   const agents = Array.isArray(roomConfig?.agents) ? roomConfig.agents : [];
-  for (const agent of agents as Array<{ metadata?: unknown }>) {
-    if (typeof agent.metadata !== 'string') {
-      continue;
-    }
-    try {
-      const threadId = (JSON.parse(agent.metadata) as { thread_id?: unknown }).thread_id;
-      if (typeof threadId === 'string' && threadId.length > 0) {
-        return threadId;
-      }
-    } catch {
-      // Not JSON; it can't carry a thread id.
+  for (const agent of agents as Array<{ threadId?: unknown }>) {
+    if (typeof agent.threadId === 'string' && agent.threadId.length > 0) {
+      return agent.threadId;
     }
   }
   return null;

@@ -346,6 +346,8 @@ const AgentExample: NextPage = () => {
   const threadList = useThreadList(tokenSource, {
     participantIdentity: userIdentity,
     pageSize: 20,
+    // TEMPORARY: same CORS proxy as useThread, until the Public API sends CORS headers. Remove then.
+    corsProxy: process.env.NEXT_PUBLIC_LK_CORS_PROXY || undefined,
   });
 
   // A voice session attached to the thread. Created up front; connected only while "started".

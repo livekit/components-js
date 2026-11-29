@@ -73,6 +73,7 @@ export {
 export * from './useEvents';
 export { type MessagesEvent, type MessagesCallbacks } from './useThreadMessageStore';
 export * from './useThreadMessages';
+export * from './useThreadList';
 export * from './useSessionMessages';
 export {
   type RpcHandler,

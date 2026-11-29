@@ -13,12 +13,15 @@ function base64urlJson(value: unknown): string {
 
 /**
  * A minimal, unsigned JWT whose `roomConfig` claim carries one agent dispatch naming `threadId` (omit
- * `threadId` for a token that names no thread). `decodeTokenPayload` decodes via jose's `decodeJwt`,
- * which does not verify the signature, so a dummy signature segment is enough.
+ * `threadId` for a token that names no thread), and optionally a `sub` (the identity). `decodeTokenPayload`
+ * decodes via jose's `decodeJwt`, which does not verify the signature, so a dummy signature is enough.
  */
-export function fakeToken(threadId?: string): string {
+export function fakeToken(threadId?: string, sub?: string): string {
   const header = base64urlJson({ alg: 'none', typ: 'JWT' });
-  const payload = base64urlJson({ roomConfig: threadId ? { agents: [{ threadId }] } : {} });
+  const payload = base64urlJson({
+    ...(sub ? { sub } : {}),
+    roomConfig: threadId ? { agents: [{ threadId }] } : {},
+  });
   return `${header}.${payload}.sig`;
 }
 
@@ -32,6 +35,14 @@ export function configurableSource(threadId?: string): TokenSourceConfigurable {
   return TokenSource.custom(async () => ({
     serverUrl: SERVER_URL,
     participantToken: fakeToken(threadId),
+  }));
+}
+
+/** A configurable token source whose issued token carries the given identity (`sub`) and no thread. */
+export function identitySource(sub: string): TokenSourceConfigurable {
+  return TokenSource.custom(async () => ({
+    serverUrl: SERVER_URL,
+    participantToken: fakeToken(undefined, sub),
   }));
 }
 

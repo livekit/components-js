@@ -10,9 +10,11 @@ import {
   useThread,
   useSession,
   useThreadMessages,
+  useThreadList,
   SessionEvent,
   useEvents,
   UseThreadReturn,
+  type UseThreadListReturn,
   type ReceivedMessage,
 } from '@livekit/components-react';
 import type { NextPage } from 'next';
@@ -232,6 +234,77 @@ function TextChat() {
 // const tokenSource = TokenSource.endpoint(process.env.NEXT_PUBLIC_LK_TOKEN_ENDPOINT!);
 const tokenSource = TokenSource.endpoint('/api/livekit/token');
 
+/** A scrollable sidebar of the user's threads. Clicking one resumes it (sets `threadId`). */
+function ThreadListSidebar({
+  threadList,
+  currentThreadId,
+  onSelect,
+}: {
+  threadList: UseThreadListReturn;
+  currentThreadId: string;
+  onSelect: (threadId: string) => void;
+}) {
+  return (
+    <div style={{ width: 240, height: 864, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <strong style={{ fontSize: 14 }}>Threads</strong>
+        <button
+          className="lk-button"
+          style={{ padding: '2px 8px' }}
+          onClick={() => void threadList.refresh()}
+        >
+          Refresh
+        </button>
+      </div>
+      {threadList.status === 'error' ? (
+        <div style={{ fontSize: 12, color: 'crimson' }}>
+          Failed to load threads: {threadList.error.message}
+        </div>
+      ) : null}
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {threadList.threads.map((t) => (
+          <button
+            key={t.threadId}
+            className="lk-button"
+            onClick={() => onSelect(t.threadId)}
+            title={t.threadId}
+            style={{
+              textAlign: 'left',
+              fontSize: 12,
+              padding: '6px 8px',
+              opacity: t.threadId === currentThreadId ? 1 : 0.7,
+              outline: t.threadId === currentThreadId ? '1px solid currentColor' : 'none',
+            }}
+          >
+            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {t.threadId}
+            </div>
+            {t.lastActive ? (
+              <div style={{ fontSize: 10, opacity: 0.6 }}>
+                {new Date(t.lastActive).toLocaleString()}
+              </div>
+            ) : null}
+          </button>
+        ))}
+        {threadList.status === 'loading' ? (
+          <div style={{ fontSize: 12, opacity: 0.6 }}>Loading…</div>
+        ) : threadList.threads.length === 0 ? (
+          <div style={{ fontSize: 12, opacity: 0.6 }}>No threads yet</div>
+        ) : null}
+      </div>
+      {threadList.hasMore ? (
+        <button
+          className="lk-button"
+          onClick={() => void threadList.loadMore()}
+          disabled={threadList.status === 'loading-more'}
+        >
+          {threadList.status === 'loading-more' ? 'Loading…' : 'Load more'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 const AgentExample: NextPage = () => {
   const params = useMemo(
     () => (typeof window !== 'undefined' ? new URLSearchParams(location.search) : null),
@@ -266,6 +339,13 @@ const AgentExample: NextPage = () => {
     // until those endpoints send CORS headers. Set NEXT_PUBLIC_LK_CORS_PROXY to e.g.
     // https://cors-anywhere.herokuapp.com/ (unlock the demo at /corsdemo first). Remove once CORS lands.
     corsProxy: process.env.NEXT_PUBLIC_LK_CORS_PROXY || undefined,
+  });
+
+  // The user's past threads, for the sidebar. Scope defaults to the token identity (`sub`), so it lists
+  // this user's threads. Clicking one sets `threadId` above, which resumes that conversation.
+  const threadList = useThreadList(tokenSource, {
+    participantIdentity: userIdentity,
+    pageSize: 20,
   });
 
   // A voice session attached to the thread. Created up front; connected only while "started".
@@ -325,7 +405,12 @@ const AgentExample: NextPage = () => {
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: 16 }}>
+              <ThreadListSidebar
+                threadList={threadList}
+                currentThreadId={threadId}
+                onSelect={setThreadId}
+              />
               <div style={{ width: 480, height: 800, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ fontSize: 13, opacity: 0.7 }}>
                   Agent:{' '}

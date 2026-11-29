@@ -3,15 +3,12 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThread } from './useThread';
 import { useThreadMessages } from './useThreadMessages';
-
-/** A fixed token source (not a TokenSourceConfigurable), so useThread calls its fetch() directly. */
-const tokenSource = {
-  fetch: async () => ({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
-} as never;
+import { configurableSource, fixedSource } from './test-utils';
 
 /**
  * Stand in for the Public API's GetThreadItems over `count` text items (`m1` oldest … `mN` newest),
- * honouring sortOrder=desc paging. `gate`, when set, holds every response until it resolves.
+ * honouring sortOrder=desc paging. `gate`, when set, holds every response until it resolves. The token
+ * sources are literal/custom (no network), so the only global fetches recorded here are items requests.
  */
 function mockItemsApi(count: number, options: { fail?: () => boolean; gate?: Promise<void> } = {}) {
   const requests: Array<URL> = [];
@@ -58,23 +55,24 @@ afterEach(() => {
 describe('useThreadMessages history', () => {
   test('useThread alone never fetches history', async () => {
     const requests = mockItemsApi(4);
-    const { result } = renderHook(() =>
-      useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } }),
-    );
+    // The thread id is resolved by decoding the issued token (AT_1 is baked into it).
+    const source = fixedSource('AT_1');
+    const { result } = renderHook(() => useThread(source, { history: { pageSize: 2 } }));
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.threadId).toBe('AT_1');
     expect(result.current.internal.history.status).toBe('idle');
     expect(requests).toHaveLength(0);
   });
 
   test('the first consumer loads the latest page; concurrent consumers share the one request', async () => {
     const requests = mockItemsApi(4);
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return { a: useThreadMessages(thread), b: useThreadMessages(thread) };
     });
 
-    expect(result.current.a.status).toBe('loading');
     await waitFor(() => expect(result.current.a.status).toBe('ready'));
 
     expect(requests).toHaveLength(1);
@@ -89,8 +87,9 @@ describe('useThreadMessages history', () => {
 
   test('loadOlder pages back, prepending, until there is nothing older', async () => {
     mockItemsApi(5);
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return useThreadMessages(thread);
     });
     await waitFor(() => expect(result.current.status).toBe('ready'));
@@ -116,10 +115,14 @@ describe('useThreadMessages history', () => {
   test('history loads ahead of messages that arrived live while it was in flight', async () => {
     let release!: () => void;
     mockItemsApi(2, { gate: new Promise<void>((resolve) => (release = resolve)) });
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return { thread, messages: useThreadMessages(thread) };
     });
+
+    // Let the token decode + history request get in flight (it is held by the gate).
+    await waitFor(() => expect(result.current.messages.status).toBe('loading'));
 
     act(() =>
       result.current.thread.internal.messageStore.upsertMessage({
@@ -138,8 +141,9 @@ describe('useThreadMessages history', () => {
 
   test("refresh re-fetches the loaded pages ('loaded') or resets to the latest page ('latest')", async () => {
     const requests = mockItemsApi(6);
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return useThreadMessages(thread);
     });
     await waitFor(() => expect(result.current.status).toBe('ready'));
@@ -169,8 +173,9 @@ describe('useThreadMessages history', () => {
   test('a failed request reports error, keeps the transcript, and refresh retries', async () => {
     let failing = true;
     mockItemsApi(2, { fail: () => failing });
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return useThreadMessages(thread);
     });
 
@@ -187,8 +192,9 @@ describe('useThreadMessages history', () => {
 
   test('pageSize 0 disables history fetching', async () => {
     const requests = mockItemsApi(2);
+    const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { threadId: 'AT_1', history: { pageSize: 0 } });
+      const thread = useThread(source, { history: { pageSize: 0 } });
       return useThreadMessages(thread);
     });
 
@@ -200,13 +206,16 @@ describe('useThreadMessages history', () => {
 
   test('a thread created by the first send is marked loaded without fetching', async () => {
     const requests = mockItemsApi(2);
+    // A configurable source whose token names no thread: the agent creates one on the first message.
+    const source = configurableSource();
     const { result } = renderHook(() => {
-      const thread = useThread(tokenSource, { history: { pageSize: 2 } });
+      const thread = useThread(source, { history: { pageSize: 2 } });
       return { thread, messages: useThreadMessages(thread) };
     });
 
-    // No thread id yet: nothing to fetch.
-    await act(async () => {});
+    // No thread id yet (the token decoded to none): nothing to fetch.
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
+    expect(result.current.thread.threadId).toBeNull();
     expect(result.current.messages.status).toBe('idle');
 
     // The transport reports the thread it created on the first send.
@@ -221,15 +230,16 @@ describe('useThreadMessages history', () => {
   test('switching to another thread drops the transcript and loads the new thread', async () => {
     const requests = mockItemsApi(2);
     const { result, rerender } = renderHook(
-      ({ threadId }) => {
-        const thread = useThread(tokenSource, { threadId, history: { pageSize: 2 } });
+      ({ source }) => {
+        const thread = useThread(source, { history: { pageSize: 2 } });
         return useThreadMessages(thread);
       },
-      { initialProps: { threadId: 'AT_1' } },
+      { initialProps: { source: fixedSource('AT_1') } },
     );
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
-    rerender({ threadId: 'AT_2' });
+    // A different token source decodes to a different thread id.
+    rerender({ source: fixedSource('AT_2') });
     await waitFor(() => expect(requests).toHaveLength(2));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(requests[1].pathname).toBe('/v0/projects/p_/threads/AT_2/items');

@@ -6,6 +6,7 @@ import {
   TokenSourceConfigurable,
   TokenSourceFixed,
   TokenSourceFetchOptions,
+  decodeTokenPayload,
   type TokenSourceResponseObject,
 } from 'livekit-client';
 import { EventEmitter } from 'events';
@@ -76,12 +77,14 @@ export type ThreadTextAgentState = 'idle' | 'thinking' | 'typing' | 'input-requi
 /**
  * The thread's readiness lifecycle. A thread has no persistent socket (text is request/response per
  * turn), so this is not a connection state:
- *   - `idle`: initial, before the first readiness pass.
+ *   - `loading`: the initial credentials are being fetched and decoded for the thread id (`useThread`
+ *     always does this on mount; the token is the source of truth for which thread this is).
  *   - `ready`: ready to send and receive.
- * History loading is reported separately, by `useThreadMessages().status`.
+ * History loading is reported separately, by `useThreadMessages().status`. (A future `creating` state
+ * may cover a thread being created.)
  * @beta
  */
-export type ThreadStatus = 'idle' | 'ready';
+export type ThreadStatus = 'loading' | 'ready';
 
 type ThreadStateCommon = {
   /** The active conversation/thread id (A2A `contextId`), or null before one is established. */
@@ -139,7 +142,7 @@ type ThreadStateCommon = {
 
 /** @beta */
 export type UseThreadReturn =
-  ({ status: 'idle' } & ThreadStateCommon) | ({ status: 'ready' } & ThreadStateCommon);
+  ({ status: 'loading' } & ThreadStateCommon) | ({ status: 'ready' } & ThreadStateCommon);
 
 /** @internal */
 export function isUseThreadReturn(value: unknown): value is UseThreadReturn {
@@ -160,13 +163,6 @@ type UseThreadCommonOptions = {
    */
   textBaseUrl?: TextTransportBaseUrl;
 
-  /**
-   * An existing conversation/thread id to resume. Seeds the text transport's thread id (its history is
-   * loaded once a `useThreadMessages` mounts); omit to let the agent create a new thread on the first
-   * message.
-   */
-  threadId?: string;
-
   /** How thread history is fetched. Shared by every `useThreadMessages` of the thread. */
   history?: {
     /**
@@ -182,9 +178,20 @@ type UseThreadCommonOptions = {
   };
 };
 
-/** @beta */
+/**
+ * With a configurable token source, pass `threadId` (part of `TokenSourceFetchOptions`) to resume an
+ * existing thread; it is baked into the minted token's agent dispatch. Omit it to let the agent create
+ * a new thread on the first message. Either way, `useThread` reads the thread id back out of the issued
+ * token, so the token is the single source of truth.
+ * @beta
+ */
 export type UseThreadConfigurableOptions = UseThreadCommonOptions & TokenSourceFetchOptions;
-/** @beta */
+/**
+ * A fixed token source carries its thread id inside the token it issues (there are no fetch options to
+ * pass), so there is no `threadId` option here. `useThread` decodes the token to resolve the thread and
+ * throws if the token has none — creating a new thread with a fixed source is the caller's job.
+ * @beta
+ */
 export type UseThreadFixedOptions = UseThreadCommonOptions;
 
 /**
@@ -208,6 +215,7 @@ function areTokenSourceFetchOptionsEqual(a: TokenSourceFetchOptions, b: TokenSou
       case 'agentName':
       case 'agentMetadata':
       case 'deployment':
+      case 'threadId':
         if (a[key] !== b[key]) {
           return false;
         }
@@ -267,27 +275,6 @@ function useThreadTokenSourceFetch(
 }
 
 /**
- * Encode the thread id into an agent-dispatch metadata string. The agents-2.0 worker reads the thread
- * from `thread_id` of the JSON-decoded dispatch metadata (livekit-agents worker.py), so we merge
- * `thread_id` into any existing metadata JSON. An attached call's room token is fetched through this
- * same credential, so the dispatched agent joins this thread.
- */
-function withThreadIdMetadata(agentMetadata: string | undefined, threadId: string): string {
-  let base: Record<string, unknown> = {};
-  if (agentMetadata) {
-    try {
-      const parsed = JSON.parse(agentMetadata);
-      if (parsed && typeof parsed === 'object') {
-        base = parsed as Record<string, unknown>;
-      }
-    } catch {
-      // Non-JSON metadata can't carry a thread_id key; it is replaced.
-    }
-  }
-  return JSON.stringify({ ...base, thread_id: threadId });
-}
-
-/**
  * A Thread is a durable conversation with an agent (one A2A `contextId` / `AT_…` thread). It owns the
  * text transport, the shared message store, the thread id, and the thread's history; a voice `useSession`
  * attaches to it for a live room. `useSession` composes a thread and a call together.
@@ -311,14 +298,14 @@ export function useThread(
   tokenSource: TokenSourceConfigurable | TokenSourceFixed,
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
-  const { textBaseUrl, threadId: userProvidedThreadId, history: historyOptions } = options;
+  const { textBaseUrl, history: historyOptions } = options;
   const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
   const publicApiUrl = historyOptions?.publicApiUrl;
 
-  // The thread id is null until one is established (either provided here or assigned by the transport
-  // on the first message). The public surface exposes `string | null`.
-  const [threadId, setThreadId] = React.useState<string | null>(userProvidedThreadId ?? null);
-  React.useEffect(() => setThreadId(userProvidedThreadId ?? null), [userProvidedThreadId]);
+  // The thread id is null until it is established: resolved by decoding the issued token on mount (see
+  // the decode effect below), or — for a configurable source that created a new thread — assigned by
+  // the transport on the first message. The public surface exposes `string | null`.
+  const [threadId, setThreadId] = React.useState<string | null>(null);
 
   // The shared, mode-independent message store.
   const messageStore = useThreadMessageStore();
@@ -362,26 +349,21 @@ export function useThread(
   }, []);
 
   const {
-    // `textBaseUrl`/`threadId`/`history` are thread concerns; strip them so they never reach the token
-    // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys).
+    // `textBaseUrl`/`history` are thread concerns; strip them so they never reach the token fetch
+    // options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
+    // left in: for a configurable source it is a valid `TokenSourceFetchOptions` key and flows to the
+    // fetch so the minted token carries the thread.
     textBaseUrl: _textBaseUrl,
-    threadId: _threadId,
     history: _history,
     ...unstableRestOptions
   } = options;
 
-  // Carry the thread id in the agent dispatch metadata so an attached call's agent is dispatched
-  // against this thread (the room token is fetched through the same credential).
-  const tokenFetchOptions =
-    threadId === null
-      ? unstableRestOptions
-      : {
-          ...unstableRestOptions,
-          agentMetadata: withThreadIdMetadata(
-            (unstableRestOptions as TokenSourceFetchOptions).agentMetadata,
-            threadId,
-          ),
-        };
+  // Carry the thread id as the agent dispatch's dedicated `thread_id` (`RoomAgentDispatch.thread_id`),
+  // so an attached call's agent is dispatched against this thread. The agents-2.0 worker resolves the
+  // call's thread from `Job.thread_id` (populated by the dispatcher from this field), not from the
+  // free-form dispatch metadata. The room token is fetched through this same credential.
+  const tokenFetchOptions: TokenSourceFetchOptions =
+    threadId === null ? unstableRestOptions : { ...unstableRestOptions, threadId };
   const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, tokenFetchOptions);
 
   const textTransport = React.useMemo(
@@ -423,10 +405,58 @@ export function useThread(
     [onThreadStarted],
   );
 
-  const [status, setStatus] = React.useState<ThreadStatus>('idle');
+  const [status, setStatus] = React.useState<ThreadStatus>('loading');
+  // A hard, unrecoverable credential/thread error (e.g. a fixed token source that carries no thread).
+  // Stored here and thrown at the end of render so a React error boundary can catch it.
+  const [tokenError, setTokenError] = React.useState<Error | null>(null);
+
+  // Read the latest credential fetch without depending on it: the fetch identity changes as the thread
+  // id is injected into its options, and the decode must run once per token source, not loop on its
+  // own output.
+  const tokenSourceFetchRef = React.useRef(tokenSourceFetch);
+  tokenSourceFetchRef.current = tokenSourceFetch;
+
+  // The token is the single source of truth for which thread this is. Eagerly fetch it on mount, decode
+  // it, and take the thread id from the agent dispatch inside it. This also pre-caches the credential, so
+  // the first send / attached call doesn't wait on a token round-trip.
   React.useEffect(() => {
-    setStatus('ready');
-  }, []);
+    let cancelled = false;
+    setStatus('loading');
+    void (async () => {
+      try {
+        const { participantToken } = await tokenSourceFetchRef.current();
+        if (cancelled) {
+          return;
+        }
+        const payload = decodeTokenPayload(participantToken);
+        const decodedThreadId = payload.roomConfig?.agents?.find((agent) =>
+          Boolean(agent.threadId),
+        )?.threadId;
+        if (decodedThreadId) {
+          // Resume the thread the token names. (A `null` decode is left as-is: a configurable source
+          // creates a new thread on the first message, surfaced later via `threadStarted`.)
+          setThreadId(decodedThreadId);
+        } else if (!(tokenSource instanceof TokenSourceConfigurable)) {
+          // A fixed token source with no thread baked in can't resolve a thread, and — unlike a
+          // configurable source — can't create one. Fail loudly rather than silently misbehave.
+          throw new Error(
+            'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
+              'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
+          );
+        }
+        setStatus('ready');
+      } catch (err) {
+        if (!cancelled) {
+          setTokenError(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run only if the token source itself changes (it is assumed stable, as elsewhere in this hook).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tokenSource]);
 
   const internal = React.useMemo(
     () => ({
@@ -461,7 +491,7 @@ export function useThread(
     ],
   );
 
-  return React.useMemo((): UseThreadReturn => {
+  const result = React.useMemo((): UseThreadReturn => {
     const common: ThreadStateCommon = {
       threadId,
       textTransport,
@@ -469,10 +499,16 @@ export function useThread(
     };
 
     switch (status) {
-      case 'idle':
-        return { ...common, status: 'idle' };
+      case 'loading':
+        return { ...common, status: 'loading' };
       case 'ready':
         return { ...common, status: 'ready' };
     }
   }, [status, threadId, textTransport, internal]);
+
+  // Thrown after every hook has run (so hook order stays stable) — an error boundary can catch it.
+  if (tokenError) {
+    throw tokenError;
+  }
+  return result;
 }

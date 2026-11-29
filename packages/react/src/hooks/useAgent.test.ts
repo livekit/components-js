@@ -1,17 +1,19 @@
 import { describe, test, expect } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThread } from './useThread';
 import { useAgent } from './useAgent';
+import { configurableSource } from './test-utils';
 
 describe('useAgent (call-less / text-mode thread)', () => {
-  test('a thread with no active call settles to idle and is not connected', () => {
+  test('a thread with no active call settles to idle and is not connected', async () => {
+    const source = configurableSource();
     const { result } = renderHook(() => {
-      // A non-TokenSourceConfigurable value is treated as a fixed source; no fetch happens here.
-      const thread = useThread({} as never, {});
+      const thread = useThread(source, {});
       const agent = useAgent(thread);
       return { thread, agent };
     });
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
     expect(result.current.agent.state).toBe('idle');
     expect(result.current.agent.isConnected).toBe(false);
@@ -19,12 +21,14 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.failureReasons).toBeNull();
   });
 
-  test('reflects the thread text-agent lifecycle (thinking / typing)', () => {
+  test('reflects the thread text-agent lifecycle (thinking / typing)', async () => {
+    const source = configurableSource();
     const { result } = renderHook(() => {
-      const thread = useThread({} as never, {});
+      const thread = useThread(source, {});
       const agent = useAgent(thread);
       return { thread, agent };
     });
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
     act(() => result.current.thread.internal.setTextAgentState('thinking'));
     expect(result.current.agent.state).toBe('thinking');
@@ -38,12 +42,14 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.state).toBe('idle');
   });
 
-  test('reflects a paused (input-required) text turn', () => {
+  test('reflects a paused (input-required) text turn', async () => {
+    const source = configurableSource();
     const { result } = renderHook(() => {
-      const thread = useThread({} as never, {});
+      const thread = useThread(source, {});
       const agent = useAgent(thread);
       return { thread, agent };
     });
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
     act(() => result.current.thread.internal.setTextAgentState('input-required'));
     expect(result.current.agent.state).toBe('input-required');
@@ -51,12 +57,14 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.failureReasons).toBeNull();
   });
 
-  test('a text failure reason surfaces as failed, and is non-terminal (clears)', () => {
+  test('a text failure reason surfaces as failed, and is non-terminal (clears)', async () => {
+    const source = configurableSource();
     const { result } = renderHook(() => {
-      const thread = useThread({} as never, {});
+      const thread = useThread(source, {});
       const agent = useAgent(thread);
       return { thread, agent };
     });
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
     act(() => result.current.thread.internal.setTextAgentFailureReason('boom'));
     expect(result.current.agent.state).toBe('failed');

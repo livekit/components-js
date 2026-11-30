@@ -338,6 +338,22 @@ export function useThread(
   // switches threads (and re-runs the decode effect). A fixed source has no such option (undefined).
   const requestedThreadId = (unstableRestOptions as TokenSourceFetchOptions).threadId;
 
+  // When the caller stops requesting a thread (`threadId` goes from an id to undefined), they want a
+  // fresh conversation: forget the established thread too. Otherwise `effectiveThreadId` below would
+  // fall back to it, the token would be re-minted for the old thread, and the decode would resume it.
+  // This adjusts state during render (React's "store info from previous renders" pattern), so the
+  // token fetch options built below never carry the old thread. Only the defined -> undefined
+  // transition resets: a thread the transport created on the first send (with no thread ever
+  // requested) is kept.
+  const [previousRequestedThreadId, setPreviousRequestedThreadId] =
+    React.useState(requestedThreadId);
+  if (previousRequestedThreadId !== requestedThreadId) {
+    setPreviousRequestedThreadId(requestedThreadId);
+    if (requestedThreadId === undefined) {
+      setThreadId(null);
+    }
+  }
+
   // Carry the thread id as the agent dispatch's dedicated `thread_id` (`RoomAgentDispatch.thread_id`),
   // so an attached call's agent is dispatched against this thread. The agents-2.0 worker resolves the
   // call's thread from `Job.thread_id` (populated by the dispatcher from this field), not from the

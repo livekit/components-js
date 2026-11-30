@@ -3,7 +3,8 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThread } from './useThread';
 import { useThreadMessages } from './useThreadMessages';
-import { configurableSource, echoThreadSource, fixedSource } from './test-utils';
+import { TokenSource } from 'livekit-client';
+import { configurableSource, echoThreadSource, fakeToken, fixedSource } from './test-utils';
 
 /**
  * Stand in for the Public API's GetThreadItems over `count` text items (`m1` oldest … `mN` newest),
@@ -248,6 +249,57 @@ describe('useThreadMessages history', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(requests[1].pathname).toBe('/v0/projects/p_/threads/AT_2/items');
     expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+  });
+
+  test('clearing the requested threadId (AT_x -> undefined) starts a fresh conversation', async () => {
+    // "New thread" in an app: the caller stops requesting a thread. The established thread must be
+    // forgotten too, or the token would be re-minted for it and the decode would resume it.
+    const requests = mockItemsApi(2);
+    const requestedThreadIds: Array<string | undefined> = [];
+    const source = TokenSource.custom(async (options) => {
+      requestedThreadIds.push(options.threadId);
+      return {
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: fakeToken(options.threadId),
+      };
+    });
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId: string | undefined }) => {
+        const thread = useThread(source, { threadId, history: { pageSize: 2 } });
+        return { thread, messages: useThreadMessages(thread) };
+      },
+      { initialProps: { threadId: 'AT_1' as string | undefined } },
+    );
+    await waitFor(() => expect(result.current.messages.status).toBe('ready'));
+    expect(result.current.thread.threadId).toBe('AT_1');
+    expect(result.current.messages.messages).toHaveLength(2);
+
+    rerender({ threadId: undefined });
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
+    expect(result.current.thread.threadId).toBeNull();
+    // The token for the fresh conversation names no thread.
+    expect(requestedThreadIds.at(-1)).toBeUndefined();
+    // The old thread's transcript is dropped, and nothing is fetched for a thread that doesn't exist yet.
+    expect(result.current.messages.messages).toEqual([]);
+    expect(result.current.messages.status).toBe('idle');
+    expect(requests).toHaveLength(1);
+  });
+
+  test('a thread started by the first send is kept when no threadId was ever requested', async () => {
+    // The reset above only fires on a defined -> undefined transition of the requested id; a thread
+    // the transport created on its own must survive re-renders with `threadId` still undefined.
+    mockItemsApi(0);
+    const source = echoThreadSource();
+    const { result, rerender } = renderHook(() =>
+      useThread(source, { threadId: undefined, history: { pageSize: 2 } }),
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => {
+      result.current.textTransport.emit('threadStarted', 'AT_new');
+    });
+    expect(result.current.threadId).toBe('AT_new');
+    rerender();
+    expect(result.current.threadId).toBe('AT_new');
   });
 
   test('switching to another thread drops the transcript and loads the new thread', async () => {

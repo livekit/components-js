@@ -19,6 +19,9 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.isConnected).toBe(false);
     expect(result.current.agent.isPending).toBe(false);
     expect(result.current.agent.failureReasons).toBeNull();
+    // At rest, neither grouped text-turn selector is set.
+    expect(result.current.agent.isResponding).toBe(false);
+    expect(result.current.agent.isAwaitingInput).toBe(false);
   });
 
   test('reflects the thread text-agent lifecycle (task-submitted / task-working)', async () => {
@@ -33,13 +36,19 @@ describe('useAgent (call-less / text-mode thread)', () => {
     act(() => result.current.thread.internal.setTextAgentState('task-submitted'));
     expect(result.current.agent.state).toBe('task-submitted');
     expect(result.current.agent.isConnected).toBe(false);
+    // Both task-submitted and task-working are "responding" (busy), not awaiting input.
+    expect(result.current.agent.isResponding).toBe(true);
+    expect(result.current.agent.isAwaitingInput).toBe(false);
 
     act(() => result.current.thread.internal.setTextAgentState('task-working'));
     expect(result.current.agent.state).toBe('task-working');
     expect(result.current.agent.isConnected).toBe(false);
+    expect(result.current.agent.isResponding).toBe(true);
+    expect(result.current.agent.isAwaitingInput).toBe(false);
 
     act(() => result.current.thread.internal.setTextAgentState('idle'));
     expect(result.current.agent.state).toBe('idle');
+    expect(result.current.agent.isResponding).toBe(false);
   });
 
   test('reflects a paused (task-input-required) text turn', async () => {
@@ -55,6 +64,9 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.state).toBe('task-input-required');
     expect(result.current.agent.isConnected).toBe(false);
     expect(result.current.agent.failureReasons).toBeNull();
+    // A paused turn is awaiting input, not responding — the composer should be enabled.
+    expect(result.current.agent.isAwaitingInput).toBe(true);
+    expect(result.current.agent.isResponding).toBe(false);
   });
 
   test('a text failure reason surfaces as failed, and is non-terminal (clears)', async () => {

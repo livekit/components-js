@@ -82,6 +82,22 @@ type AgentStateCommon = {
   // FIXME: maybe add some sort of schema to this?
   attributes: Participant['attributes'];
 
+  /**
+   * Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)?
+   *
+   * This is the "busy" selector for a text thread: gate the composer / show a spinner while it is
+   * true. It is always `false` in voice mode (voice has its own `listening` / `thinking` / `speaking`
+   * states) and while paused awaiting the user (see {@link isAwaitingInput}).
+   */
+  isResponding: boolean;
+
+  /**
+   * Is the text turn paused waiting on the user (the `task-input-required` / `task-auth-required`
+   * states)? Unlike {@link isResponding}, the agent is not computing here — it is blocked until the
+   * user replies (or authorizes), so the composer should be enabled. Always `false` in voice mode.
+   */
+  isAwaitingInput: boolean;
+
   internal: {
     emitter: TypedEventEmitter<AgentCallbacks>;
 
@@ -851,6 +867,11 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
   const agentState: AgentStateCases = React.useMemo(() => {
     const common: AgentStateCommon = {
       attributes: agentParticipantAttributes,
+
+      // Grouped text-turn selectors, derived from the resolved `state`. A failed turn resolves to
+      // `state: 'failed'` (both false), and voice states leave both false.
+      isResponding: state === 'task-submitted' || state === 'task-working',
+      isAwaitingInput: state === 'task-input-required' || state === 'task-auth-required',
 
       internal: {
         agentParticipant,

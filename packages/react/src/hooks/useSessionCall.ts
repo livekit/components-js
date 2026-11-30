@@ -15,6 +15,7 @@ import {
 } from 'livekit-client';
 import { EventEmitter } from 'events';
 import {
+  ParticipantAgentAttributes,
   TrackReference,
   TextStreamData,
   ReceivedUserTranscriptionMessage,
@@ -227,6 +228,21 @@ type SessionCallCommonOptions = {
  */
 export type SessionCallOptions = SessionCallCommonOptions &
   (SessionCallWithRoomOptions | SessionCallWithoutRoomOptions);
+
+/**
+ * The thread message id for a transcription. Speech is transcribed in segments, and every interim and
+ * final result for a segment arrives as its own text stream sharing the segment's `lk.segment_id`
+ * (`useTranscriptions` merges them into one entry, whose `streamInfo` is the latest stream's). Keying
+ * by the segment makes each result replace the last in the thread's store, rather than add a message
+ * per result. Streams without a segment (not transcriptions) keep their stream id.
+ * @internal
+ */
+export function transcriptionMessageId(transcription: TextStreamData): string {
+  return (
+    transcription.streamInfo.attributes?.[ParticipantAgentAttributes.TranscriptionSegmentId] ??
+    transcription.streamInfo.id
+  );
+}
 
 /**
  * The call machinery behind {@link useSession}: it owns the `Room`, the connection state, local tracks,
@@ -477,6 +493,10 @@ export function useSessionCall(
   // NOTE: these transcriptions are only in the shared store for the life of this call — the thread's
   // history fetch (A2A `tasks/list`) does not include them, so leaving and reloading the thread drops
   // them. Re-enabled for now to match the Rust `forward_call` behavior (one combined feed per session).
+  //
+  // Each message is keyed by its transcription segment (see `transcriptionMessageId`), not its text
+  // stream: a segment's interim and final results arrive as separate streams, and the store keeps
+  // every id it has seen, so keying by stream would leave one message per update.
   const transcriptions: Array<TextStreamData> = useTranscriptions({ room });
   const transcriptionMessages: Array<
     ReceivedUserTranscriptionMessage | ReceivedAgentTranscriptionMessage
@@ -488,7 +508,7 @@ export function useSessionCall(
             type: 'userTranscript',
             message: transcription.text,
 
-            id: transcription.streamInfo.id,
+            id: transcriptionMessageId(transcription),
             timestamp: transcription.streamInfo.timestamp,
             attributes: transcription.streamInfo.attributes,
             from: room.localParticipant,
@@ -502,7 +522,7 @@ export function useSessionCall(
             type: 'agentTranscript',
             message: transcription.text,
 
-            id: transcription.streamInfo.id,
+            id: transcriptionMessageId(transcription),
             timestamp: transcription.streamInfo.timestamp,
             attributes: transcription.streamInfo.attributes,
             from:
@@ -522,7 +542,7 @@ export function useSessionCall(
             type: 'agentTranscript',
             message: transcription.text,
 
-            id: transcription.streamInfo.id,
+            id: transcriptionMessageId(transcription),
             timestamp: transcription.streamInfo.timestamp,
             attributes: transcription.streamInfo.attributes,
             from: Array.from(room.remoteParticipants.values()).find(

@@ -47,6 +47,17 @@ type UseThreadListCommon = {
   loadMore: () => Promise<void>;
   /** Re-fetch from the first page and replace `threads`. Keeps the current list on screen while running. */
   refresh: () => Promise<void>;
+  /**
+   * Add a just-started thread to the top of the list immediately (then fetch its full details in the
+   * background), so a thread created elsewhere on the page shows up without waiting for a refresh. A
+   * no-op if it is already listed. Its signature matches `ThreadEvent.ThreadStarted`, so it wires up in
+   * one line:
+   *
+   * ```ts
+   * useEvents(thread, ThreadEvent.ThreadStarted, threadList.optimisticPrepend);
+   * ```
+   */
+  optimisticPrepend: (threadId: string) => void;
 };
 
 /** The first page is being fetched; `threads` is empty. */
@@ -289,11 +300,46 @@ export function useThreadList(
     })();
   }, [begin, fetchPage, setState]);
 
+  const optimisticPrepend = React.useCallback(
+    (threadId: string): void => {
+      if (!threadId || stateRef.current.threads.some((thread) => thread.threadId === threadId)) {
+        return;
+      }
+      // Show a stub at the top right away (the id alone renders a row); fill in the rest below.
+      const stub: AgentThread = { threadId };
+      setState({ ...stateRef.current, threads: [stub, ...stateRef.current.threads] });
+      // Fetch the thread's full details and reconcile. Independent of the paging controller, and keyed
+      // off the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
+      void ensureClient()
+        .then(({ client }) => client.get(threadId))
+        .then((thread) => {
+          const threads = stateRef.current.threads;
+          const index = threads.findIndex((existing) => existing.threadId === threadId);
+          setState({
+            ...stateRef.current,
+            threads:
+              index >= 0
+                ? threads.map((existing, i) => (i === index ? thread : existing))
+                : [thread, ...threads],
+          });
+        })
+        .catch(() => {
+          // Keep the stub: the thread exists even if its details couldn't be fetched right now.
+        });
+    },
+    [ensureClient, setState],
+  );
+
   // Abort anything in flight on unmount.
   React.useEffect(() => () => inFlightRef.current?.abort(), []);
 
   return React.useMemo((): UseThreadListReturn => {
-    const common: UseThreadListCommon = { threads: state.threads, loadMore, refresh };
+    const common: UseThreadListCommon = {
+      threads: state.threads,
+      loadMore,
+      refresh,
+      optimisticPrepend,
+    };
     const hasMore = state.nextPageToken !== null;
     switch (state.status) {
       case 'loading':
@@ -307,5 +353,5 @@ export function useThreadList(
       case 'error':
         return { ...common, status: 'error', hasMore, error: state.error as Error };
     }
-  }, [state, loadMore, refresh]);
+  }, [state, loadMore, refresh, optimisticPrepend]);
 }

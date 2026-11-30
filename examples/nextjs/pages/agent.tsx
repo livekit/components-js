@@ -12,6 +12,7 @@ import {
   useThreadMessages,
   useThreadList,
   SessionEvent,
+  ThreadEvent,
   useEvents,
   UseThreadReturn,
   type UseThreadListReturn,
@@ -354,6 +355,10 @@ const AgentExample: NextPage = () => {
     // TEMPORARY: same CORS proxy as useThread, until the Public API sends CORS headers. Remove then.
     corsProxy: process.env.NEXT_PUBLIC_LK_CORS_PROXY || undefined,
   });
+
+  // When this thread creates a new conversation (its first message), drop it into the sidebar list
+  // right away — no refresh needed.
+  useEvents(thread, ThreadEvent.ThreadStarted, threadList.optimisticPrepend);
 
   // A voice session attached to the thread. Created up front; connected only while "started".
   const call = useSession(thread);

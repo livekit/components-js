@@ -85,7 +85,7 @@ describe('useThreadMessages', () => {
     const userMessages = result.current.messages.filter((m) => m.origin === 'user');
     expect(userMessages).toHaveLength(1);
     expect((userMessages[0] as ReceivedChatMessage).message).toBe('hello');
-    expect(tt.requestMessageStream).toHaveBeenCalledWith('hello');
+    expect(tt.requestMessageStream).toHaveBeenCalledWith('hello', { signal: undefined });
 
     // The streamed agent reply is upserted from the fire-and-forget consumer.
     await waitFor(() => {

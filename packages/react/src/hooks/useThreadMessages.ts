@@ -1,6 +1,5 @@
 import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
-import { SendTextOptions } from 'livekit-client';
 import { ReceivedMessage, ReceivedChatMessage, log } from '@livekit/components-core';
 
 import { UseThreadReturn } from './useThread';
@@ -19,7 +18,7 @@ type UseThreadMessagesCommon = {
   /** Is a send operation currently in progress? */
   isSending: boolean;
 
-  send: (message: string, options?: SendTextOptions) => Promise<ReceivedChatMessage>;
+  send: (message: string, options?: { signal?: AbortSignal }) => Promise<ReceivedChatMessage>;
 
   /**
    * Load the next older page of history and insert it ahead of `messages`. Does nothing unless `status` is
@@ -147,7 +146,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   const [isSending, setIsSending] = React.useState(false);
 
   const send = React.useCallback(
-    async (message: string, _options?: SendTextOptions): Promise<ReceivedChatMessage> => {
+    async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
       const initialUserMessage: ReceivedChatMessage = {
         id: crypto.randomUUID(),
         timestamp: Date.now(),
@@ -166,7 +165,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       setIsSending(true);
       let stream: Awaited<ReturnType<typeof textTransport.requestMessageStream>>;
       try {
-        stream = await textTransport.requestMessageStream(message);
+        stream = await textTransport.requestMessageStream(message, { signal: options?.signal });
       } catch (err) {
         setTextAgentState('idle');
         setTextAgentFailureReason(err instanceof Error ? err.message : 'Failed to send message.');

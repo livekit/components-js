@@ -6,6 +6,7 @@ import {
   animate,
   useMotionValue,
   useMotionValueEvent,
+  useReducedMotion,
 } from 'motion/react';
 import {
   type AgentState,
@@ -20,6 +21,8 @@ const DEFAULT_FREQUENCY = 0.5;
 const DEFAULT_SCALE = 0.2;
 const DEFAULT_BRIGHTNESS = 1.5;
 const DEFAULT_TRANSITION: ValueAnimationTransition = { duration: 0.5, ease: 'easeOut' };
+// Under reduced motion, shape changes jump to their target and only brightness fades.
+const INSTANT_TRANSITION: ValueAnimationTransition = { duration: 0 };
 const DEFAULT_PULSE_TRANSITION: ValueAnimationTransition = {
   duration: 0.35,
   ease: 'easeOut',
@@ -63,8 +66,46 @@ export function useAgentAudioVisualizerAura(
     smoothingTimeConstant: 0.55,
   });
   const volume = volumeProp ?? trackVolume;
+  const prefersReducedMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
+    if (prefersReducedMotion) {
+      // Hold one still frame per state: no pulses, no springs, no volume-driven scale.
+      // Brightness still fades between states so the change reads as a state change.
+      switch (state) {
+        case 'idle':
+        case 'failed':
+        case 'disconnected':
+          animateScale(0.2, INSTANT_TRANSITION);
+          animateAmplitude(1.2, INSTANT_TRANSITION);
+          animateFrequency(0.4, INSTANT_TRANSITION);
+          animateBrightness(1.0, DEFAULT_TRANSITION);
+          return;
+        case 'listening':
+        case 'pre-connect-buffering':
+          animateScale(0.3, INSTANT_TRANSITION);
+          animateAmplitude(1.0, INSTANT_TRANSITION);
+          animateFrequency(0.7, INSTANT_TRANSITION);
+          animateBrightness(2.0, DEFAULT_TRANSITION);
+          return;
+        case 'thinking':
+        case 'connecting':
+        case 'initializing':
+          animateScale(0.3, INSTANT_TRANSITION);
+          animateAmplitude(0.5, INSTANT_TRANSITION);
+          animateFrequency(1, INSTANT_TRANSITION);
+          animateBrightness(2.5, DEFAULT_TRANSITION);
+          return;
+        case 'speaking':
+          animateScale(0.3, INSTANT_TRANSITION);
+          animateAmplitude(0.75, INSTANT_TRANSITION);
+          animateFrequency(1.25, INSTANT_TRANSITION);
+          animateBrightness(1.5, DEFAULT_TRANSITION);
+          return;
+      }
+      return;
+    }
+
     switch (state) {
       case 'idle':
       case 'failed':
@@ -100,15 +141,28 @@ export function useAgentAudioVisualizerAura(
         animateBrightness(1.5, DEFAULT_TRANSITION);
         return;
     }
-  }, [state, animateScale, animateAmplitude, animateFrequency, animateBrightness]);
+  }, [
+    state,
+    prefersReducedMotion,
+    animateScale,
+    animateAmplitude,
+    animateFrequency,
+    animateBrightness,
+  ]);
 
   useEffect(() => {
-    if (state === 'speaking' && volume > 0 && !scaleMotionValue.isAnimating()) {
+    if (
+      !prefersReducedMotion &&
+      state === 'speaking' &&
+      volume > 0 &&
+      !scaleMotionValue.isAnimating()
+    ) {
       animateScale(0.2 + 0.2 * volume, { duration: 0 });
     }
   }, [
     state,
     volume,
+    prefersReducedMotion,
     scaleMotionValue,
     animateScale,
     animateAmplitude,
@@ -117,6 +171,7 @@ export function useAgentAudioVisualizerAura(
   ]);
 
   return {
+    prefersReducedMotion,
     speed,
     scale,
     amplitude,

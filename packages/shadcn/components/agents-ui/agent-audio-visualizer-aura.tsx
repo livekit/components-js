@@ -224,6 +224,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 interface AuraShaderProps {
   /**
+   * Hold the current frame instead of animating. Uniform changes still redraw it.
+   * @default false
+   */
+  paused?: boolean;
+
+  /**
    * Aurora wave speed
    * @default 1.0
    */
@@ -314,6 +320,7 @@ function useDocumentThemeMode() {
 }
 
 function AuraShader({
+  paused = false,
   shape = 1.0,
   speed = 1.0,
   amplitude = 0.5,
@@ -337,6 +344,7 @@ function AuraShader({
     <div ref={ref} className={className} {...props}>
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={devicePixelRatio}
         uniforms={{
           // Aurora wave speed
@@ -463,16 +471,14 @@ export function AgentAudioVisualizerAura({
 }: AgentAudioVisualizerAuraProps &
   ComponentProps<'div'> &
   VariantProps<typeof AgentAudioVisualizerAuraVariants>) {
-  const { speed, scale, amplitude, frequency, brightness } = useAgentAudioVisualizerAura(
-    state,
-    audioTrack,
-    volume,
-  );
+  const { prefersReducedMotion, speed, scale, amplitude, frequency, brightness } =
+    useAgentAudioVisualizerAura(state, audioTrack, volume);
 
   return (
     <AuraShader
       ref={ref}
       data-lk-state={state}
+      paused={prefersReducedMotion}
       blur={0.2}
       color={color}
       colorShift={colorShift}

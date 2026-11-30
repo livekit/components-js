@@ -378,6 +378,21 @@ const insertStringAtIndex = (currentString: string, string: string, index: numbe
 
 type Uniform = { type: string; value: number[] | number };
 type Uniforms = Record<string, Uniform>;
+
+function uniformValuesEqual(a: Uniforms | undefined, b: Uniforms | undefined) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => {
+    const x = a[key]?.value;
+    const y = b[key]?.value;
+    if (Array.isArray(x) && Array.isArray(y)) {
+      return x.length === y.length && x.every((v, i) => v === y[i]);
+    }
+    return x === y;
+  });
+}
 type TextureParams = {
   url: string;
   wrapS?: number;
@@ -467,6 +482,14 @@ export interface ReactShaderToyProps {
    * reducing CPU/GPU usage when the shader is off-screen.
    */
   animateWhenNotVisible?: boolean;
+
+  /**
+   * When true, `iTime` stops advancing and the draw loop stops. The canvas keeps showing the
+   * last frame and redraws once when uniforms change or the canvas resizes. Use it to hold a still
+   * frame, for example when the user prefers reduced motion.
+   * @defaultValue false
+   */
+  paused?: boolean;
 }
 
 export function ReactShaderToy({
@@ -484,6 +507,7 @@ export function ReactShaderToy({
   onError = console.error,
   onWarning = console.warn,
   animateWhenNotVisible = false,
+  paused = false,
   ...canvasProps
 }: ReactShaderToyProps & ComponentPropsWithoutRef<'canvas'>) {
   // Refs for WebGL state
@@ -499,6 +523,7 @@ export function ReactShaderToy({
   // without this flag the observer's first callback starts a second loop and every frame draws twice.
   const isDrawLoopRunningRef = useRef(false);
   const animateWhenNotVisibleRef = useRef(animateWhenNotVisible);
+  const pausedRef = useRef(paused);
   const mousedownRef = useRef(false);
   const canvasPositionRef = useRef<DOMRect | undefined>(undefined);
   const timerRef = useRef(0);
@@ -627,6 +652,9 @@ export function ReactShaderToy({
       const rUniform = gl.getUniformLocation(shaderProgramRef.current, UNIFORM_RESOLUTION);
       gl.uniform2fv(rUniform, [gl.canvas.width, gl.canvas.height]);
     }
+    // Resizing clears the canvas. A running loop repaints it on the next frame; a paused one needs
+    // an explicit redraw.
+    if (pausedRef.current) requestDraw();
   };
 
   const createShader = (type: number, shaderCodeAsText: string) => {
@@ -759,8 +787,11 @@ export function ReactShaderToy({
   const setUniforms = (timestamp: number) => {
     const gl = glRef.current;
     if (!gl || !shaderProgramRef.current) return;
-    const delta = lastTimeRef.current ? (timestamp - lastTimeRef.current) / 1000 : 0;
-    lastTimeRef.current = timestamp;
+    // While paused, time stands still. Clearing lastTimeRef keeps the first frame after resuming
+    // from jumping ahead by the time spent paused.
+    const delta =
+      !pausedRef.current && lastTimeRef.current ? (timestamp - lastTimeRef.current) / 1000 : 0;
+    lastTimeRef.current = pausedRef.current ? 0 : timestamp;
     const propUniforms = propsUniformsRef.current;
     if (propUniforms) {
       for (const name of Object.keys(propUniforms)) {
@@ -863,11 +894,19 @@ export function ReactShaderToy({
       mouseValue[0] = lerpVal(currentX, lastMouseArrRef.current[0] ?? 0, lerp);
       mouseValue[1] = lerpVal(currentY, lastMouseArrRef.current[1] ?? 0, lerp);
     }
-    if (animateWhenNotVisibleRef.current || isVisibleRef.current) {
+    if (!pausedRef.current && (animateWhenNotVisibleRef.current || isVisibleRef.current)) {
       animFrameIdRef.current = requestAnimationFrame(drawScene);
     } else {
       isDrawLoopRunningRef.current = false;
     }
+  };
+
+  // Starts the draw loop unless it is already running. While paused, the loop draws one frame and
+  // stops, so this also redraws the still frame after a uniform change or a resize.
+  const requestDraw = () => {
+    if (isDrawLoopRunningRef.current || !glRef.current || !shaderProgramRef.current) return;
+    isDrawLoopRunningRef.current = true;
+    animFrameIdRef.current = requestAnimationFrame(drawScene);
   };
 
   const addEventListeners = () => {
@@ -912,8 +951,20 @@ export function ReactShaderToy({
   };
 
   useEffect(() => {
+    // Callers usually pass a new uniforms object on every render. Only redraw a paused frame when a
+    // value changed.
+    const changed = !uniformValuesEqual(propsUniformsRef.current, propUniforms);
     propsUniformsRef.current = propUniforms;
+    if (pausedRef.current && changed) requestDraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [propUniforms]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    // Resuming restarts the loop; pausing lets the running loop stop after its next frame.
+    if (!paused && (animateWhenNotVisibleRef.current || isVisibleRef.current)) requestDraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
 
   useEffect(() => {
     animateWhenNotVisibleRef.current = animateWhenNotVisible;

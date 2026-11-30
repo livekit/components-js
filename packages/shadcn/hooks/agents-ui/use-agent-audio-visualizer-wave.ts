@@ -5,6 +5,7 @@ import {
   animate,
   useMotionValue,
   useMotionValueEvent,
+  useReducedMotion,
 } from 'motion/react';
 import {
   type AgentState,
@@ -18,6 +19,10 @@ const DEFAULT_SPEED = 5;
 const DEFAULT_AMPLITUDE = 0.025;
 const DEFAULT_FREQUENCY = 10;
 const DEFAULT_TRANSITION: ValueAnimationTransition = { duration: 0.2, ease: 'easeOut' };
+// Under reduced motion, shape changes jump to their target and only opacity fades.
+const INSTANT_TRANSITION: ValueAnimationTransition = { duration: 0 };
+// Under reduced motion, listening and thinking hold the midpoint of their opacity pulse.
+const REDUCED_MOTION_DIMMED_OPACITY = 0.65;
 
 function useAnimatedValue<T>(initialValue: T) {
   const [value, setValue] = useState(initialValue);
@@ -56,8 +61,38 @@ export function useAgentAudioVisualizerWave({
     smoothingTimeConstant: 0.55,
   });
   const volume = volumeProp ?? trackVolume;
+  const prefersReducedMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
+    if (prefersReducedMotion) {
+      // Hold one still frame per state: no opacity pulse and no volume-driven wave.
+      switch (state) {
+        case 'disconnected':
+          animateAmplitude(0, INSTANT_TRANSITION);
+          animateFrequency(0, INSTANT_TRANSITION);
+          animateOpacity(1.0, DEFAULT_TRANSITION);
+          return;
+        case 'listening':
+          animateAmplitude(DEFAULT_AMPLITUDE, INSTANT_TRANSITION);
+          animateFrequency(DEFAULT_FREQUENCY, INSTANT_TRANSITION);
+          animateOpacity(REDUCED_MOTION_DIMMED_OPACITY, DEFAULT_TRANSITION);
+          return;
+        case 'thinking':
+        case 'connecting':
+        case 'initializing':
+          animateAmplitude(DEFAULT_AMPLITUDE / 4, INSTANT_TRANSITION);
+          animateFrequency(DEFAULT_FREQUENCY * 4, INSTANT_TRANSITION);
+          animateOpacity(REDUCED_MOTION_DIMMED_OPACITY, DEFAULT_TRANSITION);
+          return;
+        case 'speaking':
+        default:
+          animateAmplitude(DEFAULT_AMPLITUDE, INSTANT_TRANSITION);
+          animateFrequency(DEFAULT_FREQUENCY, INSTANT_TRANSITION);
+          animateOpacity(1.0, DEFAULT_TRANSITION);
+          return;
+      }
+    }
+
     switch (state) {
       case 'disconnected':
         setSpeed(DEFAULT_SPEED);
@@ -95,16 +130,17 @@ export function useAgentAudioVisualizerWave({
         animateOpacity(1.0, DEFAULT_TRANSITION);
         return;
     }
-  }, [state, setSpeed, animateAmplitude, animateFrequency, animateOpacity]);
+  }, [state, prefersReducedMotion, setSpeed, animateAmplitude, animateFrequency, animateOpacity]);
 
   useEffect(() => {
-    if (state === 'speaking') {
+    if (state === 'speaking' && !prefersReducedMotion) {
       animateAmplitude(0.015 + 0.4 * volume, { duration: 0 });
       animateFrequency(20 + 60 * volume, { duration: 0 });
     }
-  }, [state, volume, animateAmplitude, animateFrequency]);
+  }, [state, volume, prefersReducedMotion, animateAmplitude, animateFrequency]);
 
   return {
+    prefersReducedMotion,
     speed,
     amplitude,
     frequency,

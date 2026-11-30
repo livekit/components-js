@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
+import { usePrefersReducedMotion } from '@/hooks/agents-ui/use-prefers-reduced-motion';
 
 function generateConnectingSequenceBar(columns: number): number[][] {
   const seq = [];
@@ -42,8 +43,15 @@ export function useAgentAudioVisualizerBarAnimator(
     setIndex(0);
   }, [state, columns]);
 
+  // Under reduced motion the sequencer doesn't run, so each state holds its first step.
+  const prefersReducedMotion = usePrefersReducedMotion();
+
   const animationFrameId = useRef<number | null>(null);
   useEffect(() => {
+    if (prefersReducedMotion) {
+      return;
+    }
+
     let startTime = performance.now();
 
     const animate = (time: DOMHighResTimeStamp) => {
@@ -64,7 +72,7 @@ export function useAgentAudioVisualizerBarAnimator(
         cancelAnimationFrame(animationFrameId.current);
       }
     };
-  }, [interval, columns, state, sequence.length]);
+  }, [interval, columns, state, sequence.length, prefersReducedMotion]);
 
-  return sequence[index % sequence.length] ?? [];
+  return sequence[prefersReducedMotion ? 0 : index % sequence.length] ?? [];
 }

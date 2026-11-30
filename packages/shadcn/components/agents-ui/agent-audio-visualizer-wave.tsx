@@ -149,6 +149,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 interface WaveShaderProps {
   /**
+   * Hold the current frame instead of animating. Uniform changes still redraw it.
+   * @default false
+   */
+  paused?: boolean;
+
+  /**
    * Class name
    * @default ''
    */
@@ -196,6 +202,7 @@ interface WaveShaderProps {
 }
 
 function WaveShader({
+  paused = false,
   speed = 10,
   color = '#1FD5F9',
   colorShift = 0.05,
@@ -214,6 +221,7 @@ function WaveShader({
     <div ref={ref} className={className} {...props}>
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
         uniforms={{
           uSpeed: { type: '1f', value: speed },
@@ -346,16 +354,18 @@ export function AgentAudioVisualizerWave({
     }
   }, [lineWidth, size]);
 
-  const { speed, amplitude, frequency, opacity } = useAgentAudioVisualizerWave({
-    state,
-    audioTrack,
-    volume,
-  });
+  const { prefersReducedMotion, speed, amplitude, frequency, opacity } =
+    useAgentAudioVisualizerWave({
+      state,
+      audioTrack,
+      volume,
+    });
 
   return (
     <WaveShader
       ref={ref}
       data-lk-state={state}
+      paused={prefersReducedMotion}
       speed={speed}
       color={color}
       colorShift={colorShift}

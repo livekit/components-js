@@ -17,6 +17,7 @@ import {
   useMultibandTrackVolume,
 } from '@livekit/components-react';
 import { useAgentAudioVisualizerBarAnimator } from '@/hooks/agents-ui/use-agent-audio-visualizer-bar';
+import { usePrefersReducedMotion } from '@/hooks/agents-ui/use-prefers-reduced-motion';
 import { cn } from '@/lib/utils';
 
 /**
@@ -207,9 +208,15 @@ export function AgentAudioVisualizerBar({
     sequencerInterval,
   );
 
+  // Under reduced motion the bars don't follow the volume. Speaking shows every bar highlighted
+  // at rest height instead.
+  const prefersReducedMotion = usePrefersReducedMotion();
   const bands = useMemo(
-    () => (state === 'speaking' ? resolvedVolumeBands : new Array(_barCount).fill(0)),
-    [state, resolvedVolumeBands, _barCount],
+    () =>
+      state === 'speaking' && !prefersReducedMotion
+        ? resolvedVolumeBands
+        : new Array(_barCount).fill(0),
+    [state, prefersReducedMotion, resolvedVolumeBands, _barCount],
   );
 
   if (children && Array.isArray(children)) {

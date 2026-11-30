@@ -10,6 +10,7 @@ import {
 } from '@livekit/components-react';
 import { cn } from '@/lib/utils';
 import { useAgentAudioVisualizerRadialAnimator } from '@/hooks/agents-ui/use-agent-audio-visualizer-radial';
+import { usePrefersReducedMotion } from '@/hooks/agents-ui/use-prefers-reduced-motion';
 
 /**
  * Resizes an array of per-band volume values to exactly `count` entries.
@@ -32,7 +33,7 @@ export const AgentAudioVisualizerRadialVariants = cva(
     'has-data-[lk-state=connecting]:**:data-lk-index:duration-300',
     'has-data-[lk-state=initializing]:**:data-lk-index:duration-300',
     'has-data-[lk-state=listening]:**:data-lk-index:duration-300',
-    'has-data-[lk-state=thinking]:animate-spin has-data-[lk-state=thinking]:[animation-duration:5s] has-data-[lk-state=thinking]:**:data-lk-index:bg-current',
+    'has-data-[lk-state=thinking]:motion-safe:animate-spin has-data-[lk-state=thinking]:[animation-duration:5s] has-data-[lk-state=thinking]:**:data-lk-index:bg-current',
   ],
   {
     variants: {
@@ -184,6 +185,10 @@ export function AgentAudioVisualizerRadial({
     console.warn('barCount should be divisible by 4 for optimal visual results');
   }
 
+  // Under reduced motion the bars don't follow the volume. Speaking shows every bar highlighted
+  // at rest height instead.
+  const prefersReducedMotion = usePrefersReducedMotion();
+
   const highlightedIndices = useAgentAudioVisualizerRadialAnimator(
     state,
     _barCount,
@@ -220,7 +225,8 @@ export function AgentAudioVisualizerRadial({
               style={{
                 width: dotSize,
                 minHeight: dotSize,
-                height: state === 'speaking' ? `${dotSize * 10 * band}px` : 0,
+                height:
+                  state === 'speaking' && !prefersReducedMotion ? `${dotSize * 10 * band}px` : 0,
               }}
             />
           </div>

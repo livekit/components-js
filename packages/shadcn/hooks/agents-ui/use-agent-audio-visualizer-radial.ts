@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
+import { usePrefersReducedMotion } from '@/hooks/agents-ui/use-prefers-reduced-motion';
 
 function findGcdLessThan(columns: number, max: number = columns): number {
   function gcd(a: number, b: number): number {
@@ -62,8 +63,15 @@ export const useAgentAudioVisualizerRadialAnimator = (
     setIndex(0);
   }, [state, barCount]);
 
+  // Under reduced motion the sequencer doesn't run, so each state holds its first step.
+  const prefersReducedMotion = usePrefersReducedMotion();
+
   const animationFrameId = useRef<number | null>(null);
   useEffect(() => {
+    if (prefersReducedMotion) {
+      return;
+    }
+
     let startTime = performance.now();
 
     const animate = (time: DOMHighResTimeStamp) => {
@@ -84,7 +92,7 @@ export const useAgentAudioVisualizerRadialAnimator = (
         cancelAnimationFrame(animationFrameId.current);
       }
     };
-  }, [interval, barCount, state, sequence.length]);
+  }, [interval, barCount, state, sequence.length, prefersReducedMotion]);
 
-  return sequence[index % sequence.length] ?? [];
+  return sequence[prefersReducedMotion ? 0 : index % sequence.length] ?? [];
 };

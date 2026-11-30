@@ -93,6 +93,18 @@
       ]
     },
     {
+      "name": "use-prefers-reduced-motion",
+      "type": "registry:hook",
+      "title": "usePrefersReducedMotion",
+      "description": "A hook that reports whether the user prefers reduced motion.",
+      "files": [
+        {
+          "path": "hooks/agents-ui/use-prefers-reduced-motion.ts",
+          "type": "registry:hook"
+        }
+      ]
+    },
+    {
       "name": "agent-audio-visualizer-bar",
       "type": "registry:component",
       "title": "Agent Audio Visualizer Bar",
@@ -113,7 +125,7 @@
         "class-variance-authority",
         "lucide-react"
       ],
-      "registryDependencies": ["utils"]
+      "registryDependencies": ["utils", "@agents-ui/use-prefers-reduced-motion"]
     },
     {
       "name": "agent-audio-visualizer-radial",
@@ -135,7 +147,7 @@
         "@livekit/components-react@^2.0.0",
         "class-variance-authority"
       ],
-      "registryDependencies": ["utils"]
+      "registryDependencies": ["utils", "@agents-ui/use-prefers-reduced-motion"]
     },
     {
       "name": "agent-audio-visualizer-grid",
@@ -157,7 +169,7 @@
         "@livekit/components-react@^2.0.0",
         "class-variance-authority"
       ],
-      "registryDependencies": ["utils"]
+      "registryDependencies": ["utils", "@agents-ui/use-prefers-reduced-motion"]
     },
     {
       "name": "agent-session-provider",
@@ -250,7 +262,8 @@
       "dependencies": [
         "livekit-client@^2.0.0",
         "@livekit/components-react@^2.0.0",
-        "class-variance-authority"
+        "class-variance-authority",
+        "motion"
       ],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
     },
@@ -272,7 +285,8 @@
       "dependencies": [
         "livekit-client@^2.0.0",
         "@livekit/components-react@^2.0.0",
-        "class-variance-authority"
+        "class-variance-authority",
+        "motion"
       ],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
     },
@@ -378,6 +392,7 @@
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-track-control",
         "@agents-ui/agent-control-bar",
+        "@agents-ui/use-prefers-reduced-motion",
         "@agents-ui/agent-audio-visualizer-bar",
         "@agents-ui/agent-audio-visualizer-radial",
         "@agents-ui/agent-audio-visualizer-grid",

@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
 import type { AgentState } from '@livekit/components-react';
 import * as LiveKitComponents from '@livekit/components-react';
-import { animate } from 'motion/react';
+import { animate, useReducedMotion } from 'motion/react';
 
 // The `useMotionValueEvent`/`useMotionValue` mocks below don't propagate changes back into
 // React state, so `result.current.scale` never reflects volume-driven updates. Instead,
@@ -40,11 +40,13 @@ vi.mock('motion/react', () => ({
   animate: vi.fn(() => ({
     stop: vi.fn(),
   })),
+  useReducedMotion: vi.fn(() => false),
 }));
 
 describe('useAgentAudioVisualizerAura', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useReducedMotion).mockReturnValue(false);
     vi.mocked(LiveKitComponents.useTrackVolume).mockReturnValue(0);
   });
 
@@ -251,6 +253,38 @@ describe('useAgentAudioVisualizerAura', () => {
 
       // If this test completes without timeout, the hook is stable
       expect(result.current).toBeDefined();
+    });
+  });
+
+  describe('reduced motion', () => {
+    const repeatingCalls = () =>
+      vi
+        .mocked(animate)
+        .mock.calls.filter(
+          ([, , transition]) =>
+            (transition as { repeat?: number } | undefined)?.repeat === Infinity,
+        );
+
+    beforeEach(() => {
+      vi.mocked(useReducedMotion).mockReturnValue(true);
+    });
+
+    it('reports the preference so the shader can pause', () => {
+      const { result } = renderHook(() => useAgentAudioVisualizerAura('listening'));
+      expect(result.current.prefersReducedMotion).toBe(true);
+    });
+
+    it.each(['connecting', 'listening', 'thinking'] as const)(
+      'does not start an infinite pulse while %s',
+      (state) => {
+        renderHook(() => useAgentAudioVisualizerAura(state));
+        expect(repeatingCalls()).toHaveLength(0);
+      },
+    );
+
+    it('does not follow the volume while speaking', () => {
+      renderHook(() => useAgentAudioVisualizerAura('speaking', undefined, 0.4));
+      expect(findImmediateAnimateCall(0.2 + 0.2 * 0.4)).toBeUndefined();
     });
   });
 });

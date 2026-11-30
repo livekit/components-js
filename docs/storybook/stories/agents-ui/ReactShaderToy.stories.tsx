@@ -13,8 +13,12 @@ export default {
       </div>
     );
   },
-  args: {},
-  argTypes: {},
+  args: {
+    paused: false,
+  },
+  argTypes: {
+    paused: { control: { type: 'boolean' } },
+  },
   parameters: {
     layout: 'centered',
     actions: {
@@ -34,5 +38,15 @@ export const Basic: StoryObj<ReactShaderToyProps> = {
         gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
       }
     `,
+  },
+};
+
+/**
+ * Holds a single frame: `iTime` stops advancing and the draw loop stops. The Aura and Wave
+ * visualizers set `paused` when the user prefers reduced motion.
+ */
+export const Paused: StoryObj<ReactShaderToyProps> = {
+  args: {
+    paused: true,
   },
 };

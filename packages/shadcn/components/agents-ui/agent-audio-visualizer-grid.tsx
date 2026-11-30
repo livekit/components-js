@@ -21,6 +21,7 @@ import {
   type Coordinate,
   useAgentAudioVisualizerGridAnimator,
 } from '@/hooks/agents-ui/use-agent-audio-visualizer-grid';
+import { usePrefersReducedMotion } from '@/hooks/agents-ui/use-prefers-reduced-motion';
 import { cn } from '@/lib/utils';
 
 /**
@@ -283,6 +284,13 @@ export function AgentAudioVisualizerGrid({
   const resolvedVolumeBands = volumeBands
     ? normalizeVolumeBands(volumeBands, columnCount)
     : multibandVolume;
+  // Under reduced motion the cells don't follow the volume. Speaking holds the middle row
+  // highlighted instead, which is what zero volume draws.
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const gridVolumeBands = useMemo(
+    () => (prefersReducedMotion ? new Array(columnCount).fill(0) : resolvedVolumeBands),
+    [prefersReducedMotion, columnCount, resolvedVolumeBands],
+  );
 
   if (children && Array.isArray(children)) {
     throw new Error('AgentAudioVisualizerGrid children must be a single element.');
@@ -305,7 +313,7 @@ export function AgentAudioVisualizerGrid({
           interval={interval}
           rowCount={rowCount}
           columnCount={columnCount}
-          volumeBands={resolvedVolumeBands}
+          volumeBands={gridVolumeBands}
           highlightedCoordinate={highlightedCoordinate}
         >
           {children ?? <div className={AgentAudioVisualizerGridCellVariants({ size })} />}

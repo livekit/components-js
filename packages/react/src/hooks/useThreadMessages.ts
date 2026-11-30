@@ -2,7 +2,7 @@ import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 import { ReceivedMessage, ReceivedChatMessage, log } from '@livekit/components-core';
 
-import { UseThreadReturn } from './useThread';
+import { UseThreadReturn, type ThreadTextAgentState } from './useThread';
 import type { MessagesCallbacks } from './useThreadMessageStore';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistory';
 import { useMaybeSessionContext, useMaybeThreadContext } from '../context';
@@ -159,9 +159,10 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       // Starting a new turn clears any prior failure, so a text failure is not terminal.
       setTextAgentFailureReason(null);
 
-      // The in-flight POST stays `idle`; only once the server has accepted the send (the request
-      // resolves) do we move to `thinking`. `try/finally` guarantees `isSending` is reset if the
-      // request throws; a POST failure surfaces as a failed turn (and still propagates to the caller).
+      // While the POST is in flight the state stays `idle` (surfaced via `isSending`); once the stream is
+      // obtained the state is driven straight from the A2A task states as they arrive. `try/finally`
+      // guarantees `isSending` is reset if the request throws; a POST failure surfaces as a failed turn
+      // (and still propagates to the caller).
       setIsSending(true);
       let stream: Awaited<ReturnType<typeof textTransport.requestMessageStream>>;
       try {
@@ -173,30 +174,45 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       } finally {
         setIsSending(false);
       }
-      setTextAgentState('thinking');
 
       (async () => {
-        let sawChunk = false;
-        // The turn's resting state once the stream closes: `idle`, unless it paused for input.
-        let pendingState: 'idle' | 'input-required' = 'idle';
+        // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input/auth.
+        let restingState: ThreadTextAgentState = 'idle';
         let failureReason: string | null = null;
         try {
           for await (const item of stream) {
             if (item.kind === 'taskState') {
-              if (item.state === 'input-required' || item.state === 'auth-required') {
-                pendingState = 'input-required';
-              } else if (item.state === 'failed') {
-                failureReason = 'The agent was unable to complete the request.';
+              switch (item.state) {
+                case 'submitted':
+                  setTextAgentState('task-submitted');
+                  restingState = 'idle';
+                  break;
+                case 'working':
+                  setTextAgentState('task-working');
+                  restingState = 'idle';
+                  break;
+                case 'input-required':
+                  // The turn paused; the stream will close here and the state stays until the next send.
+                  setTextAgentState('task-input-required');
+                  restingState = 'task-input-required';
+                  break;
+                case 'auth-required':
+                  setTextAgentState('task-auth-required');
+                  restingState = 'task-auth-required';
+                  break;
+                case 'completed':
+                case 'canceled':
+                  setTextAgentState('idle');
+                  restingState = 'idle';
+                  break;
+                case 'failed':
+                  failureReason = 'The agent was unable to complete the request.';
+                  break;
               }
-              // `working` / `completed` / `canceled` need no resting-state change here.
               continue;
             }
 
-            // The first streamed message means the response has started coming back.
-            if (!sawChunk) {
-              setTextAgentState('typing');
-              sawChunk = true;
-            }
+            // A streamed message is content; the task state (above) drives the agent state.
             upsertMessage(item.message);
           }
         } catch (err) {
@@ -207,8 +223,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
             setTextAgentFailureReason(failureReason);
             setTextAgentState('idle');
           } else {
-            // Fully streamed (or paused awaiting input) — settle to the resting state.
-            setTextAgentState(pendingState);
+            // Settle: keep a paused state (input/auth-required); otherwise `idle` — which also recovers a
+            // stream that ended without a terminal task state (e.g. dropped mid-`working`).
+            setTextAgentState(restingState);
           }
         }
       })();

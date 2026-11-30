@@ -28,11 +28,11 @@ function makeFakeTextTransport(reply: ReceivedChatMessage) {
 }
 
 /** Build a thread-shaped object backed by a real message store (so reads/writes are exercised) and a
- * real text-agent-state so send()'s idle → thinking → typing → idle transitions are observable. */
+ * real text-agent-state so send()'s idle → task-submitted → task-working → idle transitions are observable. */
 function useFakeThread(textTransport: unknown): UseThreadReturn {
   const messageStore = useThreadMessageStore();
   const [textAgentState, setTextAgentState] = React.useState<
-    'idle' | 'thinking' | 'typing' | 'input-required'
+    'idle' | 'task-submitted' | 'task-working' | 'task-input-required' | 'task-auth-required'
   >('idle');
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
   return {
@@ -93,12 +93,12 @@ describe('useThreadMessages', () => {
     });
   });
 
-  test('send() drives the thread text-agent state: thinking → typing → idle', async () => {
-    // A gated transport: the stream blocks before its first chunk and before completing, so each
-    // transition can be observed deterministically.
-    let releaseFirstChunk!: () => void;
-    const firstChunkGate = new Promise<void>((resolve) => {
-      releaseFirstChunk = resolve;
+  test('send() drives the thread text-agent state: task-submitted → task-working → idle', async () => {
+    // A gated transport: `submitted` streams immediately, then the stream blocks before the `working`
+    // task state and before completing, so each transition can be observed deterministically.
+    let releaseWorking!: () => void;
+    const workingGate = new Promise<void>((resolve) => {
+      releaseWorking = resolve;
     });
     let releaseEnd!: () => void;
     const endGate = new Promise<void>((resolve) => {
@@ -106,9 +106,11 @@ describe('useThreadMessages', () => {
     });
     const tt = {
       requestMessageStream: vi.fn(async function* () {
-        await firstChunkGate;
-        yield { kind: 'message', message: agentReply('gated-1', 'streaming…') };
+        yield { kind: 'taskState', state: 'submitted' };
+        await workingGate;
+        yield { kind: 'taskState', state: 'working' };
         await endGate;
+        yield { kind: 'taskState', state: 'completed' };
       }),
       disconnect: vi.fn(async () => {}),
     };
@@ -121,19 +123,21 @@ describe('useThreadMessages', () => {
 
     expect(result.current.thread.internal.textAgentState).toBe('idle');
 
-    // The server has accepted the send, but no chunk has streamed yet → thinking.
+    // The agent accepts the turn → task-submitted (the gated `working` yield hasn't fired yet).
     await act(async () => {
       await result.current.messages.send('hi');
     });
-    expect(result.current.thread.internal.textAgentState).toBe('thinking');
+    await waitFor(() =>
+      expect(result.current.thread.internal.textAgentState).toBe('task-submitted'),
+    );
 
-    // First chunk streams back → typing.
+    // The agent reports it is working on the turn → task-working.
     await act(async () => {
-      releaseFirstChunk();
+      releaseWorking();
     });
-    await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('typing'));
+    await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('task-working'));
 
-    // Stream completes → idle.
+    // The task completes → idle.
     await act(async () => {
       releaseEnd();
     });
@@ -164,7 +168,7 @@ describe('useThreadMessages', () => {
     expect(result.current.thread.internal.textAgentState).toBe('idle');
   });
 
-  test('an input-required task state settles the turn to input-required', async () => {
+  test('an input-required task state settles the turn to task-input-required', async () => {
     const tt = {
       requestMessageStream: vi.fn(async function* () {
         yield { kind: 'message', message: agentReply('q-1', 'what is your name?') };
@@ -184,7 +188,7 @@ describe('useThreadMessages', () => {
     });
 
     await waitFor(() =>
-      expect(result.current.thread.internal.textAgentState).toBe('input-required'),
+      expect(result.current.thread.internal.textAgentState).toBe('task-input-required'),
     );
     expect(result.current.thread.internal.textAgentFailureReason).toBeNull();
   });

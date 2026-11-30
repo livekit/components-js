@@ -21,7 +21,7 @@ describe('useAgent (call-less / text-mode thread)', () => {
     expect(result.current.agent.failureReasons).toBeNull();
   });
 
-  test('reflects the thread text-agent lifecycle (thinking / typing)', async () => {
+  test('reflects the thread text-agent lifecycle (task-submitted / task-working)', async () => {
     const source = configurableSource();
     const { result } = renderHook(() => {
       const thread = useThread(source, {});
@@ -30,19 +30,19 @@ describe('useAgent (call-less / text-mode thread)', () => {
     });
     await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
-    act(() => result.current.thread.internal.setTextAgentState('thinking'));
-    expect(result.current.agent.state).toBe('thinking');
+    act(() => result.current.thread.internal.setTextAgentState('task-submitted'));
+    expect(result.current.agent.state).toBe('task-submitted');
     expect(result.current.agent.isConnected).toBe(false);
 
-    act(() => result.current.thread.internal.setTextAgentState('typing'));
-    expect(result.current.agent.state).toBe('typing');
+    act(() => result.current.thread.internal.setTextAgentState('task-working'));
+    expect(result.current.agent.state).toBe('task-working');
     expect(result.current.agent.isConnected).toBe(false);
 
     act(() => result.current.thread.internal.setTextAgentState('idle'));
     expect(result.current.agent.state).toBe('idle');
   });
 
-  test('reflects a paused (input-required) text turn', async () => {
+  test('reflects a paused (task-input-required) text turn', async () => {
     const source = configurableSource();
     const { result } = renderHook(() => {
       const thread = useThread(source, {});
@@ -51,8 +51,8 @@ describe('useAgent (call-less / text-mode thread)', () => {
     });
     await waitFor(() => expect(result.current.thread.status).toBe('ready'));
 
-    act(() => result.current.thread.internal.setTextAgentState('input-required'));
-    expect(result.current.agent.state).toBe('input-required');
+    act(() => result.current.thread.internal.setTextAgentState('task-input-required'));
+    expect(result.current.agent.state).toBe('task-input-required');
     expect(result.current.agent.isConnected).toBe(false);
     expect(result.current.agent.failureReasons).toBeNull();
   });

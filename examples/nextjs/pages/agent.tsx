@@ -426,12 +426,13 @@ const AgentExample: NextPage = () => {
               <div style={{ width: 480, height: 800, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ fontSize: 13, opacity: 0.7 }}>
                   Agent:{' '}
-                  {agent.state === 'thinking'
-                    ? 'thinking...'
-                    : agent.state === 'typing'
-                      ? 'typing...'
-                      : agent.state},
-                  Reported thread id:{' '}{thread.threadId ?? 'N/A'}
+                  {['task-submitted', 'task-working', 'thinking', 'speaking', 'listening'].includes(
+                    agent.state,
+                  )
+                    ? `${agent.state}…`
+                    : agent.state}
+                  , Reported thread id:{' '}
+                  {thread.threadId ?? 'N/A'}
                 </div>
                 {started ? (
                   <RoomContext.Provider value={call.room}>

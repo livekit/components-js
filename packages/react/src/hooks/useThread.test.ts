@@ -63,10 +63,10 @@ describe('useThread', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     expect(result.current.internal.textAgentState).toBe('idle');
-    act(() => result.current.internal.setTextAgentState('thinking'));
-    expect(result.current.internal.textAgentState).toBe('thinking');
-    act(() => result.current.internal.setTextAgentState('typing'));
-    expect(result.current.internal.textAgentState).toBe('typing');
+    act(() => result.current.internal.setTextAgentState('task-submitted'));
+    expect(result.current.internal.textAgentState).toBe('task-submitted');
+    act(() => result.current.internal.setTextAgentState('task-working'));
+    expect(result.current.internal.textAgentState).toBe('task-working');
     act(() => result.current.internal.setTextAgentState('idle'));
     expect(result.current.internal.textAgentState).toBe('idle');
   });

@@ -60,20 +60,29 @@ export type ActiveCall = {
 };
 
 /**
- * The agent's text-mode response lifecycle, shared across the thread's consumers:
- *   - `idle`: at rest (nothing in flight).
- *   - `thinking`: a sent message has reached the server and we are awaiting the response.
- *   - `typing`: the response is streaming back (the text-mode equivalent of voice `speaking`).
- *   - `input-required`: the turn paused awaiting more user input (the stream closed). Sending the next
- *     message resumes it.
+ * The agent's text-mode response lifecycle, shared across the thread's consumers. The `task-*` values are
+ * the raw A2A task states (kebab-cased, matching the `TASK_STATE_*` enum), so they reflect what the agent
+ * is actually doing — and the `task-` prefix namespaces them apart from the voice states in `AgentState`:
+ *   - `idle`: at rest. During a send the POST is in flight (`useThreadMessages().isSending`), still `idle`.
+ *   - `task-submitted` / `task-working`: the agent has accepted the turn / is working on it (A2A
+ *     `SUBMITTED` / `WORKING`). A2A `COMPLETED` and `CANCELED` settle back to `idle`. (A simple
+ *     answer-immediately agent typically goes `task-submitted` → `idle` without ever reporting `WORKING`.)
+ *   - `task-input-required` / `task-auth-required`: the turn paused awaiting more user input /
+ *     authorization (the stream closed). Sending the next message resumes it.
  * Driven by `useThreadMessages().send()`; read by `useAgent` when no call is connected.
  *
- * A failed turn is surfaced separately via `internal.textAgentFailureReason` (folded into
- * `useAgent().failureReasons`), not as a value here, so it can carry a reason and be cleared on the
- * next send. Unlike a voice failure, a text failure is NOT terminal: the next send clears it.
+ * A failed turn (A2A `FAILED`, or a transport error) is surfaced separately via
+ * `internal.textAgentFailureReason` (folded into `useAgent().failureReasons`), not as a value here, so it
+ * can carry a reason and be cleared on the next send. Unlike a voice failure, a text failure is NOT
+ * terminal: the next send clears it.
  * @beta
  */
-export type ThreadTextAgentState = 'idle' | 'thinking' | 'typing' | 'input-required';
+export type ThreadTextAgentState =
+  | 'idle'
+  | 'task-submitted'
+  | 'task-working'
+  | 'task-input-required'
+  | 'task-auth-required';
 
 /**
  * The thread's readiness lifecycle. A thread has no persistent socket (text is request/response per

@@ -185,6 +185,23 @@ describe('TextTransport.requestMessageStream', () => {
 
     expect(messages).toEqual([{ id: 'msg_X', message: 'Only via status.' }]);
   });
+
+  test('surfaces the raw task states (SUBMITTED distinct from WORKING)', async () => {
+    mockSseStream([
+      { task: { contextId: 'AT_1', id: 'AST_T', status: { state: 'TASK_STATE_SUBMITTED' } } },
+      { statusUpdate: { taskId: 'AST_T', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } },
+      { statusUpdate: { taskId: 'AST_T', contextId: 'AT_1', status: { state: 'TASK_STATE_COMPLETED' } } },
+    ]);
+    const transport = new TextTransport({
+      getCredentials: streamCredentials,
+      baseUrl: 'http://mock/agent',
+      threadId: 'AT_1',
+    });
+
+    const { states } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    expect(states).toEqual(['submitted', 'working', 'completed']);
+  });
 });
 
 /** Build an artifactUpdate frame's `artifact` payload for the given task. */

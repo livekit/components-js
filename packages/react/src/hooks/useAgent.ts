@@ -39,10 +39,11 @@ type AgentSdkStates = 'initializing' | 'idle' | 'listening' | 'thinking' | 'spea
  *   connecting ➡️ pre-connect-buffering/initializing ➡️ failed
  *
  * For a call-less (text-only) thread, there is no room to connect, so agent state reflects the text
- * response lifecycle instead:
- *   idle ➡️ thinking ➡️ typing ➡️ idle
- * A turn can also pause awaiting more input (`input-required`), or fail (`failed`, surfaced via
- * `failureReasons`). Unlike a voice failure, a text failure is not terminal — the next send clears it.
+ * response lifecycle instead — the raw A2A task states, prefixed with `task-`:
+ *   idle ➡️ task-submitted ➡️ task-working ➡️ idle
+ * A turn can also pause awaiting more input/authorization (`task-input-required` / `task-auth-required`),
+ * or fail (`failed`, surfaced via `failureReasons`). Unlike a voice failure, a text failure is not
+ * terminal — the next send clears it.
  *
  * Legacy useVoiceAssistant hook:
  *   disconnected ➡️ connecting ➡️ initializing ➡️ listening/thinking/speaking
@@ -51,14 +52,16 @@ type AgentSdkStates = 'initializing' | 'idle' | 'listening' | 'thinking' | 'spea
  * */
 export type AgentState =
   // `disconnected` is retained for back-compat (e.g. the legacy useVoiceAssistant), but the current
-  // useAgent never emits it — its at-rest state is `idle`. `typing` is the text-mode equivalent of
-  // `speaking`; `input-required` is a paused text turn awaiting more user input.
+  // useAgent never emits it — its at-rest state is `idle`. The `task-*` values are the text-mode (A2A
+  // task) states; the `task-` prefix namespaces them apart from the voice states below.
   | 'disconnected'
   | 'connecting'
   | 'pre-connect-buffering'
   | 'failed'
-  | 'typing'
-  | 'input-required'
+  | 'task-submitted'
+  | 'task-working'
+  | 'task-input-required'
+  | 'task-auth-required'
   | AgentSdkStates;
 
 /** @beta */
@@ -270,15 +273,13 @@ type AgentStateFailed = AgentStateCommon & {
 /**
  * The agent state for a call-less (text-only) thread. There is no live room, so there is no agent
  * participant, no identity and no tracks, and none of the connection-oriented flags are set. The
- * `state` reflects the text response lifecycle driven by `useThreadMessages().send()`.
- *
- * NOTE: `thinking` is included here (not only `idle`/`typing`) because the text lifecycle is
- * idle → thinking → typing → idle; a call-less `thinking` has no room, unlike the voice `thinking` in
- * {@link AgentStateAvailable}. `input-required` is a paused turn awaiting more user input. A failed text
- * turn is reported as {@link AgentStateFailed} (via `failureReasons`), not here.
+ * `state` reflects the text response lifecycle (the `task-*` A2A task states) driven by
+ * `useThreadMessages().send()`: idle → task-submitted → task-working → idle, pausing at
+ * `task-input-required` / `task-auth-required`. A failed text turn is reported as {@link AgentStateFailed}
+ * (via `failureReasons`), not here.
  */
 type AgentStateTextMode = AgentStateCommon & {
-  state: 'idle' | 'thinking' | 'typing' | 'input-required';
+  state: 'idle' | 'task-submitted' | 'task-working' | 'task-input-required' | 'task-auth-required';
   failureReasons: null;
 
   identity: undefined;
@@ -779,7 +780,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       return 'failed';
     }
 
-    // No connected call → reflect the thread's text response lifecycle (idle | thinking | typing).
+    // No connected call → reflect the thread's text response lifecycle (the `task-*` A2A task states,
+    // plus `idle`).
     if (!callConnected) {
       return textAgentState;
     }
@@ -874,7 +876,7 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       };
     }
 
-    // No connected call → text mode. `state` is one of idle | thinking | typing; there is no agent
+    // No connected call → text mode. `state` is one of the text (A2A) states; there is no agent
     // participant, no identity, no tracks, and none of the connection flags are set.
     if (!callConnected) {
       return {

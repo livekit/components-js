@@ -131,16 +131,24 @@ enum A2aTaskState {
 
 /**
  * A normalized text-turn lifecycle state (an {@link A2aTaskState}, without the wire spelling). Surfaced
- * to consumers so they don't have to speak the raw A2A enum. `working` covers submitted/working, the
- * terminal states are `completed`/`failed`/`canceled`, and `input-required`/`auth-required` are the
- * paused states (the stream closes awaiting more input).
+ * to consumers so they don't have to speak the raw A2A enum. The terminal states are
+ * `completed`/`failed`/`canceled`, and `input-required`/`auth-required` are the paused states (the
+ * stream closes awaiting more input).
  */
 export type TextTurnState =
-  'working' | 'input-required' | 'auth-required' | 'completed' | 'failed' | 'canceled';
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'auth-required'
+  | 'completed'
+  | 'failed'
+  | 'canceled';
 
 /** Map a raw A2A task state onto the normalized {@link TextTurnState}. */
 function normalizeTaskState(state: A2aTaskState): TextTurnState {
   switch (state) {
+    case A2aTaskState.Submitted:
+      return 'submitted';
     case A2aTaskState.InputRequired:
       return 'input-required';
     case A2aTaskState.AuthRequired:
@@ -152,7 +160,6 @@ function normalizeTaskState(state: A2aTaskState): TextTurnState {
       return 'failed';
     case A2aTaskState.Cancelled:
       return 'canceled';
-    case A2aTaskState.Submitted:
     case A2aTaskState.Working:
     case A2aTaskState.Unspecified:
     default:

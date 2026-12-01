@@ -33,7 +33,7 @@ importers:
     devDependencies:
       '@rushstack/heft':
         specifier: ^1.0.0
-        version: 1.3.3(@types/node@24.19.2)
+        version: 1.3.5(@types/node@24.19.2)
       glob:
         specifier: ^14.0.0
         version: 14.0.3
@@ -246,7 +246,7 @@ importers:
         version: 1.50.4
       '@microsoft/api-extractor':
         specifier: ^7.58.8
-        version: 7.59.4(@types/node@24.19.2)
+        version: 7.60.1(@types/node@24.19.2)
       '@size-limit/file':
         specifier: ^12.0.0
         version: 12.1.0(size-limit@12.1.0(jiti@2.7.0))
@@ -267,7 +267,7 @@ importers:
         version: 12.1.0(jiti@2.7.0)
       tsup:
         specifier: ^8.5.1
-        version: 8.5.1(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(jiti@2.7.0)(postcss@8.5.29)(supports-color@8.1.1)(tsx@4.23.15)(typescript@5.8.2)(yaml@2.9.0)
+        version: 8.5.1(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(jiti@2.7.0)(postcss@8.5.29)(supports-color@8.1.1)(tsx@4.23.15)(typescript@5.8.2)(yaml@2.9.0)
       typescript:
         specifier: 5.8.2
         version: 5.8.2
@@ -307,7 +307,7 @@ importers:
         version: 1.50.4
       '@microsoft/api-extractor':
         specifier: ^7.58.8
-        version: 7.59.4(@types/node@24.19.2)
+        version: 7.60.1(@types/node@24.19.2)
       '@size-limit/file':
         specifier: ^12.0.0
         version: 12.1.0(size-limit@12.1.0(jiti@2.7.0))
@@ -370,7 +370,7 @@ importers:
         version: 8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0)
       vite-plugin-dts:
         specifier: ^5.0.0
-        version: 5.0.3(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3))
+        version: 5.0.3(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3))
       vitest:
         specifier: ^4.1.8
         version: 4.1.11(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.10)(jsdom@29.1.1)(msw@2.15.0(@types/node@24.19.2)(typescript@5.8.2))(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))
@@ -563,19 +563,19 @@ importers:
     dependencies:
       '@microsoft/api-extractor-model':
         specifier: ^7.27.2
-        version: 7.33.15(@types/node@24.19.2)
+        version: 7.33.16(@types/node@24.19.2)
       '@microsoft/tsdoc':
         specifier: 0.17.1
         version: 0.17.1
       '@rushstack/heft':
         specifier: ^0.67.2 || ^0.68.0 || ^0.73.0 || ^1.0.0
-        version: 1.3.3(@types/node@24.19.2)
+        version: 1.3.5(@types/node@24.19.2)
       '@rushstack/heft-node-rig':
         specifier: ^2.6.59
-        version: 2.11.54(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)(jiti@2.7.0)(supports-color@8.1.1)
+        version: 2.11.56(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)(jiti@2.7.0)(supports-color@8.1.1)
       '@rushstack/node-core-library':
         specifier: ^5.0.0
-        version: 5.25.1(@types/node@24.19.2)
+        version: 5.25.2(@types/node@24.19.2)
       '@rushstack/ts-command-line':
         specifier: ^4.15.0
         version: 4.23.7(@types/node@24.19.2)
@@ -628,7 +628,7 @@ importers:
     devDependencies:
       '@microsoft/api-extractor':
         specifier: ^7.58.8
-        version: 7.59.4(@types/node@24.19.2)
+        version: 7.60.1(@types/node@24.19.2)
       eslint:
         specifier: ^10.0.0
         version: 10.13.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -2246,12 +2246,12 @@ packages:
   '@mediapipe/tasks-vision@0.10.9':
     resolution: {integrity: sha512-/gFguyJm1ng4Qr7VVH2vKO+zZcQd8wc3YafUfvBuYFX0Y5+CvrV+VNPEVkl5W/gUZF5KNKNZAiaHPULGPCIjyQ==}
 
-  '@microsoft/api-extractor-model@7.33.15':
-    resolution: {integrity: sha512-UpCnItIJwu03iNTWtJVKv8Qbf0MXN7WLQZUail9cpAQmnZiIX36YPRRoRxz0pocwytzUpmJhstsLkyW5tsaHBA==}
+  '@microsoft/api-extractor-model@7.33.16':
+    resolution: {integrity: sha512-MO61eHRI3DDieE9pxNo5xc096NGUQAIKzEPW6IhNNGU9K4EIhRSYiXfroDZX4joNkrWBMzAMp3WhbPGbHG5zHQ==}
     engines: {node: '>=20.9.0'}
 
-  '@microsoft/api-extractor@7.59.4':
-    resolution: {integrity: sha512-XqseDKIw736qlhQwS9SOpbY4veOiP2Nc7YiWmgXXBmeA3kY9qGXw+Tu7DFpU9FvXywE1z8SvLJKUVxFpcX0kig==}
+  '@microsoft/api-extractor@7.60.1':
+    resolution: {integrity: sha512-1FJ/Z30xLL3pWn6oYSJCjGsnlEWkWivwmVeCB7YrRPe+47J7H54NVR+m/1PIL1RYsh/mZsxm/FwirreD72G76g==}
     engines: {node: '>=20.9.0'}
     hasBin: true
 
@@ -3759,21 +3759,21 @@ packages:
     peerDependencies:
       eslint: ^6.0.0 || ^7.0.0 || ^8.0.0 || ^9.0.0
 
-  '@rushstack/heft-api-extractor-plugin@1.3.30':
-    resolution: {integrity: sha512-91/nwiWHcejalOLbwNS0OaEwSqeR0/SY/vH2CFyxfJaSiFCsVLlYfuZzu6YgLKn7roJVFI+D8+P+qZCpWrSJ+w==}
+  '@rushstack/heft-api-extractor-plugin@1.3.32':
+    resolution: {integrity: sha512-6gJc/roze1vMDy68T1SObV9tRMqLV2yTMOhyL9G6RelbqKUBLXQlLKg0nvQyEtaAGa/big0XjYsyyR+65EKKEA==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@rushstack/heft': 1.3.3
+      '@rushstack/heft': 1.3.5
 
-  '@rushstack/heft-config-file@0.20.17':
-    resolution: {integrity: sha512-zg2kIyWSZs3yauGi6f6auvkwJKO9+SMpG0T/siMiMLsEL1cvV6iRzzoQcyDGzx3vPwiDhwbMtWsNs3hs9vQWwg==}
+  '@rushstack/heft-config-file@0.20.18':
+    resolution: {integrity: sha512-0b5puHzd2i+bdMCgPDwZzx6Whit0U7huQ34hkUR3devenC4Gai7ON6jlHGhjIAuh+aognLB2K40xHbDGgAtURw==}
     engines: {node: '>=20.9.0'}
 
-  '@rushstack/heft-jest-plugin@2.0.20':
-    resolution: {integrity: sha512-ERIwK2SSZ86rOVKL98Q+OxrtYQWWCFImDM3doqkebqTxrINBOWL+itK1eFjP9nq59bGdl0Nx9GcusjIXBnNnEg==}
+  '@rushstack/heft-jest-plugin@2.0.22':
+    resolution: {integrity: sha512-/Gf+8uS0ei18sbCD56zidVcxCFFO3Uf3emFsw+WYDRmqiSi3DNT2ARNWM36QTNGFlAzMKnFYecmxHr9M+G+Imw==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@rushstack/heft': ^1.3.3
+      '@rushstack/heft': ^1.3.5
       '@types/jest': ^30.0.0
       jest-environment-jsdom: ^30.3.0
       jest-environment-node: ^30.3.0
@@ -3785,25 +3785,25 @@ packages:
       jest-environment-node:
         optional: true
 
-  '@rushstack/heft-lint-plugin@1.4.0':
-    resolution: {integrity: sha512-UZDwsyQxV/jjRZbFP5OX27EfOVfoOXvhPwVfKTIsu9IJNkm4sgnRb/NNnipUWzwXi5riRYKDNDpq7h2nh5/X0w==}
+  '@rushstack/heft-lint-plugin@1.4.2':
+    resolution: {integrity: sha512-M0vy8WUon4axt2M1HuuuWSbQd3rocPhcB1x2Ng42vPhivB+e8G9RDodWWTlDX2tLr+m4wRhMEyA1vAnA069d4g==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@rushstack/heft': 1.3.3
+      '@rushstack/heft': 1.3.5
 
-  '@rushstack/heft-node-rig@2.11.54':
-    resolution: {integrity: sha512-5MoDm4WkueSglmJ03E3vBFOAcfuAMpXCw5ZU6Szwscwr67P+4US5uf09bBfokB1Y5kDexdjvwxd7DHuTvFRdgQ==}
+  '@rushstack/heft-node-rig@2.11.56':
+    resolution: {integrity: sha512-cBAe7mpp1A5jCt7imIuJYHHgUzh5NcoWc0ivTxTBt0Cy1e6oZCXzFGmrWyAofMnFlCAK92CEytGNOu3bhMuFbA==}
     peerDependencies:
-      '@rushstack/heft': ^1.3.3
+      '@rushstack/heft': ^1.3.5
 
-  '@rushstack/heft-typescript-plugin@1.3.25':
-    resolution: {integrity: sha512-wZD3d/mHnKyhf6ipcBF5UZIxkBJDWD40Yj6QpDJRoaK36KiIw2rcAO56jKPGoMV1f/tDgHZ8bf33grIGhrB+qA==}
+  '@rushstack/heft-typescript-plugin@1.3.27':
+    resolution: {integrity: sha512-8zeQStd0WL8A2Xb8/oksO4Rjj4O4ywY0zvE3SgwjQ9fSZcDt/eyp1KW3GeYDtlmaCwH7c2rOXvR1fcyd4umBRQ==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@rushstack/heft': 1.3.3
+      '@rushstack/heft': 1.3.5
 
-  '@rushstack/heft@1.3.3':
-    resolution: {integrity: sha512-4kiFaYlnTbJWrMKZE6jOqg4fNqSZYPaaVuslq6bG3dtfyABI8SB4pB44eyFSIzHNwIs03C8+FUTdx4EwZBafEw==}
+  '@rushstack/heft@1.3.5':
+    resolution: {integrity: sha512-+MQtkvXCJB4kIGo7bRCizP1u7uVxfvOk7TiD0O6S9yr8S1jizt1CFpYCnGnlj3gI/xVH3sx//iWgDE9MtP2OfQ==}
     engines: {node: '>=20.9.0'}
     hasBin: true
 
@@ -3815,8 +3815,8 @@ packages:
       '@types/node':
         optional: true
 
-  '@rushstack/node-core-library@5.25.1':
-    resolution: {integrity: sha512-ozoRDwIx3jStOYpx86rFyXH4SaUR+DVT6HubQ59avLplJkWXSm5InztYH7RrOzzq9PJXTdq9/+lKX06SfkLVsA==}
+  '@rushstack/node-core-library@5.25.2':
+    resolution: {integrity: sha512-76QGqWRVMtd/KZqhfSOMBgDvxIUsYPhUBhLSorGdn/wwkuESoJ2/cUI3KmfMKrZrE72o8Lau4P8kCBH/omI17Q==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@types/node': '*'
@@ -3824,8 +3824,8 @@ packages:
       '@types/node':
         optional: true
 
-  '@rushstack/operation-graph@0.7.5':
-    resolution: {integrity: sha512-jtXI+3KetcWZAbganAUkzZu5c/lzwkmfBWC9k5TPmCDhlrpdegCJ92B5jcOngT/iDFhoQv3tP0CNETGGvUBFRQ==}
+  '@rushstack/operation-graph@0.7.6':
+    resolution: {integrity: sha512-LmAGs7gxIaYhnyyNquaCmbc9IgYK5IB+bnbJHAHsF5Q+GlLnwvwzXhTtIzjeIXq4f3/SB7dNMVOGGmHY70Wlcg==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@types/node': '*'
@@ -3853,8 +3853,8 @@ packages:
       '@types/node':
         optional: true
 
-  '@rushstack/terminal@0.24.7':
-    resolution: {integrity: sha512-o8J9nHOIwfYb0s0eG2WYhx7ed3YIvBXQHVFxYdXCmVdBOkTkdArJcgVzRS8ewUepmlic4nGgJPjKIVaNKSqEnA==}
+  '@rushstack/terminal@0.24.8':
+    resolution: {integrity: sha512-VJAq8ZVgnEtXOC+FnBL3YdP5YNBibT9JvRvEuXsqi0ENZ+Ha0uR9CaK2c+4y8hdk/n6Y2SJ6+AZYDfSQmqupWg==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@types/node': '*'
@@ -3868,8 +3868,8 @@ packages:
   '@rushstack/ts-command-line@4.23.7':
     resolution: {integrity: sha512-Gr9cB7DGe6uz5vq2wdr89WbVDKz0UeuFEn5H2CfWDe7JvjFFaiV15gi6mqDBTbHhHCWS7w8mF1h3BnIfUndqdA==}
 
-  '@rushstack/ts-command-line@5.3.17':
-    resolution: {integrity: sha512-pIwhWawZXAT0nTXwvcE/InQ7uaVAgSeIzILMb2mBrI01Hz1yEvxrhV2+DE2Fzux8aZY9OJTdLsI+sk9kZDuAJw==}
+  '@rushstack/ts-command-line@5.3.18':
+    resolution: {integrity: sha512-acP68tGx/DJEIQgTqj/xStBRaghN7axV+uAjNasDjVXgHgHaLQ1f16/bbXtw6mNLjURhTORD4fdfbOZM7kyWcw==}
     engines: {node: '>=20.9.0'}
 
   '@sec-ant/readable-stream@0.4.1':
@@ -9241,6 +9241,11 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
   ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
 
@@ -11148,29 +11153,29 @@ snapshots:
 
   '@mediapipe/tasks-vision@0.10.9': {}
 
-  '@microsoft/api-extractor-model@7.33.15(@types/node@24.19.2)':
+  '@microsoft/api-extractor-model@7.33.16(@types/node@24.19.2)':
     dependencies:
       '@microsoft/tsdoc': 0.17.1
       '@microsoft/tsdoc-config': 0.18.3
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
     transitivePeerDependencies:
       - '@types/node'
 
-  '@microsoft/api-extractor@7.59.4(@types/node@24.19.2)':
+  '@microsoft/api-extractor@7.60.1(@types/node@24.19.2)':
     dependencies:
-      '@microsoft/api-extractor-model': 7.33.15(@types/node@24.19.2)
+      '@microsoft/api-extractor-model': 7.33.16(@types/node@24.19.2)
       '@microsoft/tsdoc': 0.17.1
       '@microsoft/tsdoc-config': 0.18.3
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       '@rushstack/rig-package': 0.7.4
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
-      '@rushstack/ts-command-line': 5.3.17(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
+      '@rushstack/ts-command-line': 5.3.18(@types/node@24.19.2)
       diff: 8.0.4
       minimatch: 10.2.3
       resolve: 1.22.13
       semver: 7.7.4
       source-map: 0.6.1
-      typescript: 5.9.3
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@types/node'
 
@@ -12519,32 +12524,32 @@ snapshots:
       - supports-color
       - typescript
 
-  '@rushstack/heft-api-extractor-plugin@1.3.30(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)':
+  '@rushstack/heft-api-extractor-plugin@1.3.32(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/heft': 1.3.3(@types/node@24.19.2)
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/heft': 1.3.5(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       semver: 7.7.4
     transitivePeerDependencies:
       - '@types/node'
 
-  '@rushstack/heft-config-file@0.20.17(@types/node@24.19.2)':
+  '@rushstack/heft-config-file@0.20.18(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       '@rushstack/rig-package': 0.7.4
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
       jsonpath-plus: 10.3.0
     transitivePeerDependencies:
       - '@types/node'
 
-  '@rushstack/heft-jest-plugin@2.0.20(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/jest@30.0.0)(@types/node@24.19.2)(jest-environment-node@30.3.0)(supports-color@8.1.1)':
+  '@rushstack/heft-jest-plugin@2.0.22(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/jest@30.0.0)(@types/node@24.19.2)(jest-environment-node@30.3.0)(supports-color@8.1.1)':
     dependencies:
       '@jest/core': 30.3.0(supports-color@8.1.1)
       '@jest/reporters': 30.3.0(supports-color@8.1.1)
       '@jest/transform': 30.3.0(supports-color@8.1.1)
-      '@rushstack/heft': 1.3.3(@types/node@24.19.2)
-      '@rushstack/heft-config-file': 0.20.17(@types/node@24.19.2)
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
+      '@rushstack/heft': 1.3.5(@types/node@24.19.2)
+      '@rushstack/heft-config-file': 0.20.18(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
       jest-config: 30.3.0(@types/node@24.19.2)(supports-color@8.1.1)
       jest-resolve: 30.3.0
       jest-snapshot: 30.3.0(supports-color@8.1.1)
@@ -12559,24 +12564,24 @@ snapshots:
       - supports-color
       - ts-node
 
-  '@rushstack/heft-lint-plugin@1.4.0(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)':
+  '@rushstack/heft-lint-plugin@1.4.2(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/heft': 1.3.3(@types/node@24.19.2)
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/heft': 1.3.5(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       json-stable-stringify-without-jsonify: 1.0.1
       semver: 7.7.4
     transitivePeerDependencies:
       - '@types/node'
 
-  '@rushstack/heft-node-rig@2.11.54(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)(jiti@2.7.0)(supports-color@8.1.1)':
+  '@rushstack/heft-node-rig@2.11.56(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)(jiti@2.7.0)(supports-color@8.1.1)':
     dependencies:
-      '@microsoft/api-extractor': 7.59.4(@types/node@24.19.2)
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.19.2)
       '@rushstack/eslint-config': 4.9.0(eslint@9.37.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.8.2)
-      '@rushstack/heft': 1.3.3(@types/node@24.19.2)
-      '@rushstack/heft-api-extractor-plugin': 1.3.30(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)
-      '@rushstack/heft-jest-plugin': 2.0.20(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/jest@30.0.0)(@types/node@24.19.2)(jest-environment-node@30.3.0)(supports-color@8.1.1)
-      '@rushstack/heft-lint-plugin': 1.4.0(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)
-      '@rushstack/heft-typescript-plugin': 1.3.25(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)
+      '@rushstack/heft': 1.3.5(@types/node@24.19.2)
+      '@rushstack/heft-api-extractor-plugin': 1.3.32(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)
+      '@rushstack/heft-jest-plugin': 2.0.22(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/jest@30.0.0)(@types/node@24.19.2)(jest-environment-node@30.3.0)(supports-color@8.1.1)
+      '@rushstack/heft-lint-plugin': 1.4.2(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)
+      '@rushstack/heft-typescript-plugin': 1.3.27(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)
       '@types/jest': 30.0.0
       eslint: 9.37.0(jiti@2.7.0)(supports-color@8.1.1)
       jest-environment-node: 30.3.0
@@ -12591,25 +12596,25 @@ snapshots:
       - supports-color
       - ts-node
 
-  '@rushstack/heft-typescript-plugin@1.3.25(@rushstack/heft@1.3.3(@types/node@24.19.2))(@types/node@24.19.2)':
+  '@rushstack/heft-typescript-plugin@1.3.27(@rushstack/heft@1.3.5(@types/node@24.19.2))(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/heft': 1.3.3(@types/node@24.19.2)
-      '@rushstack/heft-config-file': 0.20.17(@types/node@24.19.2)
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/heft': 1.3.5(@types/node@24.19.2)
+      '@rushstack/heft-config-file': 0.20.18(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       '@types/tapable': 1.0.6
       semver: 7.7.4
       tapable: 1.1.3
     transitivePeerDependencies:
       - '@types/node'
 
-  '@rushstack/heft@1.3.3(@types/node@24.19.2)':
+  '@rushstack/heft@1.3.5(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/heft-config-file': 0.20.17(@types/node@24.19.2)
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
-      '@rushstack/operation-graph': 0.7.5(@types/node@24.19.2)
+      '@rushstack/heft-config-file': 0.20.18(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
+      '@rushstack/operation-graph': 0.7.6(@types/node@24.19.2)
       '@rushstack/rig-package': 0.7.4
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
-      '@rushstack/ts-command-line': 5.3.17(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
+      '@rushstack/ts-command-line': 5.3.18(@types/node@24.19.2)
       '@types/tapable': 1.0.6
       fast-glob: 3.3.3
       git-repo-info: 2.1.1
@@ -12632,7 +12637,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.2
 
-  '@rushstack/node-core-library@5.25.1(@types/node@24.19.2)':
+  '@rushstack/node-core-library@5.25.2(@types/node@24.19.2)':
     dependencies:
       ajv: 8.20.0
       ajv-draft-04: 1.0.0(ajv@8.20.0)
@@ -12645,10 +12650,10 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.2
 
-  '@rushstack/operation-graph@0.7.5(@types/node@24.19.2)':
+  '@rushstack/operation-graph@0.7.6(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
     optionalDependencies:
       '@types/node': 24.19.2
 
@@ -12668,9 +12673,9 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.2
 
-  '@rushstack/terminal@0.24.7(@types/node@24.19.2)':
+  '@rushstack/terminal@0.24.8(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/node-core-library': 5.25.1(@types/node@24.19.2)
+      '@rushstack/node-core-library': 5.25.2(@types/node@24.19.2)
       '@rushstack/problem-matcher': 0.2.1(@types/node@24.19.2)
       supports-color: 8.1.1
     optionalDependencies:
@@ -12687,9 +12692,9 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@rushstack/ts-command-line@5.3.17(@types/node@24.19.2)':
+  '@rushstack/ts-command-line@5.3.18(@types/node@24.19.2)':
     dependencies:
-      '@rushstack/terminal': 0.24.7(@types/node@24.19.2)
+      '@rushstack/terminal': 0.24.8(@types/node@24.19.2)
       '@types/argparse': 1.0.38
       argparse: 1.0.10
       string-argv: 0.3.2
@@ -19610,7 +19615,7 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsup@8.5.1(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(jiti@2.7.0)(postcss@8.5.29)(supports-color@8.1.1)(tsx@4.23.15)(typescript@5.8.2)(yaml@2.9.0):
+  tsup@8.5.1(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(jiti@2.7.0)(postcss@8.5.29)(supports-color@8.1.1)(tsx@4.23.15)(typescript@5.8.2)(yaml@2.9.0):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.27.7)
       cac: 6.7.14
@@ -19630,7 +19635,7 @@ snapshots:
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
     optionalDependencies:
-      '@microsoft/api-extractor': 7.59.4(@types/node@24.19.2)
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.19.2)
       postcss: 8.5.29
       typescript: 5.8.2
     transitivePeerDependencies:
@@ -19775,6 +19780,8 @@ snapshots:
 
   typescript@5.9.3: {}
 
+  typescript@6.0.3: {}
+
   ufo@1.6.4: {}
 
   unbox-primitive@1.1.0:
@@ -19839,7 +19846,7 @@ snapshots:
 
   unpipe@1.0.0: {}
 
-  unplugin-dts@1.0.3(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3)):
+  unplugin-dts@1.0.3(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3)):
     dependencies:
       '@rollup/pluginutils': 5.4.0(rollup@4.62.2)
       '@volar/typescript': 2.4.28(typescript@5.8.2)
@@ -19851,7 +19858,7 @@ snapshots:
       typescript: 5.8.2
       unplugin: 2.3.11
     optionalDependencies:
-      '@microsoft/api-extractor': 7.59.4(@types/node@24.19.2)
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.19.2)
       '@rspack/core': 1.7.12(@swc/helpers@0.5.15)
       esbuild: 0.28.2
       rolldown: 1.1.5
@@ -19969,11 +19976,11 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite-plugin-dts@5.0.3(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3)):
+  vite-plugin-dts@5.0.3(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3)):
     dependencies:
-      unplugin-dts: 1.0.3(@microsoft/api-extractor@7.59.4(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3))
+      unplugin-dts: 1.0.3(@microsoft/api-extractor@7.60.1(@types/node@24.19.2))(@rspack/core@1.7.12(@swc/helpers@0.5.15))(esbuild@0.28.2)(rolldown@1.1.5)(rollup@4.62.2)(supports-color@8.1.1)(typescript@5.8.2)(vite@8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0))(webpack@5.112.0(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.29)(sharp@0.35.5(@types/node@24.19.2))(svgo@3.3.3))
     optionalDependencies:
-      '@microsoft/api-extractor': 7.59.4(@types/node@24.19.2)
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.19.2)
       rollup: 4.62.2
       vite: 8.1.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.103.1)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.0)
     transitivePeerDependencies:

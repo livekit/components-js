@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
-import { type AgentMotion, stepIntervalForMotion } from '@/hooks/agents-ui/use-agent-motion';
+import {
+  type AgentMotionPreference,
+  stepIntervalForMotion,
+  useAgentMotion,
+} from '@/hooks/agents-ui/use-agent-motion';
 
 export interface Coordinate {
   x: number;
@@ -64,14 +68,24 @@ export function generateThinkingSequence(rows: number, columns: number) {
   return seq;
 }
 
+export interface AgentAudioVisualizerGridAnimatorOptions {
+  /** Radius of the connecting pattern, in cells. */
+  radius?: number;
+  /** How much the pattern may move; `auto` (the default) follows reduced-motion settings. */
+  motion?: AgentMotionPreference;
+}
+
 export function useAgentAudioVisualizerGridAnimator(
   state: AgentState,
   rows: number,
   columns: number,
   interval: number,
-  radius?: number,
-  motion: AgentMotion = 'full',
+  /** Options, or the radius as a number (the earlier signature). */
+  options: AgentAudioVisualizerGridAnimatorOptions | number = {},
 ): Coordinate {
+  const { radius, motion: motionPreference = 'auto' } =
+    typeof options === 'number' ? { radius: options } : options;
+  const motion = useAgentMotion(motionPreference);
   const [index, setIndex] = useState(0);
   const [sequence, setSequence] = useState<Coordinate[]>(() => [
     {

@@ -30,6 +30,7 @@ vi.mock('@livekit/components-react', async () => {
 });
 
 vi.mock('motion/react', () => ({
+  useReducedMotionConfig: vi.fn(() => false),
   useMotionValue: vi.fn((initial) => ({
     get: () => initial,
     set: vi.fn(),

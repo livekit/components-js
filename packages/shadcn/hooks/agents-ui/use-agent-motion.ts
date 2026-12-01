@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { type ValueAnimationTransition } from 'motion/react';
+import { type ValueAnimationTransition, useReducedMotionConfig } from 'motion/react';
 
 /**
  * How much an agent visualizer may move.
@@ -9,7 +9,10 @@ import { type ValueAnimationTransition } from 'motion/react';
  */
 export type AgentMotion = 'full' | 'calm' | 'still';
 
-/** `auto` follows the user's `prefers-reduced-motion` setting: `calm` when set, else `full`. */
+/**
+ * `auto` follows the user's `prefers-reduced-motion` setting (`calm` when set, else `full`),
+ * and `<MotionConfig reducedMotion="always">` from `motion/react`.
+ */
 export type AgentMotionPreference = AgentMotion | 'auto';
 
 /** Share of the voice-driven motion kept in calm mode. */
@@ -33,11 +36,19 @@ const prefersReducedMotion = () =>
   !!window.matchMedia &&
   window.matchMedia(REDUCED_MOTION_QUERY).matches;
 
-/** Resolves a motion preference, following the OS setting for `auto`. */
+/**
+ * Resolves a motion preference. `auto` uses `calm` when the OS asks for reduced motion or the app
+ * sets `<MotionConfig reducedMotion="always">`. `reducedMotion="never"` is Motion's default
+ * (no `MotionConfig` at all reads as `never`), so it can't turn the OS setting off; pass
+ * `motion="full"` for that.
+ */
 export function useAgentMotion(preference: AgentMotionPreference = 'auto'): AgentMotion {
+  // Motion's own useReducedMotion doesn't update when the OS setting changes, so subscribe here
   const reduced = useSyncExternalStore(subscribe, prefersReducedMotion, () => false);
+  // true inside <MotionConfig reducedMotion="always">, or "user" with the OS setting on
+  const reducedByConfig = useReducedMotionConfig();
   if (preference !== 'auto') return preference;
-  return reduced ? 'calm' : 'full';
+  return reduced || reducedByConfig ? 'calm' : 'full';
 }
 
 /** Interval between steps of a state pattern, or `null` when the pattern holds its first frame. */

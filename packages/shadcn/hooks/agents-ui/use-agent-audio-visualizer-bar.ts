@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
-import { type AgentMotion, stepIntervalForMotion } from '@/hooks/agents-ui/use-agent-motion';
+import {
+  type AgentMotionPreference,
+  stepIntervalForMotion,
+  useAgentMotion,
+} from '@/hooks/agents-ui/use-agent-motion';
 
 function generateConnectingSequenceBar(columns: number): number[][] {
   const seq = [];
@@ -23,8 +27,9 @@ export function useAgentAudioVisualizerBarAnimator(
   state: AgentState | undefined,
   columns: number,
   interval: number,
-  motion: AgentMotion = 'full',
+  motionPreference: AgentMotionPreference = 'auto',
 ): number[] {
+  const motion = useAgentMotion(motionPreference);
   const [index, setIndex] = useState(0);
   const [sequence, setSequence] = useState<number[][]>([[]]);
 

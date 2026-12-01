@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
+import { MotionConfig } from 'motion/react';
 import {
   CALM_SPEED_SHARE,
   CALM_STEP_FACTOR,
   CALM_VOICE_SHARE,
+  type AgentMotion,
+  type AgentMotionPreference,
   bandsForMotion,
   pulseForMotion,
   speedForMotion,
@@ -73,6 +76,46 @@ describe('useAgentMotion', () => {
     expect(listeners.size).toBe(0);
   });
 
+  // Resolves the motion mode inside <MotionConfig reducedMotion={reducedMotion}>
+  const motionInConfig = (
+    reducedMotion: 'always' | 'never' | 'user',
+    preference?: AgentMotionPreference,
+  ) => {
+    let motion: AgentMotion | undefined;
+    function Probe() {
+      motion = useAgentMotion(preference);
+      return null;
+    }
+    render(
+      <MotionConfig reducedMotion={reducedMotion}>
+        <Probe />
+      </MotionConfig>,
+    );
+    return motion;
+  };
+
+  it('is calm inside <MotionConfig reducedMotion="always">', () => {
+    mockReducedMotion(false);
+    expect(motionInConfig('always')).toBe('calm');
+  });
+
+  it('follows the OS setting inside <MotionConfig reducedMotion="user">', () => {
+    mockReducedMotion(true);
+    expect(motionInConfig('user')).toBe('calm');
+    mockReducedMotion(false);
+    expect(motionInConfig('user')).toBe('full');
+  });
+
+  it('keeps following the OS setting with reducedMotion="never", which is also the default', () => {
+    mockReducedMotion(true);
+    expect(motionInConfig('never')).toBe('calm');
+  });
+
+  it('lets an explicit preference win over MotionConfig', () => {
+    mockReducedMotion(false);
+    expect(motionInConfig('always', 'full')).toBe('full');
+  });
+
   it('is full when matchMedia is unavailable', () => {
     // @ts-expect-error simulating an environment without matchMedia
     window.matchMedia = undefined;
@@ -139,7 +182,7 @@ describe('state patterns by motion mode', () => {
   });
 
   // The listening pattern alternates between the center bar and no bar
-  const framesSeen = (motion: 'full' | 'calm' | 'still', ms: number) => {
+  const framesSeen = (motion: 'full' | 'calm' | 'still' | undefined, ms: number) => {
     const { result } = renderHook(() =>
       useAgentAudioVisualizerBarAnimator('listening', 5, 100, motion),
     );
@@ -167,9 +210,22 @@ describe('state patterns by motion mode', () => {
     expect(framesSeen('calm', 400).size).toBe(2);
   });
 
+  it('follows the OS setting when a hook is used on its own', () => {
+    const originalMatchMedia = window.matchMedia;
+    try {
+      mockReducedMotion(true);
+      // No motion argument: the hook defaults to auto, so it steps at the calm pace
+      expect(framesSeen(undefined, 200).size).toBe(1);
+      mockReducedMotion(false);
+      expect(framesSeen(undefined, 200).size).toBe(2);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
   it('holds the grid pattern in still mode', () => {
     const { result } = renderHook(() =>
-      useAgentAudioVisualizerGridAnimator('thinking', 5, 5, 100, undefined, 'still'),
+      useAgentAudioVisualizerGridAnimator('thinking', 5, 5, 100, { motion: 'still' }),
     );
     const first = result.current;
     act(() => {

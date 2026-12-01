@@ -14,9 +14,10 @@ import {
   useTrackVolume,
 } from '@livekit/components-react';
 import {
-  type AgentMotion,
+  type AgentMotionPreference,
   pulseForMotion,
   speedForMotion,
+  useAgentMotion,
   voiceForMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
 
@@ -53,8 +54,9 @@ export function useAgentAudioVisualizerAura(
   state: AgentState | undefined,
   audioTrack?: LocalAudioTrack | RemoteAudioTrack | TrackReferenceOrPlaceholder,
   volumeProp?: number,
-  motion: AgentMotion = 'full',
+  motionPreference: AgentMotionPreference = 'auto',
 ) {
+  const motion = useAgentMotion(motionPreference);
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const {
     value: scale,

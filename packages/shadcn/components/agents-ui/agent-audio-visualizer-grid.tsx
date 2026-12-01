@@ -286,8 +286,7 @@ export function AgentAudioVisualizerGrid({
     rowCount,
     columnCount,
     interval,
-    radius,
-    motion,
+    { radius, motion },
   );
   const multibandVolume = useMultibandTrackVolume(audioTrack, {
     bands: columnCount,

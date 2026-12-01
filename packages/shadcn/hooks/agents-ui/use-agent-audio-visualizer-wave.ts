@@ -14,9 +14,10 @@ import {
 } from '@livekit/components-react';
 import { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 import {
-  type AgentMotion,
+  type AgentMotionPreference,
   pulseForMotion,
   speedForMotion,
+  useAgentMotion,
   voiceForMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
 
@@ -45,15 +46,17 @@ interface UseAgentAudioVisualizerWaveAnimatorArgs {
   state?: AgentState;
   audioTrack?: LocalAudioTrack | RemoteAudioTrack | TrackReferenceOrPlaceholder;
   volume?: number;
-  motion?: AgentMotion;
+  /** How much the wave may move; `auto` (the default) follows reduced-motion settings. */
+  motion?: AgentMotionPreference;
 }
 
 export function useAgentAudioVisualizerWave({
   state,
   audioTrack,
   volume: volumeProp,
-  motion = 'full',
+  motion: motionPreference = 'auto',
 }: UseAgentAudioVisualizerWaveAnimatorArgs) {
+  const motion = useAgentMotion(motionPreference);
   const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const { value: amplitude, animate: animateAmplitude } = useAnimatedValue(DEFAULT_AMPLITUDE);
   const { value: frequency, animate: animateFrequency } = useAnimatedValue(DEFAULT_FREQUENCY);

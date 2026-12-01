@@ -6,7 +6,7 @@ import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/comp
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
-import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
@@ -334,7 +334,7 @@ export function AgentAudioVisualizerWave({
   blur,
   audioTrack,
   volume,
-  motion: motionPreference = 'auto',
+  motion = 'auto',
   className,
   ref,
   ...props
@@ -354,7 +354,6 @@ export function AgentAudioVisualizerWave({
     }
   }, [lineWidth, size]);
 
-  const motion = useAgentMotion(motionPreference);
   const { speed, amplitude, frequency, opacity } = useAgentAudioVisualizerWave({
     state,
     audioTrack,

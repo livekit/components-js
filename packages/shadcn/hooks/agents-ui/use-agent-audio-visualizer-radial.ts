@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { type AgentState } from '@livekit/components-react';
-import { type AgentMotion, stepIntervalForMotion } from '@/hooks/agents-ui/use-agent-motion';
+import {
+  type AgentMotionPreference,
+  stepIntervalForMotion,
+  useAgentMotion,
+} from '@/hooks/agents-ui/use-agent-motion';
 
 function findGcdLessThan(columns: number, max: number = columns): number {
   function gcd(a: number, b: number): number {
@@ -44,8 +48,9 @@ export const useAgentAudioVisualizerRadialAnimator = (
   state: AgentState | undefined,
   barCount: number,
   interval: number,
-  motion: AgentMotion = 'full',
+  motionPreference: AgentMotionPreference = 'auto',
 ): number[] => {
+  const motion = useAgentMotion(motionPreference);
   const [index, setIndex] = useState(0);
   const [sequence, setSequence] = useState<number[][]>([[]]);
 

@@ -70,7 +70,7 @@ describe('AgentAudioVisualizerAura', () => {
   it('forwards volume to the underlying hook', () => {
     render(<AgentAudioVisualizerAura state="speaking" volume={0.6} />);
 
-    expect(useAgentAudioVisualizerAura).toHaveBeenCalledWith('speaking', undefined, 0.6, 'full');
+    expect(useAgentAudioVisualizerAura).toHaveBeenCalledWith('speaking', undefined, 0.6, 'auto');
   });
 
   it('forwards the motion setting to the underlying hook', () => {

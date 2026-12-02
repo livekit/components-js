@@ -29,7 +29,9 @@ vi.mock('@livekit/components-react', async () => {
   };
 });
 
-vi.mock('motion/react', () => ({
+vi.mock('motion/react', async () => ({
+  MotionConfigContext: (await vi.importActual<typeof import('motion/react')>('motion/react'))
+    .MotionConfigContext,
   useMotionValue: vi.fn((initial) => ({
     get: () => initial,
     set: vi.fn(),

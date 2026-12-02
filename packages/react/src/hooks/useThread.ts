@@ -67,9 +67,13 @@ export type ActiveCall = {
  *   - `task-submitted` / `task-working`: the agent has accepted the turn / is working on it (A2A
  *     `SUBMITTED` / `WORKING`). A2A `COMPLETED` and `CANCELED` settle back to `idle`. (A simple
  *     answer-immediately agent typically goes `task-submitted` → `idle` without ever reporting `WORKING`.)
- *   - `task-input-required` / `task-auth-required`: the turn paused awaiting more user input /
- *     authorization (the stream closed). Sending the next message resumes it.
+ *   - `task-input-required`: the turn paused awaiting more user input (the stream closed). Sending the
+ *     next message resumes it.
  * Driven by `useThreadMessages().send()`; read by `useAgent` when no call is connected.
+ *
+ * A2A also has an `auth-required` task state; it is intentionally NOT surfaced here. Authorization is
+ * handled out-of-band, so `useThreadMessages().send()` only logs a warning when it sees one and leaves
+ * the turn's state unchanged.
  *
  * A failed turn (A2A `FAILED`, or a transport error) is surfaced separately via
  * `internal.textAgentFailureReason` (folded into `useAgent().failureReasons`), not as a value here, so it
@@ -78,11 +82,7 @@ export type ActiveCall = {
  * @beta
  */
 export type ThreadTextAgentState =
-  | 'idle'
-  | 'task-submitted'
-  | 'task-working'
-  | 'task-input-required'
-  | 'task-auth-required';
+  'idle' | 'task-submitted' | 'task-working' | 'task-input-required';
 
 /**
  * The thread's readiness lifecycle. A thread has no persistent socket (text is request/response per

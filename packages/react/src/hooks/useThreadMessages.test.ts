@@ -32,7 +32,7 @@ function makeFakeTextTransport(reply: ReceivedChatMessage) {
 function useFakeThread(textTransport: unknown): UseThreadReturn {
   const messageStore = useThreadMessageStore();
   const [textAgentState, setTextAgentState] = React.useState<
-    'idle' | 'task-submitted' | 'task-working' | 'task-input-required' | 'task-auth-required'
+    'idle' | 'task-submitted' | 'task-working' | 'task-input-required'
   >('idle');
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
   return {
@@ -190,6 +190,32 @@ describe('useThreadMessages', () => {
     await waitFor(() =>
       expect(result.current.thread.internal.textAgentState).toBe('task-input-required'),
     );
+    expect(result.current.thread.internal.textAgentFailureReason).toBeNull();
+  });
+
+  test('an auth-required task state is not surfaced as a state (it settles to idle)', async () => {
+    // auth-required is handled out-of-band: send() logs a warning and leaves the state alone, so the
+    // turn settles like any non-paused turn rather than getting stuck in a state the app can't act on.
+    const tt = {
+      requestMessageStream: vi.fn(async function* () {
+        yield { kind: 'taskState', state: 'submitted' };
+        yield { kind: 'taskState', state: 'auth-required' };
+      }),
+      disconnect: vi.fn(async () => {}),
+    };
+
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      const messages = useThreadMessages(thread);
+      return { thread, messages };
+    });
+
+    await act(async () => {
+      await result.current.messages.send('hi');
+    });
+
+    // Settles to idle (not a paused auth state), with no failure recorded.
+    await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('idle'));
     expect(result.current.thread.internal.textAgentFailureReason).toBeNull();
   });
 });

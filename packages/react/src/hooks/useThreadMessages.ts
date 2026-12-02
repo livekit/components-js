@@ -197,8 +197,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
                   restingState = 'task-input-required';
                   break;
                 case 'auth-required':
-                  setTextAgentState('task-auth-required');
-                  restingState = 'task-auth-required';
+                  // We don't surface a distinct agent state for auth-required (authorization is handled
+                  // out-of-band). Log it and leave the turn's state unchanged, so it settles like any
+                  // other non-paused turn rather than getting stuck in a state the app can't act on.
+                  log.warn(
+                    'useThreadMessages: the agent reported an A2A auth-required task state, which is ' +
+                      'not surfaced as an agent state. The turn will settle without pausing; handle ' +
+                      'authorization out-of-band.',
+                  );
                   break;
                 case 'completed':
                 case 'canceled':
@@ -223,7 +229,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
             setTextAgentFailureReason(failureReason);
             setTextAgentState('idle');
           } else {
-            // Settle: keep a paused state (input/auth-required); otherwise `idle` — which also recovers a
+            // Settle: keep a paused state (input-required); otherwise `idle` — which also recovers a
             // stream that ended without a terminal task state (e.g. dropped mid-`working`).
             setTextAgentState(restingState);
           }

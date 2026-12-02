@@ -41,9 +41,9 @@ type AgentSdkStates = 'initializing' | 'idle' | 'listening' | 'thinking' | 'spea
  * For a call-less (text-only) thread, there is no room to connect, so agent state reflects the text
  * response lifecycle instead — the raw A2A task states, prefixed with `task-`:
  *   idle ➡️ task-submitted ➡️ task-working ➡️ idle
- * A turn can also pause awaiting more input/authorization (`task-input-required` / `task-auth-required`),
- * or fail (`failed`, surfaced via `failureReasons`). Unlike a voice failure, a text failure is not
- * terminal — the next send clears it.
+ * A turn can also pause awaiting more input (`task-input-required`), or fail (`failed`, surfaced via
+ * `failureReasons`). Unlike a voice failure, a text failure is not terminal — the next send clears it.
+ * (A2A's `auth-required` task state is not surfaced; `useThreadMessages().send()` only logs it.)
  *
  * Legacy useVoiceAssistant hook:
  *   disconnected ➡️ connecting ➡️ initializing ➡️ listening/thinking/speaking
@@ -61,7 +61,6 @@ export type AgentState =
   | 'task-submitted'
   | 'task-working'
   | 'task-input-required'
-  | 'task-auth-required'
   | AgentSdkStates;
 
 /** @beta */
@@ -92,9 +91,9 @@ type AgentStateCommon = {
   isResponding: boolean;
 
   /**
-   * Is the text turn paused waiting on the user (the `task-input-required` / `task-auth-required`
-   * states)? Unlike {@link isResponding}, the agent is not computing here — it is blocked until the
-   * user replies (or authorizes), so the composer should be enabled. Always `false` in voice mode.
+   * Is the text turn paused waiting on the user (the `task-input-required` state)? Unlike
+   * {@link isResponding}, the agent is not computing here — it is blocked until the user replies, so the
+   * composer should be enabled. Always `false` in voice mode.
    */
   isAwaitingInput: boolean;
 
@@ -291,11 +290,11 @@ type AgentStateFailed = AgentStateCommon & {
  * participant, no identity and no tracks, and none of the connection-oriented flags are set. The
  * `state` reflects the text response lifecycle (the `task-*` A2A task states) driven by
  * `useThreadMessages().send()`: idle → task-submitted → task-working → idle, pausing at
- * `task-input-required` / `task-auth-required`. A failed text turn is reported as {@link AgentStateFailed}
- * (via `failureReasons`), not here.
+ * `task-input-required`. A failed text turn is reported as {@link AgentStateFailed} (via
+ * `failureReasons`), not here.
  */
 type AgentStateTextMode = AgentStateCommon & {
-  state: 'idle' | 'task-submitted' | 'task-working' | 'task-input-required' | 'task-auth-required';
+  state: 'idle' | 'task-submitted' | 'task-working' | 'task-input-required';
   failureReasons: null;
 
   identity: undefined;
@@ -871,7 +870,7 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       // Grouped text-turn selectors, derived from the resolved `state`. A failed turn resolves to
       // `state: 'failed'` (both false), and voice states leave both false.
       isResponding: state === 'task-submitted' || state === 'task-working',
-      isAwaitingInput: state === 'task-input-required' || state === 'task-auth-required',
+      isAwaitingInput: state === 'task-input-required',
 
       internal: {
         agentParticipant,

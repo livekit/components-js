@@ -12,6 +12,7 @@ import { supportsScreenSharing } from '@livekit/components-core';
 import { mergeProps } from '../utils';
 import { StartMediaButton } from '../components/controls/StartMediaButton';
 import { SettingsMenuToggle } from '../components/controls/SettingsMenuToggle';
+import { VisuallyHidden } from '../components/VisuallyHidden';
 
 /** @public */
 export type ControlBarControls = {
@@ -118,6 +119,10 @@ export function ControlBar({
     [variation],
   );
 
+  // Icon-only variations keep the text for screen readers, so every control has an
+  // accessible name. Content-derived names also keep the unread-message badge on the chat toggle.
+  const label = (text: string) => (showText ? text : <VisuallyHidden>{text}</VisuallyHidden>);
+
   const browserSupportsScreenSharing = supportsScreenSharing();
 
   const [isScreenShareEnabled, setIsScreenShareEnabled] = React.useState(false);
@@ -156,12 +161,11 @@ export function ControlBar({
         <div className="lk-button-group">
           <TrackToggle
             source={Track.Source.Microphone}
-            aria-label="Microphone"
             showIcon={showIcon}
             onChange={microphoneOnChange}
             onDeviceError={(error) => onDeviceError?.({ source: Track.Source.Microphone, error })}
           >
-            {showText && 'Microphone'}
+            {label('Microphone')}
           </TrackToggle>
           <div className="lk-button-group-menu">
             <MediaDeviceMenu
@@ -177,12 +181,11 @@ export function ControlBar({
         <div className="lk-button-group">
           <TrackToggle
             source={Track.Source.Camera}
-            aria-label="Camera"
             showIcon={showIcon}
             onChange={cameraOnChange}
             onDeviceError={(error) => onDeviceError?.({ source: Track.Source.Camera, error })}
           >
-            {showText && 'Camera'}
+            {label('Camera')}
           </TrackToggle>
           <div className="lk-button-group-menu">
             <MediaDeviceMenu
@@ -198,30 +201,30 @@ export function ControlBar({
         <TrackToggle
           source={Track.Source.ScreenShare}
           captureOptions={{ audio: true, selfBrowserSurface: 'include' }}
-          aria-label={isScreenShareEnabled ? 'Stop screen share' : 'Share screen'}
           showIcon={showIcon}
           onChange={onScreenShareChange}
           onDeviceError={(error) => onDeviceError?.({ source: Track.Source.ScreenShare, error })}
         >
-          {showText && (isScreenShareEnabled ? 'Stop screen share' : 'Share screen')}
+          {/* The hidden name stays fixed because `aria-pressed` already announces the state. */}
+          {label(showText && isScreenShareEnabled ? 'Stop screen share' : 'Share screen')}
         </TrackToggle>
       )}
       {visibleControls.chat && (
-        <ChatToggle aria-label="Chat">
+        <ChatToggle>
           {showIcon && <ChatIcon />}
-          {showText && 'Chat'}
+          {label('Chat')}
         </ChatToggle>
       )}
       {visibleControls.settings && (
-        <SettingsMenuToggle aria-label="Settings">
+        <SettingsMenuToggle>
           {showIcon && <GearIcon />}
-          {showText && 'Settings'}
+          {label('Settings')}
         </SettingsMenuToggle>
       )}
       {visibleControls.leave && (
-        <DisconnectButton aria-label="Leave">
+        <DisconnectButton>
           {showIcon && <LeaveIcon />}
-          {showText && 'Leave'}
+          {label('Leave')}
         </DisconnectButton>
       )}
       <StartMediaButton />

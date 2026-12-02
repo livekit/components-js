@@ -21,6 +21,19 @@ export interface MediaDeviceMenuProps extends React.ButtonHTMLAttributes<HTMLBut
   requestPermissions?: boolean;
 }
 
+const getMenuLabel = (kind?: MediaDeviceKind) => {
+  switch (kind) {
+    case 'audioinput':
+      return 'Select microphone';
+    case 'videoinput':
+      return 'Select camera';
+    case 'audiooutput':
+      return 'Select speaker';
+    default:
+      return 'Select devices';
+  }
+};
+
 /**
  * The `MediaDeviceMenu` component is a button that opens a menu that lists
  * all media devices and allows the user to select them.
@@ -106,6 +119,8 @@ export function MediaDeviceMenu({
       <button
         className="lk-button lk-button-menu"
         aria-pressed={isOpen}
+        // The trigger has no text of its own, so give it a name unless the consumer passes content.
+        aria-label={props.children ? undefined : getMenuLabel(kind)}
         {...props}
         onClick={() => setIsOpen(!isOpen)}
         ref={button}

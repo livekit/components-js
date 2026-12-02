@@ -104,7 +104,7 @@ function MessageBody({ message }: { message: ReceivedMessage }) {
 // Mounting this is what loads the thread's history: the latest page first, older pages on demand.
 function TextChat() {
   const chat = useThreadMessages();
-  const { messages, send, isSending, loadOlder, refresh } = chat;
+  const { messages, send, isSending, queuedSends, discardQueuedSend, loadOlder, refresh } = chat;
   const [draft, setDraft] = useState('');
   const [showSystem, setShowSystem] = useState(false);
 
@@ -215,7 +215,46 @@ function TextChat() {
         )}
       </div>
 
-      <form onSubmit={onSubmit} style={{ display: 'flex', gap: 8 }}>
+      {queuedSends.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ opacity: 0.6 }}>Queued ({queuedSends.length}):</span>
+          {queuedSends.map((q) => (
+            <div
+              key={q.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                alignSelf: 'flex-end',
+                maxWidth: '80%',
+                background: 'rgba(31,111,235,0.35)',
+                border: '1px dashed rgba(255,255,255,0.4)',
+                borderRadius: 8,
+                padding: '4px 8px',
+              }}
+            >
+              <span style={{ flex: 1 }}>{q.message}</span>
+              <button
+                type="button"
+                aria-label="Discard queued message"
+                onClick={() => discardQueuedSend(q.id)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                  fontSize: 14,
+                  lineHeight: 1,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <form onSubmit={onSubmit} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <input
           className="lk-form-control"
           style={{ flex: 1 }}
@@ -223,8 +262,11 @@ function TextChat() {
           placeholder="Type a message (e.g. how much to SFO?)"
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button className="lk-button" type="submit" disabled={isSending}>
-          {isSending ? 'Sending...' : 'Send'}
+        {/* Sending never blocks the composer now: a send made while one is in flight is queued, so the
+            button stays enabled and `isSending` is only a non-blocking hint. */}
+        {isSending ? <span style={{ fontSize: 12, opacity: 0.7 }}>Sending…</span> : null}
+        <button className="lk-button" type="submit">
+          Send
         </button>
       </form>
     </>

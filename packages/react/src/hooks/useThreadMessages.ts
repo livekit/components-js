@@ -3,7 +3,7 @@ import type TypedEventEmitter from 'typed-emitter';
 import { ReceivedMessage, ReceivedChatMessage, log } from '@livekit/components-core';
 
 import { UseThreadReturn, type ThreadTextAgentState } from './useThread';
-import type { MessagesCallbacks } from './useThreadMessageStore';
+import type { MessagesCallbacks, QueuedSend } from './useThreadMessageStore';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistory';
 import { useMaybeSessionContext, useMaybeThreadContext } from '../context';
 
@@ -15,10 +15,33 @@ type UseThreadMessagesCommon = {
    */
   messages: Array<ReceivedMessage>;
 
-  /** Is a send operation currently in progress? */
+  /**
+   * Is a send in progress? True from the first send until the whole send queue has drained. This is a
+   * non-blocking indicator (e.g. to show a spinner) — it does NOT gate sending: calling `send` while it
+   * is true queues the message (see `queuedSends`) rather than refusing it.
+   */
   isSending: boolean;
 
+  /**
+   * Send a message. If no send is in progress it is sent immediately; if one is (`isSending`), it is
+   * queued (appended to `queuedSends`) and sent in turn. Either way the returned promise resolves with
+   * the user message once it is actually sent — or rejects if a queued entry is discarded or its send
+   * fails. Queued messages are sent one fully-completed turn at a time, in order.
+   */
   send: (message: string, options?: { signal?: AbortSignal }) => Promise<ReceivedChatMessage>;
+
+  /**
+   * Messages waiting to be sent behind an in-flight send, oldest first. An entry leaves this list the
+   * moment it starts sending (its user message then appears in `messages`), so the list only ever holds
+   * not-yet-sent messages. Render it (e.g. above the composer) to show pending sends.
+   */
+  queuedSends: Array<QueuedSend>;
+
+  /**
+   * Drop a still-queued send by its entry id (`queuedSends[i].id`), rejecting its `send` promise. No-op
+   * if the entry has already started sending. Wire it to a per-item "x" control.
+   */
+  discardQueuedSend: (id: string) => void;
 
   /**
    * Load the next older page of history and insert it ahead of `messages`. Does nothing unless `status` is
@@ -131,7 +154,15 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   const { textTransport } = resolvedThread;
   // Destructure the stable store operations: the store object's identity changes whenever messages
   // change, so depending on it directly would re-run effects / re-create callbacks on every message.
-  const { messages: storeMessages, upsertMessage, emitter } = resolvedThread.internal.messageStore;
+  const {
+    messages: storeMessages,
+    upsertMessage,
+    emitter,
+    queuedSends,
+    enqueueSend,
+    dequeueSend,
+    discardQueuedSend,
+  } = resolvedThread.internal.messageStore;
   // The shared text-mode response lifecycle, read by `useAgent` (idle → thinking → typing → idle), plus
   // the text-turn failure signal (folded into `useAgent().failureReasons`).
   const { setTextAgentState, setTextAgentFailureReason, history, registerHistorySubscriber } =
@@ -143,40 +174,48 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   // one request; this hook just registers.
   React.useEffect(() => registerHistorySubscriber(), [registerHistorySubscriber]);
 
+  // `isSending` is true from the first send until the whole queue has drained. It is a non-blocking
+  // indicator (show a spinner, etc.) — it never gates sending: a send made while a send is in progress
+  // is queued, not refused. `pipelineActiveRef` is the synchronous gate behind it (React state is stale
+  // across same-tick send() calls), and `isSending` mirrors it for rendering.
   const [isSending, setIsSending] = React.useState(false);
+  const pipelineActiveRef = React.useRef(false);
 
-  const send = React.useCallback(
-    async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
-      const initialUserMessage: ReceivedChatMessage = {
+  // Send one message as a turn: upsert the user message, POST it, and drive the shared text-agent state
+  // from the response stream. Resolves (with the user message) once the POST returns; its `turnComplete`
+  // resolves once the response stream has fully drained. Throws if the POST itself fails.
+  const runTurn = React.useCallback(
+    async (
+      message: string,
+      signal?: AbortSignal,
+    ): Promise<{ userMessage: ReceivedChatMessage; turnComplete: Promise<void> }> => {
+      const userMessage: ReceivedChatMessage = {
         id: crypto.randomUUID(),
         timestamp: Date.now(),
         message,
         origin: 'user',
         role: 'user',
       };
-      upsertMessage(initialUserMessage);
+      upsertMessage(userMessage);
 
       // Starting a new turn clears any prior failure, so a text failure is not terminal.
       setTextAgentFailureReason(null);
 
-      // While the POST is in flight the state stays `idle` (surfaced via `isSending`); once the stream is
-      // obtained the state is driven straight from the A2A task states as they arrive. `try/finally`
-      // guarantees `isSending` is reset if the request throws; a POST failure surfaces as a failed turn
-      // (and still propagates to the caller).
-      setIsSending(true);
       let stream: Awaited<ReturnType<typeof textTransport.requestMessageStream>>;
       try {
-        stream = await textTransport.requestMessageStream(message, { signal: options?.signal });
+        stream = await textTransport.requestMessageStream(message, { signal });
       } catch (err) {
         setTextAgentState('idle');
         setTextAgentFailureReason(err instanceof Error ? err.message : 'Failed to send message.');
         throw err;
-      } finally {
-        setIsSending(false);
       }
 
-      (async () => {
-        // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input/auth.
+      // Consume the stream to completion, driving the agent state from the task states as they arrive.
+      // Turns are fully serialized by `send` below, so only one consumer runs at a time — they never
+      // race on the single shared text-agent state. This promise never rejects (a stream failure becomes
+      // a text failure reason), so the drain loop can `await` it safely.
+      const turnComplete = (async () => {
+        // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
         let restingState: ThreadTextAgentState = 'idle';
         let failureReason: string | null = null;
         try {
@@ -236,9 +275,67 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         }
       })();
 
-      return initialUserMessage;
+      return { userMessage, turnComplete };
     },
     [textTransport, upsertMessage, setTextAgentState, setTextAgentFailureReason],
+  );
+
+  const send = React.useCallback(
+    async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
+      // A send is already in progress → queue this one rather than sending it in parallel. The returned
+      // promise is the entry's future: it resolves with the sent message once the queue reaches it, or
+      // rejects if the entry is discarded (or its send fails).
+      if (pipelineActiveRef.current) {
+        return enqueueSend(message).internal.completionFuture.promise;
+      }
+
+      // Take ownership of the pipeline synchronously, so a concurrent send() this tick queues instead of
+      // starting a second pipeline.
+      pipelineActiveRef.current = true;
+      setIsSending(true);
+
+      // Run the first message immediately; its result is what this call returns to the caller.
+      let firstError: unknown;
+      let firstResult: ReceivedChatMessage | undefined;
+      let firstTurnComplete: Promise<void> = Promise.resolve();
+      try {
+        const turn = await runTurn(message, options?.signal);
+        firstResult = turn.userMessage;
+        firstTurnComplete = turn.turnComplete;
+      } catch (err) {
+        firstError = err;
+      }
+
+      // Drain the queue in the background: one fully-completed turn at a time, then release the pipeline.
+      // This runs even if the first POST failed, so queued messages are never stranded.
+      void (async () => {
+        try {
+          await firstTurnComplete;
+          let entry: QueuedSend | undefined;
+          while ((entry = dequeueSend())) {
+            try {
+              const { userMessage, turnComplete } = await runTurn(entry.message);
+              // Resolve once the queued message is actually sent (matching send()'s own resolution
+              // point), then wait for its turn to finish before starting the next (full serialization).
+              entry.internal.completionFuture.resolve?.(userMessage);
+              await turnComplete;
+            } catch (err) {
+              // The POST for this queued entry failed; reject just this one and keep draining the rest.
+              entry.internal.completionFuture.reject?.(err);
+            }
+          }
+        } finally {
+          pipelineActiveRef.current = false;
+          setIsSending(false);
+        }
+      })();
+
+      if (firstError) {
+        throw firstError;
+      }
+      return firstResult!;
+    },
+    [enqueueSend, dequeueSend, runTurn],
   );
 
   return React.useMemo((): UseThreadMessagesReturn => {
@@ -246,6 +343,8 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       messages: storeMessages,
       send,
       isSending,
+      queuedSends,
+      discardQueuedSend,
       loadOlder,
       refresh,
       internal: { emitter },
@@ -277,6 +376,8 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     storeMessages,
     send,
     isSending,
+    queuedSends,
+    discardQueuedSend,
     loadOlder,
     refresh,
     emitter,

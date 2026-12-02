@@ -1,7 +1,26 @@
 import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 import { EventEmitter } from 'events';
-import { ReceivedMessage } from '@livekit/components-core';
+import { ReceivedMessage, ReceivedChatMessage } from '@livekit/components-core';
+
+import { Future } from '../future';
+
+/**
+ * A message waiting to be sent, held in {@link ThreadMessageStore.queuedSends}. A queued send exists
+ * only while it is still waiting: once it starts sending it is removed from the queue (and its user
+ * message enters `messages`). Its `internal.completionFuture.promise` is what the queued `send()` call
+ * returned — it resolves with the sent message, or rejects if the send is discarded or fails.
+ * @beta
+ */
+export type QueuedSend = {
+  /** Identifies this queued entry (NOT the eventual message id); pass it to `discardQueuedSend`. */
+  id: string;
+  /** The text that will be sent. */
+  message: string;
+  internal: {
+    completionFuture: Future<ReceivedChatMessage>;
+  };
+};
 
 /** @beta */
 export enum MessagesEvent {
@@ -49,6 +68,33 @@ export type ThreadMessageStore = {
 
   /** Remove all accumulated messages. */
   clear: () => void;
+
+  /**
+   * Messages queued behind an in-flight send, oldest first — each one still waiting to be sent (a send
+   * started while another was already in progress). They are drained one at a time by
+   * `useThreadMessages().send()`; an entry leaves the queue the moment it starts sending.
+   */
+  queuedSends: Array<QueuedSend>;
+
+  /**
+   * Append a message to {@link queuedSends} and return the created entry (whose
+   * `internal.completionFuture.promise` the queued `send()` returns). Used by `useThreadMessages`.
+   * @internal
+   */
+  enqueueSend: (message: string) => QueuedSend;
+
+  /**
+   * Remove and return the oldest queued send (FIFO), or `undefined` if the queue is empty. Called by the
+   * drain loop as it starts sending each entry; it does not settle the entry's future (the sender does).
+   * @internal
+   */
+  dequeueSend: () => QueuedSend | undefined;
+
+  /**
+   * Drop a still-queued send by its entry id and reject its `completionFuture`. No-op if the id is not in
+   * the queue (e.g. it already started sending). Intended for a UI "x" on a queued message.
+   */
+  discardQueuedSend: (id: string) => void;
 
   /** Fires `MessagesEvent.MessageReceived` once per message, at the single write point. */
   emitter: TypedEventEmitter<MessagesCallbacks>;
@@ -218,6 +264,51 @@ export function useThreadMessageStore(): ThreadMessageStore {
     setMessages([]);
   }, []);
 
+  // The send queue. The ref is the synchronous source of truth (so enqueue/dequeue decisions in the
+  // same tick are consistent, independent of React's async state); the state mirror drives rendering.
+  const [queuedSends, setQueuedSends] = React.useState<Array<QueuedSend>>([]);
+  const queuedSendsRef = React.useRef<Array<QueuedSend>>([]);
+  const commitQueue = React.useCallback((next: Array<QueuedSend>) => {
+    queuedSendsRef.current = next;
+    setQueuedSends(next);
+  }, []);
+
+  const enqueueSend = React.useCallback(
+    (message: string): QueuedSend => {
+      const entry: QueuedSend = {
+        id: crypto.randomUUID(),
+        message,
+        internal: { completionFuture: new Future<ReceivedChatMessage>() },
+      };
+      commitQueue([...queuedSendsRef.current, entry]);
+      return entry;
+    },
+    [commitQueue],
+  );
+
+  const dequeueSend = React.useCallback((): QueuedSend | undefined => {
+    const [first, ...rest] = queuedSendsRef.current;
+    if (!first) {
+      return undefined;
+    }
+    commitQueue(rest);
+    return first;
+  }, [commitQueue]);
+
+  const discardQueuedSend = React.useCallback(
+    (id: string) => {
+      const entry = queuedSendsRef.current.find((e) => e.id === id);
+      if (!entry) {
+        return;
+      }
+      commitQueue(queuedSendsRef.current.filter((e) => e.id !== id));
+      entry.internal.completionFuture.reject?.(
+        new Error('useThreadMessages: the queued send was discarded before it was sent.'),
+      );
+    },
+    [commitQueue],
+  );
+
   return React.useMemo(
     () => ({
       messages,
@@ -226,8 +317,24 @@ export function useThreadMessageStore(): ThreadMessageStore {
       prependMessages,
       replaceMessages,
       clear,
+      queuedSends,
+      enqueueSend,
+      dequeueSend,
+      discardQueuedSend,
       emitter,
     }),
-    [messages, upsertMessage, upsertMessages, prependMessages, replaceMessages, clear, emitter],
+    [
+      messages,
+      upsertMessage,
+      upsertMessages,
+      prependMessages,
+      replaceMessages,
+      clear,
+      queuedSends,
+      enqueueSend,
+      dequeueSend,
+      discardQueuedSend,
+      emitter,
+    ],
   );
 }

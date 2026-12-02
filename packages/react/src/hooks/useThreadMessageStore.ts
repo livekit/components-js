@@ -19,8 +19,23 @@ export type QueuedSend = {
   message: string;
   internal: {
     completionFuture: Future<ReceivedChatMessage>;
+    /** The abort signal the caller passed to `send`, carried through so the drain can honor it when this
+     * entry is sent. Aborting it while queued discards the entry (rejecting its future). */
+    signal?: AbortSignal;
+    /** Removes the while-queued abort listener; called when the entry leaves the queue. */
+    abortCleanup?: () => void;
   };
 };
+
+/** The rejection used when a still-queued send's signal is aborted (vs. a manual discard). */
+function queuedAbortError(signal: AbortSignal): Error {
+  if (signal.reason instanceof Error) {
+    return signal.reason;
+  }
+  return new Error(
+    typeof signal.reason === 'string' ? signal.reason : 'The send was canceled before it was sent.',
+  );
+}
 
 /** @beta */
 export enum MessagesEvent {
@@ -66,6 +81,9 @@ export type ThreadMessageStore = {
    */
   replaceMessages: (messages: Array<ReceivedMessage>) => void;
 
+  /** Remove the messages with these ids (no-op for ids not present), e.g. to roll back a canceled turn. */
+  removeMessages: (ids: Array<ReceivedMessage['id']>) => void;
+
   /** Remove all accumulated messages. */
   clear: () => void;
 
@@ -81,7 +99,7 @@ export type ThreadMessageStore = {
    * `internal.completionFuture.promise` the queued `send()` returns). Used by `useThreadMessages`.
    * @internal
    */
-  enqueueSend: (message: string) => QueuedSend;
+  enqueueSend: (message: string, signal?: AbortSignal) => QueuedSend;
 
   /**
    * Remove and return the oldest queued send (FIFO), or `undefined` if the queue is empty. Called by the
@@ -254,6 +272,28 @@ export function useThreadMessageStore(): ThreadMessageStore {
     [upsertMessages],
   );
 
+  const removeMessages = React.useCallback(
+    (ids: Array<ReceivedMessage['id']>) => {
+      const map = messagesMapRef.current;
+      const firstReceived = firstReceivedTimeMapRef.current;
+      let changed = false;
+      for (const id of ids) {
+        if (map.delete(id)) {
+          firstReceived.delete(id);
+          // Forget it was seen, so a later message reusing the id still emits MessageReceived.
+          seenIdsRef.current.delete(id);
+          changed = true;
+        }
+      }
+      if (!changed) {
+        return;
+      }
+      // Re-publish the (now smaller) sorted list; nothing is newly seen by a removal.
+      commit([]);
+    },
+    [commit],
+  );
+
   const clear = React.useCallback(() => {
     if (messagesMapRef.current.size === 0) {
       return;
@@ -273,17 +313,48 @@ export function useThreadMessageStore(): ThreadMessageStore {
     setQueuedSends(next);
   }, []);
 
-  const enqueueSend = React.useCallback(
-    (message: string): QueuedSend => {
-      const entry: QueuedSend = {
-        id: crypto.randomUUID(),
-        message,
-        internal: { completionFuture: new Future<ReceivedChatMessage>() },
-      };
-      commitQueue([...queuedSendsRef.current, entry]);
+  // Remove an entry from the queue by id (running its abort-listener cleanup), returning it.
+  const removeQueuedById = React.useCallback(
+    (id: string): QueuedSend | undefined => {
+      const entry = queuedSendsRef.current.find((e) => e.id === id);
+      if (!entry) {
+        return undefined;
+      }
+      entry.internal.abortCleanup?.();
+      commitQueue(queuedSendsRef.current.filter((e) => e.id !== id));
       return entry;
     },
     [commitQueue],
+  );
+
+  const enqueueSend = React.useCallback(
+    (message: string, signal?: AbortSignal): QueuedSend => {
+      const entry: QueuedSend = {
+        id: crypto.randomUUID(),
+        message,
+        internal: { completionFuture: new Future<ReceivedChatMessage>(), signal },
+      };
+
+      // Aborting the signal while the entry is still queued discards it (and rejects its future), so a
+      // queued message can be canceled before it ever starts sending.
+      if (signal) {
+        if (signal.aborted) {
+          // Already aborted → never enqueue it; reject right away.
+          entry.internal.completionFuture.reject?.(queuedAbortError(signal));
+          return entry;
+        }
+        const onAbort = () => {
+          const removed = removeQueuedById(entry.id);
+          removed?.internal.completionFuture.reject?.(queuedAbortError(signal));
+        };
+        signal.addEventListener('abort', onAbort);
+        entry.internal.abortCleanup = () => signal.removeEventListener('abort', onAbort);
+      }
+
+      commitQueue([...queuedSendsRef.current, entry]);
+      return entry;
+    },
+    [commitQueue, removeQueuedById],
   );
 
   const dequeueSend = React.useCallback((): QueuedSend | undefined => {
@@ -291,22 +362,21 @@ export function useThreadMessageStore(): ThreadMessageStore {
     if (!first) {
       return undefined;
     }
+    // The entry is about to start sending, so the in-flight path (via its `signal`) owns cancellation
+    // now — drop the while-queued listener.
+    first.internal.abortCleanup?.();
     commitQueue(rest);
     return first;
   }, [commitQueue]);
 
   const discardQueuedSend = React.useCallback(
     (id: string) => {
-      const entry = queuedSendsRef.current.find((e) => e.id === id);
-      if (!entry) {
-        return;
-      }
-      commitQueue(queuedSendsRef.current.filter((e) => e.id !== id));
-      entry.internal.completionFuture.reject?.(
+      const entry = removeQueuedById(id);
+      entry?.internal.completionFuture.reject?.(
         new Error('useThreadMessages: the queued send was discarded before it was sent.'),
       );
     },
-    [commitQueue],
+    [removeQueuedById],
   );
 
   return React.useMemo(
@@ -316,6 +386,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
       upsertMessages,
       prependMessages,
       replaceMessages,
+      removeMessages,
       clear,
       queuedSends,
       enqueueSend,
@@ -329,6 +400,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
       upsertMessages,
       prependMessages,
       replaceMessages,
+      removeMessages,
       clear,
       queuedSends,
       enqueueSend,

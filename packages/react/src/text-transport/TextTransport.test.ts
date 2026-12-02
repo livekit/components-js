@@ -189,8 +189,20 @@ describe('TextTransport.requestMessageStream', () => {
   test('surfaces the raw task states (SUBMITTED distinct from WORKING)', async () => {
     mockSseStream([
       { task: { contextId: 'AT_1', id: 'AST_T', status: { state: 'TASK_STATE_SUBMITTED' } } },
-      { statusUpdate: { taskId: 'AST_T', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } },
-      { statusUpdate: { taskId: 'AST_T', contextId: 'AT_1', status: { state: 'TASK_STATE_COMPLETED' } } },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: { state: 'TASK_STATE_WORKING' },
+        },
+      },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: { state: 'TASK_STATE_COMPLETED' },
+        },
+      },
     ]);
     const transport = new TextTransport({
       getCredentials: streamCredentials,
@@ -218,3 +230,90 @@ function artifact(
     lastChunk: opts.lastChunk ?? false,
   };
 }
+
+describe('TextTransport.requestMessageStream cancellation', () => {
+  test('aborting the signal cancels the A2A task via tasks/cancel, with the reason', async () => {
+    const encoder = new TextEncoder();
+    const bodies: Array<Record<string, any>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(init.body as string) : {};
+        bodies.push(body);
+        if (body.method === 'message/stream') {
+          // One SUBMITTED frame carrying a task id, then the stream stays open (turn in flight).
+          const frame = {
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              task: { id: 'TASK_1', contextId: 'AT_1', status: { state: 'TASK_STATE_SUBMITTED' } },
+            },
+          };
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+              // deliberately left open, so the turn is still streaming when we abort
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), { status: 200 });
+      }),
+    );
+
+    const transport = new TextTransport({
+      getCredentials: credentials,
+      baseUrl: 'http://mock/agent',
+    });
+    const controller = new AbortController();
+    const stream = await transport.requestMessageStream('hi', { signal: controller.signal });
+
+    // Read the first frame so the transport captures the task id.
+    const iterator = stream[Symbol.asyncIterator]();
+    const first = await iterator.next();
+    expect(first.value).toEqual({ kind: 'taskState', state: 'submitted' });
+
+    // Abort → a fire-and-forget tasks/cancel targeting the task, carrying the (string) reason.
+    controller.abort('user stopped it');
+    await vi.waitFor(() => expect(bodies.some((b) => b.method === 'tasks/cancel')).toBe(true));
+
+    const cancel = bodies.find((b) => b.method === 'tasks/cancel')!;
+    expect(cancel.params.id).toBe('TASK_1');
+    // The task methods need the thread's contextId beside the id; it comes from the turn's frames.
+    expect(cancel.params.contextId).toBe('AT_1');
+    expect(cancel.params.metadata['https://livekit.io/a2a/ext/agents/v1/reason']).toBe(
+      'user stopped it',
+    );
+  });
+
+  test('aborting before any task id is known does not send a cancel', async () => {
+    const bodies: Array<Record<string, any>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        bodies.push(init?.body ? JSON.parse(init.body as string) : {});
+        // A stream that never emits a frame, so no task id is ever captured.
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }),
+    );
+
+    const transport = new TextTransport({
+      getCredentials: credentials,
+      baseUrl: 'http://mock/agent',
+    });
+    const controller = new AbortController();
+    await transport.requestMessageStream('hi', { signal: controller.signal });
+
+    controller.abort();
+    // Give any (incorrect) cancel a chance to fire.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bodies.some((b) => b.method === 'tasks/cancel')).toBe(false);
+  });
+});

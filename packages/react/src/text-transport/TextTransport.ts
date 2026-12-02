@@ -1,4 +1,4 @@
-import { type ReceivedMessage, type MessageSender } from '@livekit/components-core';
+import { type ReceivedMessage, type MessageSender, log } from '@livekit/components-core';
 import { type TokenSourceResponseObject } from 'livekit-client';
 import { EventEmitter } from 'events';
 import type TypedEmitter from 'typed-emitter';
@@ -14,6 +14,9 @@ import {
  * activates the extension; without it the server degrades to plain-text A2A.
  */
 export const A2A_AGENTS_EXTENSION_URI = 'https://livekit.io/a2a/ext/agents/v1';
+
+/** The `tasks/cancel` metadata key the agent reads the cancellation reason from (a string). */
+const A2A_CANCEL_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/reason`;
 
 /**
  * Resolves the base URL of the A2A interface for a given project id. `/v1` is appended to the
@@ -229,6 +232,9 @@ const A2aStreamResponse = {
       response.message?.contextId
     );
   },
+  getTaskId(response: A2aStreamResponse) {
+    return response.task?.id ?? response.statusUpdate?.taskId ?? response.artifactUpdate?.taskId;
+  },
 };
 
 // Each SSE `data:` frame is a JSON-RPC envelope wrapping a StreamResponse in `result`.
@@ -251,6 +257,9 @@ const StreamFrame = {
 type TurnState = {
   /** Accumulated artifact (answer) text, keyed by taskId. */
   artifactText: Map<string /* task id */, string>;
+  /** The A2A task id for this turn, captured from the first frame that carries one. Used to cancel the
+   * task (`tasks/cancel`) when the request is aborted. */
+  taskId?: string;
 };
 
 /** Derive the project id (first DNS label) from a LiveKit server URL. */
@@ -413,8 +422,36 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
 
     const controller = new AbortController();
     this.activeControllers.add(controller);
-    const onExternalAbort = () => controller.abort();
-    options.signal?.addEventListener('abort', onExternalAbort);
+
+    // Per-turn parsing state. `turn.taskId` is filled in as frames arrive (see handleEvent), so the
+    // abort handler below can cancel the agent's task — not just drop the HTTP stream.
+    const turn: TurnState = { artifactText: new Map() };
+
+    const signal = options.signal;
+    const onExternalAbort = () => {
+      // Cancel the live A2A task (best effort, fire-and-forget) before aborting the stream, so the agent
+      // actually stops working rather than only losing its listener. No task id yet (aborted before the
+      // first frame) → nothing server-side to cancel, so just drop the stream.
+      if (turn.taskId) {
+        const reason = typeof signal?.reason === 'string' ? signal.reason : 'client aborted';
+        void this.cancelTask(turn.taskId, { reason }).catch((err) =>
+          log.warn('TextTransport: failed to cancel task on abort', err),
+        );
+      }
+      controller.abort();
+    };
+    signal?.addEventListener('abort', onExternalAbort);
+    // Already aborted before we started → abort the request now (addEventListener wouldn't fire).
+    if (signal?.aborted) {
+      onExternalAbort();
+    }
+
+    // Teardown runs when the stream is fully consumed (or the request fails) — NOT right after the POST —
+    // so an abort DURING streaming still reaches `onExternalAbort`.
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onExternalAbort);
+      this.activeControllers.delete(controller);
+    };
 
     this.nextRequestId += 1;
     const messageId = crypto.randomUUID();
@@ -431,8 +468,9 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       message.taskId = options.taskId;
     }
 
+    let response: Response;
     try {
-      const response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
+      response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -450,48 +488,99 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
         }),
         signal: controller.signal,
       });
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
 
-      if (!response.ok || !response.body) {
-        throw new Error(`TextTransport.requestMessageStream failed: HTTP ${response.status}`);
-      }
+    if (!response.ok || !response.body) {
+      cleanup();
+      throw new Error(`TextTransport.requestMessageStream failed: HTTP ${response.status}`);
+    }
 
-      const body = response.body;
-      return this.processMessageStreamBody(body);
-    } finally {
-      options.signal?.removeEventListener('abort', onExternalAbort);
-      this.activeControllers.delete(controller);
+    return this.processMessageStreamBody(response.body, turn, cleanup);
+  }
+
+  /**
+   * Cancel a running A2A task (JSON-RPC `tasks/cancel`). Best effort: callers fire-and-forget it (it is
+   * invoked automatically when a `requestMessageStream` signal is aborted). Rejects on a non-2xx
+   * response so the caller can log it.
+   */
+  async cancelTask(
+    taskId: string,
+    options: { contextId?: string; reason?: string } = {},
+  ): Promise<void> {
+    if (!this.cachedToken || !this.resolvedBaseUrl) {
+      await this.connect();
+    }
+    const token = this.cachedToken!;
+    const baseUrl = this.resolvedBaseUrl!;
+
+    // The task methods identify the thread with `contextId` beside the task `id`; the server rejects a
+    // task-only ref. Default to this transport's thread id (the task always belongs to it).
+    const contextId = options.contextId ?? this._threadId;
+
+    this.nextRequestId += 1;
+    const params: Record<string, unknown> = { id: taskId };
+    if (contextId) {
+      params.contextId = contextId;
+    }
+    if (options.reason) {
+      params.metadata = { [A2A_CANCEL_REASON_KEY]: options.reason };
+    }
+
+    const response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/a2a+json',
+        'A2A-Extensions': A2A_AGENTS_EXTENSION_URI,
+        'A2A-Version': '1.0',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: this.nextRequestId,
+        method: 'tasks/cancel',
+        params,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`TextTransport.cancelTask failed: HTTP ${response.status}`);
     }
   }
 
   private async *processMessageStreamBody(
     body: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    turn: TurnState,
+    cleanup: () => void,
   ): AsyncGenerator<TextTurnStreamItem> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
 
-    const turn: TurnState = {
-      artifactText: new Map(),
-    };
+    try {
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
 
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+        // SSE events are separated by a blank line.
+        let boundary: number;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const rawEvent = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          yield* this.handleEvent(rawEvent, turn);
+        }
       }
-      buffer += decoder.decode(value, { stream: true });
-
-      // SSE events are separated by a blank line.
-      let boundary: number;
-      while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-        const rawEvent = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        yield* this.handleEvent(rawEvent, turn);
+      if (buffer.trim().length > 0) {
+        yield* this.handleEvent(buffer, turn);
       }
-    }
-    if (buffer.trim().length > 0) {
-      yield* this.handleEvent(buffer, turn);
+    } finally {
+      cleanup();
     }
   }
 
@@ -520,6 +609,11 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
     if (contextId && !this._threadId) {
       this._threadId = contextId;
       this.emit('threadStarted', this._threadId);
+    }
+
+    // Capture the turn's task id from the first frame that carries one, so an abort can cancel it.
+    if (!turn.taskId) {
+      turn.taskId = A2aStreamResponse.getTaskId(response);
     }
 
     // 1. Bare message: a complete, self-contained agent message with no task lifecycle. Emitted by
@@ -559,8 +653,7 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       // holding this exact text. Agents that answer only via status messages (no artifact for the
       // task) have no such entry and still fall through to emit normally.
       const taskId = response.statusUpdate?.taskId;
-      const artifactSoFar =
-        typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
+      const artifactSoFar = typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
       const isArtifactEcho = typeof artifactSoFar === 'string' && artifactSoFar === text;
       if (text && !isArtifactEcho) {
         yield {

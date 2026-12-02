@@ -123,9 +123,11 @@ describe('useThreadMessages', () => {
 
     expect(result.current.thread.internal.textAgentState).toBe('idle');
 
-    // The agent accepts the turn → task-submitted (the gated `working` yield hasn't fired yet).
-    await act(async () => {
-      await result.current.messages.send('hi');
+    // Fire the send. It now resolves only when the whole turn completes, so don't await it here —
+    // observe the state transitions as the gates are released.
+    let sent!: Promise<ReceivedChatMessage>;
+    act(() => {
+      sent = result.current.messages.send('hi');
     });
     await waitFor(() =>
       expect(result.current.thread.internal.textAgentState).toBe('task-submitted'),
@@ -137,14 +139,15 @@ describe('useThreadMessages', () => {
     });
     await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('task-working'));
 
-    // The task completes → idle.
+    // The task completes → idle, and the send resolves with the user message.
     await act(async () => {
       releaseEnd();
     });
     await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('idle'));
+    expect((await sent).message).toBe('hi');
   });
 
-  test('a failed task state surfaces as a text failure reason (and settles to idle)', async () => {
+  test('a failed task state rejects the send and surfaces a text failure reason', async () => {
     const tt = {
       requestMessageStream: vi.fn(async function* () {
         yield { kind: 'taskState', state: 'failed' };
@@ -158,10 +161,10 @@ describe('useThreadMessages', () => {
       return { thread, messages };
     });
 
+    // A failed turn now rejects send(), and surfaces the failure reason for useAgent.
     await act(async () => {
-      await result.current.messages.send('hi');
+      await expect(result.current.messages.send('hi')).rejects.toThrow();
     });
-
     await waitFor(() =>
       expect(result.current.thread.internal.textAgentFailureReason).not.toBeNull(),
     );
@@ -222,16 +225,26 @@ describe('useThreadMessages', () => {
 
 describe('useThreadMessages send queue', () => {
   /**
-   * A transport whose every turn streams `submitted`, then blocks until its `release()` is called, then
-   * streams `completed`. `posts` records each `requestMessageStream` call in order, so a test can assert
-   * exactly when (and whether) each message was actually sent.
+   * A transport whose every turn streams `submitted`, blocks until its `release()` is called, then
+   * streams `completed`. It honors an abort signal: if the signal aborts while the turn is blocked, the
+   * turn throws `AbortError`. `posts` records each `requestMessageStream` call in order, so a test can
+   * assert exactly when (and whether) each message was actually sent.
    */
   function gatedTransport() {
-    const posts: Array<{ message: string; release: () => void }> = [];
-    const requestMessageStream = vi.fn(async (message: string) => {
+    const posts: Array<{ message: string; release: () => void; signal?: AbortSignal }> = [];
+    const requestMessageStream = vi.fn(async (message: string, opts?: { signal?: AbortSignal }) => {
+      const signal = opts?.signal;
       let release!: () => void;
-      const gate = new Promise<void>((r) => (release = r));
-      posts.push({ message, release });
+      const gate = new Promise<void>((resolve, reject) => {
+        release = resolve;
+        const abort = () => reject(new DOMException('aborted', 'AbortError'));
+        if (signal?.aborted) {
+          abort();
+        } else {
+          signal?.addEventListener('abort', abort);
+        }
+      });
+      posts.push({ message, release, signal });
       return (async function* () {
         yield { kind: 'taskState', state: 'submitted' };
         await gate;
@@ -248,36 +261,36 @@ describe('useThreadMessages send queue', () => {
       return useThreadMessages(thread);
     });
 
-    // The first send goes out immediately and resolves once its POST returns; its turn keeps streaming.
-    await act(async () => {
-      await result.current.send('A');
+    // Fire the first send; its turn is gated, so it stays in flight. send() now resolves only on turn
+    // completion, so don't await it here.
+    let aPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      aPromise = result.current.send('A');
     });
-    expect(posts.map((p) => p.message)).toEqual(['A']);
-    expect(result.current.isSending).toBe(true);
+    await waitFor(() => expect(result.current.isSending).toBe(true));
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
 
     // A second send while the first turn is in flight is queued — NOT sent in parallel.
-    let secondPromise!: Promise<ReceivedChatMessage>;
+    let bPromise!: Promise<ReceivedChatMessage>;
     act(() => {
-      secondPromise = result.current.send('B');
+      bPromise = result.current.send('B');
     });
     await waitFor(() => expect(result.current.queuedSends.map((q) => q.message)).toEqual(['B']));
     expect(posts.map((p) => p.message)).toEqual(['A']); // B has not been sent
 
-    // Completing the first turn drains the queue: B is sent, and leaves the queue as it starts.
+    // Completing A's turn drains the queue: B is sent, and leaves the queue as it starts.
     await act(async () => {
       posts[0].release();
     });
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'B']));
     expect(result.current.queuedSends).toEqual([]);
+    expect((await aPromise).message).toBe('A');
 
-    // The queued send's promise resolves with its user message.
-    const secondResult = await secondPromise;
-    expect(secondResult.message).toBe('B');
-
-    // Finishing B's turn drains the queue fully → isSending goes false.
+    // Completing B's turn resolves it and drains the pipeline → isSending goes false.
     await act(async () => {
       posts[1].release();
     });
+    expect((await bPromise).message).toBe('B');
     await waitFor(() => expect(result.current.isSending).toBe(false));
 
     // Both user messages are in the transcript, in order.
@@ -294,19 +307,21 @@ describe('useThreadMessages send queue', () => {
       return useThreadMessages(thread);
     });
 
-    await act(async () => {
-      await result.current.send('A');
-    });
-
-    let queuedPromise!: Promise<ReceivedChatMessage>;
+    let aPromise!: Promise<ReceivedChatMessage>;
     act(() => {
-      queuedPromise = result.current.send('B');
+      aPromise = result.current.send('A');
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
+
+    let bPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      bPromise = result.current.send('B');
     });
     await waitFor(() => expect(result.current.queuedSends).toHaveLength(1));
     const id = result.current.queuedSends[0].id;
 
     // Attach the rejection expectation before discarding, so the rejection is handled.
-    const rejection = expect(queuedPromise).rejects.toThrow(/discarded/);
+    const rejection = expect(bPromise).rejects.toThrow(/discarded/);
     act(() => {
       result.current.discardQueuedSend(id);
     });
@@ -314,10 +329,188 @@ describe('useThreadMessages send queue', () => {
     expect(result.current.queuedSends).toEqual([]);
     expect(posts.map((p) => p.message)).toEqual(['A']); // B was never sent
 
-    // Release the first turn so the pipeline settles.
+    // Release A so the pipeline settles.
     await act(async () => {
       posts[0].release();
     });
+    await aPromise;
     await waitFor(() => expect(result.current.isSending).toBe(false));
+  });
+
+  test('aborting an in-flight send rejects it and lets the next queued send proceed', async () => {
+    const { tt, posts } = gatedTransport();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return useThreadMessages(thread);
+    });
+
+    const controllerA = new AbortController();
+    let aPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      aPromise = result.current.send('A', { signal: controllerA.signal });
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
+
+    // Queue B behind the in-flight A.
+    let bPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      bPromise = result.current.send('B');
+    });
+    await waitFor(() => expect(result.current.queuedSends.map((q) => q.message)).toEqual(['B']));
+
+    // Abort A → it rejects, and the queue advances to B (which is now sent).
+    const aRejection = expect(aPromise).rejects.toThrow(/canceled/);
+    await act(async () => {
+      controllerA.abort(new Error('user canceled'));
+    });
+    await aRejection;
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'B']));
+
+    await act(async () => {
+      posts[1].release();
+    });
+    expect((await bPromise).message).toBe('B');
+  });
+
+  test('aborting a still-queued send drops it and advances to the next (it is never sent)', async () => {
+    const { tt, posts } = gatedTransport();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return useThreadMessages(thread);
+    });
+
+    // A occupies the pipeline (gated).
+    let aPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      aPromise = result.current.send('A');
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
+
+    // Queue B (with a signal), then C (without).
+    const controllerB = new AbortController();
+    let bPromise!: Promise<ReceivedChatMessage>;
+    let cPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      bPromise = result.current.send('B', { signal: controllerB.signal });
+    });
+    act(() => {
+      cPromise = result.current.send('C');
+    });
+    await waitFor(() =>
+      expect(result.current.queuedSends.map((q) => q.message)).toEqual(['B', 'C']),
+    );
+
+    // Abort B while it is still queued → B is dropped and rejects; the queue keeps C.
+    const bRejection = expect(bPromise).rejects.toThrow();
+    act(() => {
+      controllerB.abort();
+    });
+    await bRejection;
+    await waitFor(() => expect(result.current.queuedSends.map((q) => q.message)).toEqual(['C']));
+
+    // Finishing A drains to C — B is skipped entirely.
+    await act(async () => {
+      posts[0].release();
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'C']));
+    expect((await aPromise).message).toBe('A');
+
+    await act(async () => {
+      posts[1].release();
+    });
+    expect((await cPromise).message).toBe('C');
+  });
+
+  /** A transport whose turn blocks at `beforeState` (no task state yet) or after SUBMITTED, until the
+   * signal aborts (then the turn throws AbortError). Lets a test cancel before vs. after acceptance. */
+  function cancelableTransport({ accepted }: { accepted: boolean }) {
+    return {
+      requestMessageStream: vi.fn(async (_message: string, opts?: { signal?: AbortSignal }) => {
+        const signal = opts?.signal;
+        const gate = new Promise<void>((resolve, reject) => {
+          const abort = () => reject(new DOMException('aborted', 'AbortError'));
+          if (signal?.aborted) {
+            abort();
+          } else {
+            signal?.addEventListener('abort', abort);
+          }
+        });
+        return (async function* () {
+          if (accepted) {
+            // The agent accepts the turn (SUBMITTED) and starts answering before we block.
+            yield { kind: 'taskState', state: 'submitted' };
+            yield { kind: 'message', message: agentReply('partial', 'thinking…') };
+          }
+          await gate; // blocks until aborted (if !accepted, no task state was ever emitted)
+          yield { kind: 'taskState', state: 'completed' };
+        })();
+      }),
+      disconnect: vi.fn(async () => {}),
+    };
+  }
+
+  test('canceling before the agent accepts the turn removes the message (transcript identical)', async () => {
+    const tt = cancelableTransport({ accepted: false });
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return useThreadMessages(thread);
+    });
+
+    expect(result.current.messages).toEqual([]);
+
+    const controller = new AbortController();
+    let sendPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      sendPromise = result.current.send('hi', { signal: controller.signal });
+    });
+    // The user message shows while the (not-yet-accepted) turn is in flight.
+    await waitFor(() =>
+      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
+        'hi',
+      ]),
+    );
+
+    // Cancel before any task state → the message is rolled back, transcript is empty again.
+    const rejection = expect(sendPromise).rejects.toThrow();
+    await act(async () => {
+      controller.abort();
+    });
+    await rejection;
+    await waitFor(() => expect(result.current.messages).toEqual([]));
+  });
+
+  test('canceling after the agent accepts the turn keeps the message (agent has it in history)', async () => {
+    const tt = cancelableTransport({ accepted: true });
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return useThreadMessages(thread);
+    });
+
+    const controller = new AbortController();
+    let sendPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      sendPromise = result.current.send('hi', { signal: controller.signal });
+    });
+    // The agent accepted the turn (SUBMITTED) and streamed a partial reply.
+    await waitFor(() =>
+      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
+        'hi',
+        'thinking…',
+      ]),
+    );
+
+    // Cancel after acceptance → the send rejects, but the message stays (a tasks/cancel was needed, so
+    // the agent logged the turn in its own history).
+    const rejection = expect(sendPromise).rejects.toThrow();
+    await act(async () => {
+      controller.abort();
+    });
+    await rejection;
+    await waitFor(() =>
+      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
+        'hi',
+        'thinking…',
+      ]),
+    );
   });
 });

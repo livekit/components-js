@@ -19,7 +19,7 @@ import {
   type ReceivedMessage,
 } from '@livekit/components-react';
 import type { NextPage } from 'next';
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { MediaDeviceFailure, TokenSource } from 'livekit-client';
 import styles from '../styles/VoiceAssistant.module.scss';
 
@@ -107,6 +107,9 @@ function TextChat() {
   const { messages, send, isSending, queuedSends, discardQueuedSend, loadOlder, refresh } = chat;
   const [draft, setDraft] = useState('');
   const [showSystem, setShowSystem] = useState(false);
+  // The abort controller for the most recent send, so the "Cancel" button can abort it (which cancels
+  // the in-flight A2A task, or drops it if it is still queued).
+  const sendControllerRef = useRef<AbortController | null>(null);
 
   const visibleMessages = showSystem
     ? messages
@@ -119,8 +122,25 @@ function TextChat() {
       return;
     }
     setDraft('');
-    send(text).catch((err) => console.error('Failed to send text message:', err));
+    const controller = new AbortController();
+    sendControllerRef.current = controller;
+    send(text, { signal: controller.signal })
+      .catch((err) => {
+        // A cancel is expected, not an error — log it quietly.
+        if (controller.signal.aborted) {
+          console.log('send canceled:', err);
+        } else {
+          console.error('Failed to send text message:', err);
+        }
+      })
+      .finally(() => {
+        if (sendControllerRef.current === controller) {
+          sendControllerRef.current = null;
+        }
+      });
   };
+
+  const onCancel = () => sendControllerRef.current?.abort('canceled by user');
 
   const historyBusy =
     chat.status === 'loading' || chat.status === 'loading-older' || chat.status === 'refreshing';
@@ -263,8 +283,16 @@ function TextChat() {
           onChange={(e) => setDraft(e.target.value)}
         />
         {/* Sending never blocks the composer now: a send made while one is in flight is queued, so the
-            button stays enabled and `isSending` is only a non-blocking hint. */}
-        {isSending ? <span style={{ fontSize: 12, opacity: 0.7 }}>Sending…</span> : null}
+            button stays enabled and `isSending` is only a non-blocking hint. The Cancel button aborts the
+            most recent send's signal, which cancels its A2A task (or drops it if still queued). */}
+        {isSending ? (
+          <>
+            <span style={{ fontSize: 12, opacity: 0.7 }}>Sending…</span>
+            <button className="lk-button" type="button" onClick={onCancel}>
+              Cancel
+            </button>
+          </>
+        ) : null}
         <button className="lk-button" type="submit">
           Send
         </button>

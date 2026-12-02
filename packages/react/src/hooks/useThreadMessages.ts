@@ -126,6 +126,22 @@ export type UseThreadMessagesReturn =
   | UseThreadMessagesRefreshing
   | UseThreadMessagesError;
 
+/** Was this error (or the signal) an abort/cancellation, rather than a genuine failure? */
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  return err instanceof DOMException && err.name === 'AbortError';
+}
+
+/** The error a canceled send rejects with: the signal's own reason when it is one, else a message. */
+function toCancelError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) {
+    return signal.reason;
+  }
+  return new Error(typeof signal?.reason === 'string' ? signal.reason : 'The send was canceled.');
+}
+
 /**
  * A thread's messages: chat messages sent and received over the thread's TextTransport (A2A/HTTP), plus
  * any voice transcriptions an attached call has written into the shared store. Chat is never sent over
@@ -157,6 +173,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   const {
     messages: storeMessages,
     upsertMessage,
+    removeMessages,
     emitter,
     queuedSends,
     enqueueSend,
@@ -182,13 +199,13 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   const pipelineActiveRef = React.useRef(false);
 
   // Send one message as a turn: upsert the user message, POST it, and drive the shared text-agent state
-  // from the response stream. Resolves (with the user message) once the POST returns; its `turnComplete`
-  // resolves once the response stream has fully drained. Throws if the POST itself fails.
+  // from the response stream. The returned promise resolves with the user message once the turn fully
+  // completes (including a paused input-required turn), and REJECTS if the send fails — a POST error, a
+  // stream error, an A2A `failed` state, or cancellation (the `signal` aborted, which also cancels the
+  // agent's task via TextTransport). Turns are fully serialized by `send`, so only one consumer runs at
+  // a time and they never race on the single shared text-agent state.
   const runTurn = React.useCallback(
-    async (
-      message: string,
-      signal?: AbortSignal,
-    ): Promise<{ userMessage: ReceivedChatMessage; turnComplete: Promise<void> }> => {
+    async (message: string, signal?: AbortSignal): Promise<ReceivedChatMessage> => {
       const userMessage: ReceivedChatMessage = {
         id: crypto.randomUUID(),
         timestamp: Date.now(),
@@ -198,6 +215,13 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       };
       upsertMessage(userMessage);
 
+      // Every message this turn writes to the store, so a cancellation that happened before the agent
+      // accepted the turn can roll it back and leave the transcript exactly as it was before the send.
+      // Once the agent has accepted the turn (we saw a task state / a `tasks/cancel` was needed), the
+      // agent has logged it in its own history, so we keep the message to stay consistent with that.
+      const turnMessageIds = new Set<string>([userMessage.id]);
+      let taskAccepted = false;
+
       // Starting a new turn clears any prior failure, so a text failure is not terminal.
       setTextAgentFailureReason(null);
 
@@ -206,87 +230,114 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         stream = await textTransport.requestMessageStream(message, { signal });
       } catch (err) {
         setTextAgentState('idle');
-        setTextAgentFailureReason(err instanceof Error ? err.message : 'Failed to send message.');
-        throw err;
+        // A canceled POST is not an agent failure — don't surface a failure reason. The POST never
+        // completed, so the agent never accepted the turn: roll the message back, then reject.
+        if (isAbortError(err, signal)) {
+          removeMessages([...turnMessageIds]);
+          throw toCancelError(signal);
+        }
+        const reason = err instanceof Error ? err.message : 'Failed to send message.';
+        setTextAgentFailureReason(reason);
+        throw err instanceof Error ? err : new Error(reason);
       }
 
-      // Consume the stream to completion, driving the agent state from the task states as they arrive.
-      // Turns are fully serialized by `send` below, so only one consumer runs at a time — they never
-      // race on the single shared text-agent state. This promise never rejects (a stream failure becomes
-      // a text failure reason), so the drain loop can `await` it safely.
-      const turnComplete = (async () => {
-        // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
-        let restingState: ThreadTextAgentState = 'idle';
-        let failureReason: string | null = null;
-        try {
-          for await (const item of stream) {
-            if (item.kind === 'taskState') {
-              switch (item.state) {
-                case 'submitted':
-                  setTextAgentState('task-submitted');
-                  restingState = 'idle';
-                  break;
-                case 'working':
-                  setTextAgentState('task-working');
-                  restingState = 'idle';
-                  break;
-                case 'input-required':
-                  // The turn paused; the stream will close here and the state stays until the next send.
-                  setTextAgentState('task-input-required');
-                  restingState = 'task-input-required';
-                  break;
-                case 'auth-required':
-                  // We don't surface a distinct agent state for auth-required (authorization is handled
-                  // out-of-band). Log it and leave the turn's state unchanged, so it settles like any
-                  // other non-paused turn rather than getting stuck in a state the app can't act on.
-                  log.warn(
-                    'useThreadMessages: the agent reported an A2A auth-required task state, which is ' +
-                      'not surfaced as an agent state. The turn will settle without pausing; handle ' +
-                      'authorization out-of-band.',
-                  );
-                  break;
-                case 'completed':
-                case 'canceled':
-                  setTextAgentState('idle');
-                  restingState = 'idle';
-                  break;
-                case 'failed':
-                  failureReason = 'The agent was unable to complete the request.';
-                  break;
-              }
-              continue;
+      // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
+      let restingState: ThreadTextAgentState = 'idle';
+      let failureReason: string | null = null;
+      let canceled = false;
+      try {
+        for await (const item of stream) {
+          if (item.kind === 'taskState') {
+            // Any task state means the agent accepted the turn (SUBMITTED is the first, carrying the
+            // task id) — so a cancel from here on leaves the message, matching the agent's own history.
+            taskAccepted = true;
+            switch (item.state) {
+              case 'submitted':
+                setTextAgentState('task-submitted');
+                restingState = 'idle';
+                break;
+              case 'working':
+                setTextAgentState('task-working');
+                restingState = 'idle';
+                break;
+              case 'input-required':
+                // The turn paused; the stream closes here and the state stays until the next send.
+                setTextAgentState('task-input-required');
+                restingState = 'task-input-required';
+                break;
+              case 'auth-required':
+                // We don't surface a distinct agent state for auth-required (authorization is handled
+                // out-of-band). Log it and leave the turn's state unchanged, so it settles like any
+                // other non-paused turn rather than getting stuck in a state the app can't act on.
+                log.warn(
+                  'useThreadMessages: the agent reported an A2A auth-required task state, which is ' +
+                    'not surfaced as an agent state. The turn will settle without pausing; handle ' +
+                    'authorization out-of-band.',
+                );
+                break;
+              case 'completed':
+                setTextAgentState('idle');
+                restingState = 'idle';
+                break;
+              case 'canceled':
+                // The task was canceled (e.g. our own abort reached the agent); reject the turn.
+                canceled = true;
+                setTextAgentState('idle');
+                restingState = 'idle';
+                break;
+              case 'failed':
+                failureReason = 'The agent was unable to complete the request.';
+                break;
             }
-
-            // A streamed message is content; the task state (above) drives the agent state.
-            upsertMessage(item.message);
+            continue;
           }
-        } catch (err) {
+
+          // A streamed message is content; the task state (above) drives the agent state.
+          turnMessageIds.add(item.message.id);
+          upsertMessage(item.message);
+        }
+      } catch (err) {
+        if (isAbortError(err, signal)) {
+          canceled = true;
+        } else {
           failureReason = err instanceof Error ? err.message : 'The message stream failed.';
           log.warn('useThreadMessages: text message stream failed', err);
-        } finally {
-          if (failureReason) {
-            setTextAgentFailureReason(failureReason);
-            setTextAgentState('idle');
-          } else {
-            // Settle: keep a paused state (input-required); otherwise `idle` — which also recovers a
-            // stream that ended without a terminal task state (e.g. dropped mid-`working`).
-            setTextAgentState(restingState);
-          }
         }
-      })();
+      } finally {
+        if (failureReason) {
+          setTextAgentFailureReason(failureReason);
+          setTextAgentState('idle');
+        } else {
+          // Settle: keep a paused state (input-required); otherwise `idle` — which also recovers a
+          // stream that ended without a terminal task state (e.g. dropped mid-`working`).
+          setTextAgentState(restingState);
+        }
+      }
 
-      return { userMessage, turnComplete };
+      if (canceled) {
+        // Roll the turn back only if the agent never accepted it (no task state arrived, so no
+        // `tasks/cancel` was needed). If it was accepted, the agent logged the turn in its own history,
+        // so keep the message to stay consistent with that.
+        if (!taskAccepted) {
+          removeMessages([...turnMessageIds]);
+        }
+        throw toCancelError(signal);
+      }
+      if (failureReason) {
+        throw new Error(failureReason);
+      }
+      return userMessage;
     },
-    [textTransport, upsertMessage, setTextAgentState, setTextAgentFailureReason],
+    [textTransport, upsertMessage, removeMessages, setTextAgentState, setTextAgentFailureReason],
   );
 
   const send = React.useCallback(
     async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
       // A send is already in progress → queue this one rather than sending it in parallel. The returned
-      // promise is the entry's future: it resolves with the sent message once the queue reaches it, or
-      // rejects if the entry is discarded (or its send fails).
+      // promise is the entry's future: it resolves with the sent message once the queue reaches it and
+      // its turn completes, or rejects if the entry is discarded, canceled, or its send fails.
       if (pipelineActiveRef.current) {
-        return enqueueSend(message).internal.completionFuture.promise;
+        return enqueueSend(message, options?.signal).internal.completionFuture.promise;
       }
 
       // Take ownership of the pipeline synchronously, so a concurrent send() this tick queues instead of
@@ -294,33 +345,21 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       pipelineActiveRef.current = true;
       setIsSending(true);
 
-      // Run the first message immediately; its result is what this call returns to the caller.
-      let firstError: unknown;
-      let firstResult: ReceivedChatMessage | undefined;
-      let firstTurnComplete: Promise<void> = Promise.resolve();
-      try {
-        const turn = await runTurn(message, options?.signal);
-        firstResult = turn.userMessage;
-        firstTurnComplete = turn.turnComplete;
-      } catch (err) {
-        firstError = err;
-      }
+      // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
+      const firstTurn = runTurn(message, options?.signal);
 
-      // Drain the queue in the background: one fully-completed turn at a time, then release the pipeline.
-      // This runs even if the first POST failed, so queued messages are never stranded.
+      // Drain the queue in the background, one fully-completed turn at a time, then release the pipeline.
+      // It runs even if the first turn rejected, so queued messages are never stranded.
       void (async () => {
         try {
-          await firstTurnComplete;
+          await firstTurn.catch(() => {});
           let entry: QueuedSend | undefined;
           while ((entry = dequeueSend())) {
             try {
-              const { userMessage, turnComplete } = await runTurn(entry.message);
-              // Resolve once the queued message is actually sent (matching send()'s own resolution
-              // point), then wait for its turn to finish before starting the next (full serialization).
+              const userMessage = await runTurn(entry.message, entry.internal.signal);
               entry.internal.completionFuture.resolve?.(userMessage);
-              await turnComplete;
             } catch (err) {
-              // The POST for this queued entry failed; reject just this one and keep draining the rest.
+              // This queued turn failed or was canceled; reject just it and keep draining the rest.
               entry.internal.completionFuture.reject?.(err);
             }
           }
@@ -330,10 +369,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         }
       })();
 
-      if (firstError) {
-        throw firstError;
-      }
-      return firstResult!;
+      return firstTurn;
     },
     [enqueueSend, dequeueSend, runTurn],
   );

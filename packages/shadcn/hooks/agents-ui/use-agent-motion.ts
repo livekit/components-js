@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react';
-import { type ValueAnimationTransition, useReducedMotionConfig } from 'motion/react';
+import { useContext, useSyncExternalStore } from 'react';
+import { MotionConfigContext, type ValueAnimationTransition } from 'motion/react';
 
 /**
  * How much an agent visualizer may move.
@@ -43,12 +43,12 @@ const prefersReducedMotion = () =>
  * `motion="full"` for that.
  */
 export function useAgentMotion(preference: AgentMotionPreference = 'auto'): AgentMotion {
-  // Motion's own useReducedMotion doesn't update when the OS setting changes, so subscribe here
+  // Subscribe here rather than use Motion's useReducedMotion, which reads the OS setting once
+  // (no server value, no live updates). This also covers <MotionConfig reducedMotion="user">.
   const reduced = useSyncExternalStore(subscribe, prefersReducedMotion, () => false);
-  // true inside <MotionConfig reducedMotion="always">, or "user" with the OS setting on
-  const reducedByConfig = useReducedMotionConfig();
+  const { reducedMotion } = useContext(MotionConfigContext);
   if (preference !== 'auto') return preference;
-  return reduced || reducedByConfig ? 'calm' : 'full';
+  return reduced || reducedMotion === 'always' ? 'calm' : 'full';
 }
 
 /** Interval between steps of a state pattern, or `null` when the pattern holds its first frame. */

@@ -262,6 +262,22 @@ type TurnState = {
   taskId?: string;
 };
 
+/** Settles as `promise` does, or rejects with an `AbortError` as soon as `signal` aborts. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('The request was aborted.', 'AbortError'));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /** Derive the project id (first DNS label) from a LiveKit server URL. */
 function projectIdFromServerUrl(serverUrl: string): string {
   try {
@@ -415,7 +431,8 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
    */
   async requestMessageStream(text: string, options: RequestMessageStreamOptions = {}) {
     if (!this.cachedToken || !this.resolvedBaseUrl) {
-      await this.connect();
+      // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
+      await untilAborted(this.connect(), options.signal);
     }
     const token = this.cachedToken!;
     const baseUrl = this.resolvedBaseUrl!;

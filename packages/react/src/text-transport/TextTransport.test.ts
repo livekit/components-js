@@ -317,3 +317,18 @@ describe('TextTransport.requestMessageStream cancellation', () => {
     expect(bodies.some((b) => b.method === 'tasks/cancel')).toBe(false);
   });
 });
+
+describe('TextTransport.requestMessageStream', () => {
+  test('stops waiting for credentials when its signal aborts', async () => {
+    // The token never arrives, as for a thread the user switched away from mid-fetch.
+    const transport = new TextTransport({
+      baseUrl: 'https://p.livekit.cloud/agents/a/dev/chat',
+      getCredentials: () => new Promise(() => {}),
+    });
+    const controller = new AbortController();
+    const request = transport.requestMessageStream('hi', { signal: controller.signal });
+    const rejection = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort('The thread was switched.');
+    await rejection;
+  });
+});

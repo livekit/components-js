@@ -293,8 +293,7 @@ type AgentStateFailed = AgentStateCommon & {
  * `task-input-required`. A failed text turn is reported as {@link AgentStateFailed} (via
  * `failureReasons`), not here.
  */
-type AgentStateTextMode = AgentStateCommon & {
-  state: 'idle' | 'task-submitted' | 'task-working' | 'task-input-required';
+type AgentStateTextModeCommon = AgentStateCommon & {
   failureReasons: null;
 
   identity: undefined;
@@ -308,6 +307,22 @@ type AgentStateTextMode = AgentStateCommon & {
 
   cameraTrack: undefined;
   microphoneTrack: undefined;
+};
+
+type AgentStateTextMode = AgentStateTextModeCommon & {
+  state: 'idle' | 'task-submitted' | 'task-input-required';
+};
+
+/** The agent is working on a text turn. */
+type AgentStateTextModeWorking = AgentStateTextModeCommon & {
+  state: 'task-working';
+  /**
+   * What the agent last said it's doing, such as "Checking the calendar." (the text of an A2A
+   * `working` status update), or null if it hasn't said. It is null again once the answer starts.
+   *
+   * It isn't part of the conversation: the thread doesn't keep it, so it never appears in messages.
+   */
+  taskStatus: string | null;
 };
 
 type AgentActions = {
@@ -339,7 +354,8 @@ type AgentStateCases =
   | AgentStatePreConnectBuffering
   | AgentStateUnAvailable
   | AgentStateFailed
-  | AgentStateTextMode;
+  | AgentStateTextMode
+  | AgentStateTextModeWorking;
 
 /** @beta */
 export type UseAgentReturn = AgentStateCases & AgentActions;
@@ -608,6 +624,7 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
   const textAgentState = thread.internal.textAgentState;
   // A failed text turn, folded into `failureReasons` below so it surfaces as `state: 'failed'`.
   const textAgentFailureReason = thread.internal.textAgentFailureReason;
+  const textAgentTaskStatus = thread.internal.textAgentTaskStatus;
 
   // The agent-timeout controls only exist when a call is attached; a text-only thread has no
   // connection to time out, so they are absent and the timeout wiring below no-ops.
@@ -788,7 +805,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
   // can be attached but disconnected (e.g. before `start()` or after `end()`); that is treated as text
   // mode, which is why this keys on the connection state, not mere attachment.
   const callConnected =
-    typeof activeCall !== 'undefined' && activeCall.connectionState !== ConnectionState.Disconnected;
+    typeof activeCall !== 'undefined' &&
+    activeCall.connectionState !== ConnectionState.Disconnected;
 
   const state = React.useMemo((): AgentState => {
     if (failureReasons.length > 0) {
@@ -899,13 +917,12 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
     // No connected call → text mode. `state` is one of the text (A2A) states; there is no agent
     // participant, no identity, no tracks, and none of the connection flags are set.
     if (!callConnected) {
-      return {
+      const textMode: AgentStateTextModeCommon = {
         ...common,
         identity: undefined,
         name: undefined,
         metadata: undefined,
 
-        state: state as AgentStateTextMode['state'],
         failureReasons: null,
         isConnected: false,
         canListen: false,
@@ -915,6 +932,10 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
         cameraTrack: undefined,
         microphoneTrack: undefined,
       };
+      if (state === 'task-working') {
+        return { ...textMode, state, taskStatus: textAgentTaskStatus };
+      }
+      return { ...textMode, state: state as AgentStateTextMode['state'] };
     }
 
     // A call is connected → the voice lifecycle.
@@ -1014,6 +1035,7 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
     callConnected,
     failureReasons,
     state,
+    textAgentTaskStatus,
     videoTrack,
     audioTrack,
   ]);

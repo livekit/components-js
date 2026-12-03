@@ -180,12 +180,16 @@ export type TextTurnMessage = {
 } & MessageSender;
 
 /**
- * An item yielded while consuming a text turn ({@link TextTransport.requestMessageStream}): either a
- * message delta to upsert, or a turn-state transition (so the caller can reflect input-required /
- * failed / completed, which the plain message stream can't express).
+ * An item yielded while consuming a text turn ({@link TextTransport.requestMessageStream}): a message
+ * delta to upsert, a turn-state transition (so the caller can reflect input-required / failed /
+ * completed, which the plain message stream can't express), or the text of a `working` status update
+ * (`taskStatus`, such as "Checking the calendar."), which says what the agent is doing rather than
+ * being part of the conversation.
  */
 export type TextTurnStreamItem =
-  { kind: 'message'; message: TextTurnMessage } | { kind: 'taskState'; state: TextTurnState };
+  | { kind: 'message'; message: TextTurnMessage }
+  | { kind: 'taskState'; state: TextTurnState }
+  | { kind: 'taskStatus'; text: string };
 
 type A2aStreamResponse = {
   /**
@@ -663,33 +667,44 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       }
     }
 
-    // 2. Status-update messages: progress and intermediate agent text (text parts only).
+    // 2. Status-update messages (text parts only).
     const statusMessage = response.statusUpdate?.status?.message;
+    const statusState = response.statusUpdate?.status?.state;
     if (statusMessage?.parts) {
       const text = statusMessage.parts
         .filter((part) => typeof part.text === 'string' && part.text.length > 0)
         .map((part) => part.text)
         .join('');
-      // The LiveKit agent repeats the streamed artifact answer as the turn's terminal status message
-      // (same taskId, a new messageId). Emitting it would upsert a second copy of the bubble that the
-      // artifact chunks already rendered, so drop it when this task already streamed an artifact
-      // holding this exact text. Agents that answer only via status messages (no artifact for the
-      // task) have no such entry and still fall through to emit normally.
-      const taskId = response.statusUpdate?.taskId;
-      const artifactSoFar = typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
-      const isArtifactEcho = typeof artifactSoFar === 'string' && artifactSoFar === text;
-      if (text && !isArtifactEcho) {
-        yield {
-          kind: 'message',
-          message: {
-            id: statusMessage.messageId ?? crypto.randomUUID(),
-            message: text,
+      // A `working` update's text is progress ("Checking the calendar."): what the agent is doing, not
+      // part of the conversation. The thread doesn't keep it, so it isn't a message.
+      const isProgress = statusState !== undefined && normalizeTaskState(statusState) === 'working';
+      if (isProgress) {
+        if (text) {
+          yield { kind: 'taskStatus', text };
+        }
+      } else {
+        // The LiveKit agent repeats the streamed artifact answer as the turn's terminal status message
+        // (same taskId, a new messageId). Emitting it would upsert a second copy of the bubble that the
+        // artifact chunks already rendered, so drop it when this task already streamed an artifact
+        // holding this exact text. Agents that answer only via status messages (no artifact for the
+        // task) have no such entry and still fall through to emit normally.
+        const taskId = response.statusUpdate?.taskId;
+        const artifactSoFar =
+          typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
+        const isArtifactEcho = typeof artifactSoFar === 'string' && artifactSoFar === text;
+        if (text && !isArtifactEcho) {
+          yield {
+            kind: 'message',
+            message: {
+              id: statusMessage.messageId ?? crypto.randomUUID(),
+              message: text,
 
-            // Messages have no timestamp on the wire; stamp with arrival time.
-            timestamp: Date.now(),
-            ...senderFromRole(normalizeRole(statusMessage.role)),
-          },
-        };
+              // Messages have no timestamp on the wire; stamp with arrival time.
+              timestamp: Date.now(),
+              ...senderFromRole(normalizeRole(statusMessage.role)),
+            },
+          };
+        }
       }
     }
 

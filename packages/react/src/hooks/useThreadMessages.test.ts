@@ -40,6 +40,7 @@ function useFakeThread(
     'idle' | 'task-submitted' | 'task-working' | 'task-input-required'
   >('idle');
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
+  const [textAgentTaskStatus, setTextAgentTaskStatus] = React.useState<string | null>(null);
   return {
     status: 'ready',
     threadId: null,
@@ -56,6 +57,8 @@ function useFakeThread(
       getThreadActionSignal: () => actionController.signal,
       textAgentState,
       setTextAgentState,
+      textAgentTaskStatus,
+      setTextAgentTaskStatus,
       textAgentFailureReason,
       setTextAgentFailureReason,
       // History fetching is covered in useThreadMessages.history.test.ts; keep it off here.

@@ -139,6 +139,14 @@ type ThreadStateCommon = {
     /** Set the shared text-mode response lifecycle. Used by `useThreadMessages().send()`. */
     setTextAgentState: (state: ThreadTextAgentState) => void;
     /**
+     * What the agent last said it's doing on the current text turn (a `working` status update, such
+     * as "Checking the calendar."), or null. Cleared once the answer starts and when the turn ends.
+     * Read by `useAgent().taskStatus`.
+     */
+    textAgentTaskStatus: string | null;
+    /** Set (or clear, with null) the text turn's task status. Used by `useThreadMessages().send()`. */
+    setTextAgentTaskStatus: (status: string | null) => void;
+    /**
      * The reason the last text turn failed, or null. Driven by `useThreadMessages().send()` and folded
      * into `useAgent().failureReasons` (so a text failure surfaces as `state: 'failed'`). Cleared at
      * the start of the next send, so text failures are not terminal.
@@ -356,6 +364,7 @@ export function useThread(
   const [textAgentState, setTextAgentState] = React.useState<ThreadTextAgentState>('idle');
   // The last text-turn failure reason (folded into useAgent().failureReasons), cleared on next send.
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
+  const [textAgentTaskStatus, setTextAgentTaskStatus] = React.useState<string | null>(null);
 
   // History is lazy: it loads only once a `useThreadMessages` mounts and registers as a consumer. A
   // monotonic latch (set once, never reset) is all that gate needs, and it keeps the single load path
@@ -549,6 +558,8 @@ export function useThread(
       registerHistorySubscriber,
       textAgentState,
       setTextAgentState,
+      textAgentTaskStatus,
+      setTextAgentTaskStatus,
       textAgentFailureReason,
       setTextAgentFailureReason,
       history,
@@ -565,6 +576,8 @@ export function useThread(
       registerHistorySubscriber,
       textAgentState,
       setTextAgentState,
+      textAgentTaskStatus,
+      setTextAgentTaskStatus,
       textAgentFailureReason,
       setTextAgentFailureReason,
       history,

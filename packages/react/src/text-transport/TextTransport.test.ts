@@ -105,14 +105,17 @@ function mockSseStream(frames: Array<unknown>) {
 async function collectTurn(stream: AsyncGenerator<import('./TextTransport').TextTurnStreamItem>) {
   const messages: Array<{ id: string; message: string }> = [];
   const states: Array<string> = [];
+  const taskStatuses: Array<string> = [];
   for await (const item of stream) {
     if (item.kind === 'message') {
       messages.push({ id: item.message.id, message: item.message.message });
+    } else if (item.kind === 'taskStatus') {
+      taskStatuses.push(item.text);
     } else {
       states.push(item.state);
     }
   }
-  return { messages, states };
+  return { messages, states, taskStatuses };
 }
 
 describe('TextTransport.requestMessageStream', () => {
@@ -213,6 +216,46 @@ describe('TextTransport.requestMessageStream', () => {
     const { states } = await collectTurn(await transport.requestMessageStream('hi'));
 
     expect(states).toEqual(['submitted', 'working', 'completed']);
+  });
+
+  test("a working status update's text is the task status, not a message", async () => {
+    const status = (state: string, messageId: string, text: string) => ({
+      statusUpdate: {
+        taskId: 'AST_T',
+        contextId: 'AT_1',
+        status: {
+          state,
+          message: {
+            messageId,
+            role: 'ROLE_AGENT',
+            parts: [{ text }],
+            metadata: { 'https://livekit.io/a2a/ext/agents/v1/progress': true },
+          },
+        },
+      },
+    });
+    mockSseStream([
+      status('TASK_STATE_WORKING', 'msg_1', 'Checking the calendar.'),
+      { artifactUpdate: artifact('AST_T', 'Nothing tomorrow.', { lastChunk: true }) },
+      status('TASK_STATE_INPUT_REQUIRED', 'msg_2', 'Would Friday work?'),
+    ]);
+    const transport = new TextTransport({
+      getCredentials: streamCredentials,
+      baseUrl: 'http://mock/agent',
+      threadId: 'AT_1',
+    });
+
+    const { messages, states, taskStatuses } = await collectTurn(
+      await transport.requestMessageStream('hi'),
+    );
+
+    expect(taskStatuses).toEqual(['Checking the calendar.']);
+    // The answer and the agent's question are messages; the progress isn't.
+    expect(messages).toEqual([
+      { id: 'artifact:AST_T', message: 'Nothing tomorrow.' },
+      { id: 'msg_2', message: 'Would Friday work?' },
+    ]);
+    expect(states).toEqual(['working', 'input-required']);
   });
 });
 

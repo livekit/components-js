@@ -207,6 +207,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   // the text-turn failure signal (folded into `useAgent().failureReasons`).
   const {
     setTextAgentState,
+    setTextAgentTaskStatus,
     setTextAgentFailureReason,
     history,
     registerHistorySubscriber,
@@ -254,6 +255,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
 
       // Starting a new turn clears any prior failure, so a text failure is not terminal.
       setTextAgentFailureReason(null);
+      setTextAgentTaskStatus(null);
 
       let stream: Awaited<ReturnType<typeof textTransport.requestMessageStream>>;
       try {
@@ -323,7 +325,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
             continue;
           }
 
-          // A streamed message is content; the task state (above) drives the agent state.
+          if (item.kind === 'taskStatus') {
+            setTextAgentTaskStatus(item.text);
+            continue;
+          }
+
+          // A streamed message is content; the task state (above) drives the agent state. Once the
+          // agent answers, what it said it was doing no longer applies.
+          setTextAgentTaskStatus(null);
           turnMessageIds.add(item.message.id);
           upsertMessage(item.message);
         }
@@ -336,6 +345,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
           log.warn('useThreadMessages: text message stream failed', err);
         }
       } finally {
+        setTextAgentTaskStatus(null);
         if (failureReason) {
           setTextAgentFailureReason(failureReason);
           setTextAgentState('idle');
@@ -360,7 +370,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       }
       return userMessage;
     },
-    [textTransport, upsertMessage, removeMessages, setTextAgentState, setTextAgentFailureReason],
+    [
+      textTransport,
+      upsertMessage,
+      removeMessages,
+      setTextAgentState,
+      setTextAgentTaskStatus,
+      setTextAgentFailureReason,
+    ],
   );
 
   const send = React.useCallback(

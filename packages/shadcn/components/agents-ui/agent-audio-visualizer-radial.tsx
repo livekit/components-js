@@ -38,6 +38,7 @@ export const AgentAudioVisualizerRadialVariants = cva(
     'has-data-[lk-state=initializing]:**:data-lk-index:duration-300',
     'has-data-[lk-state=listening]:**:data-lk-index:duration-300',
     'has-data-[lk-state=thinking]:animate-spin has-data-[lk-state=thinking]:[animation-duration:5s] has-data-[lk-state=thinking]:**:data-lk-index:bg-current',
+    'forced-colors:**:data-lk-index:forced-color-adjust-none forced-colors:**:data-lk-index:border forced-colors:**:data-lk-index:border-[CanvasText] forced-colors:**:data-lk-index:bg-transparent forced-colors:**:data-lk-index:data-[lk-highlighted=true]:bg-[CanvasText] forced-colors:has-data-[lk-state=thinking]:**:data-lk-index:bg-[CanvasText]',
   ],
   {
     variants: {

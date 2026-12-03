@@ -5,7 +5,8 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { useThread, ThreadEvent } from './useThread';
 import { useThreadMessages } from './useThreadMessages';
 import { useEvents } from './useEvents';
-import { echoThreadSource } from './test-utils';
+import { TokenSource } from 'livekit-client';
+import { echoThreadSource, fakeToken } from './test-utils';
 
 const TEXT_BASE_URL = 'https://p.livekit.cloud/agents/a/dev/chat';
 
@@ -23,6 +24,8 @@ function mockAgent() {
     push: undefined as undefined | ((data: string) => void),
     end: undefined as undefined | (() => void),
     cancelledTasks: [] as Array<string>,
+    /** Each `message/stream`: its text, its `contextId`, and the thread its token names. */
+    sent: [] as Array<{ text: string; contextId?: string; tokenThreadId?: string }>,
   };
   vi.stubGlobal(
     'fetch',
@@ -33,6 +36,15 @@ function mockAgent() {
         return new Response('{}', { status: 200 });
       }
       if (body?.method === 'message/stream') {
+        const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '');
+        const claims = token
+          ? JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+          : {};
+        agent.sent.push({
+          text: body.params.message.parts[0].text,
+          contextId: body.params.message.contextId,
+          tokenThreadId: claims.roomConfig?.agents?.[0]?.threadId,
+        });
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             agent.push = (data) => controller.enqueue(encoder.encode(data));
@@ -154,5 +166,45 @@ describe('useThread thread switching', () => {
     await queuedRejection;
     expect(agent.cancelledTasks).toEqual(['T1']);
     expect(result.current.chat.queuedSends).toEqual([]);
+  });
+
+  test('a send right after switching threads goes to the new thread', async () => {
+    const agent = mockAgent();
+    // Mints a token naming the requested thread; once `token.hold` is set, it waits for it first (as a real
+    // token endpoint takes a round trip).
+    const token = { hold: undefined as Promise<void> | undefined };
+    const source = TokenSource.custom(async (options) => {
+      await token.hold;
+      return {
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: fakeToken(options.threadId),
+      };
+    });
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId: string }) => {
+        const thread = useThread(source, { threadId, textBaseUrl: TEXT_BASE_URL });
+        return { thread, chat: useThreadMessages(thread) };
+      },
+      { initialProps: { threadId: 'AT_B' } },
+    );
+    await waitFor(() => expect(result.current.thread.threadId).toBe('AT_B'));
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
+
+    // Switch to C, and send before C's token has arrived.
+    let release!: () => void;
+    token.hold = new Promise((resolve) => (release = resolve));
+    rerender({ threadId: 'AT_C' });
+    act(() => {
+      void result.current.chat.send('hi').catch(() => {});
+    });
+    await act(async () => release());
+
+    await waitFor(() => expect(agent.sent).toHaveLength(1));
+    expect(agent.sent[0]).toEqual({ text: 'hi', contextId: 'AT_C', tokenThreadId: 'AT_C' });
+    // The message stays on screen once the thread has opened.
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
+    expect(result.current.chat.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
+      'hi',
+    ]);
   });
 });

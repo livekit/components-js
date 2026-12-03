@@ -365,7 +365,7 @@ export function useThread(
   const requestedThreadId = (unstableRestOptions as TokenSourceFetchOptions).threadId;
 
   // When the caller stops requesting a thread (`threadId` goes from an id to undefined), they want a
-  // fresh conversation: forget the established thread too. Otherwise `effectiveThreadId` below would
+  // fresh conversation: forget the established thread too. Otherwise `currentThreadId` below would
   // fall back to it, the token would be re-minted for the old thread, and the decode would resume it.
   // This adjusts state during render (React's "store info from previous renders" pattern), so the
   // token fetch options built below never carry the old thread. Only the defined -> undefined
@@ -380,16 +380,22 @@ export function useThread(
     }
   }
 
+  // The thread this hook is on: the one the caller asked for, from the moment it asks, or else the one
+  // established so far (decoded from the token, or created by the first send). The token, the text
+  // transport, history and the public `threadId` all follow it, so they switch threads together, in
+  // the same render. Waiting for the decode instead would leave a window, one token round trip long,
+  // where a send goes out with the new thread's token but the old thread's id, and history still
+  // shows the old thread.
+  const currentThreadId = requestedThreadId ?? threadId;
+
   // Carry the thread id as the agent dispatch's dedicated `thread_id` (`RoomAgentDispatch.thread_id`),
   // so an attached call's agent is dispatched against this thread. The agents-2.0 worker resolves the
   // call's thread from `Job.thread_id` (populated by the dispatcher from this field), not from the
   // free-form dispatch metadata. The room token is fetched through this same credential.
   //
-  // Prefer the caller's explicit request; fall back to the id established so far (the thread the
-  // transport created on the first send, via `threadStarted`). Omitted for a brand-new thread.
-  const effectiveThreadId = requestedThreadId ?? threadId ?? undefined;
-  const tokenFetchOptions: TokenSourceFetchOptions = effectiveThreadId
-    ? { ...unstableRestOptions, threadId: effectiveThreadId }
+  // Omitted for a brand-new thread.
+  const tokenFetchOptions: TokenSourceFetchOptions = currentThreadId
+    ? { ...unstableRestOptions, threadId: currentThreadId }
     : unstableRestOptions;
   const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, tokenFetchOptions);
 
@@ -398,17 +404,17 @@ export function useThread(
       new TextTransport({
         baseUrl: textBaseUrl,
         getCredentials: tokenSourceFetch,
-        threadId: threadId ?? undefined,
+        threadId: currentThreadId ?? undefined,
         publicApiUrl,
         corsProxy,
       }),
-    [textBaseUrl, tokenSourceFetch, threadId, publicApiUrl, corsProxy],
+    [textBaseUrl, tokenSourceFetch, currentThreadId, publicApiUrl, corsProxy],
   );
 
   // History paging, shared by every useThreadMessages. It also owns the transcript's lifecycle across
   // thread switches (a switch drops the previous thread's messages).
   const history = useThreadHistory({
-    threadId,
+    threadId: currentThreadId,
     textTransport,
     messageStore,
     pageSize: historyPageSize,
@@ -552,7 +558,7 @@ export function useThread(
 
   const result = React.useMemo((): UseThreadReturn => {
     const common: ThreadStateCommon = {
-      threadId,
+      threadId: currentThreadId,
       textTransport,
       internal,
     };
@@ -563,7 +569,7 @@ export function useThread(
       case 'ready':
         return { ...common, status: 'ready' };
     }
-  }, [status, threadId, textTransport, internal]);
+  }, [status, currentThreadId, textTransport, internal]);
 
   // Thrown after every hook has run (so hook order stays stable) — an error boundary can catch it.
   if (tokenError) {

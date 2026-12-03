@@ -31,6 +31,9 @@ import styles from '../styles/VoiceAssistant.module.scss';
 // the local mock instead, set NEXT_PUBLIC_LK_TEXT_BASE_URL=http://localhost:8787/fare-desk.
 const A2A_AGENT = process.env.NEXT_PUBLIC_LK_A2A_AGENT ?? 'dentist';
 const A2A_ENDPOINT = process.env.NEXT_PUBLIC_LK_A2A_ENDPOINT ?? 'frontend';
+// The endpoint's `partition_key`: the frontdesk agent's text and voice entry points both use
+// `frontend`. Its back office writes `backend` in the same thread, which this page leaves out.
+const A2A_PARTITION = process.env.NEXT_PUBLIC_LK_A2A_PARTITION ?? 'frontend';
 const A2A_ENV = process.env.NEXT_PUBLIC_LK_A2A_ENV ?? 'staging';
 const textModeBaseUrl = (projectId: string): string => {
   const override = process.env.NEXT_PUBLIC_LK_TEXT_BASE_URL;
@@ -407,6 +410,7 @@ const AgentExample: NextPage = () => {
   const thread = useThread(tokenSource, {
     threadId: threadId.length > 0 ? threadId : undefined,
     textBaseUrl: textModeBaseUrl,
+    partition: A2A_PARTITION,
     roomName,
     participantIdentity: userIdentity,
     agentName: 'dentist',

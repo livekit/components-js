@@ -29,8 +29,13 @@ function makeFakeTextTransport(reply: ReceivedChatMessage) {
 
 /** Build a thread-shaped object backed by a real message store (so reads/writes are exercised) and a
  * real text-agent-state so send()'s idle → task-submitted → task-working → idle transitions are observable. */
-function useFakeThread(textTransport: unknown): UseThreadReturn {
+function useFakeThread(
+  textTransport: unknown,
+  threadActionController?: AbortController,
+): UseThreadReturn {
   const messageStore = useThreadMessageStore();
+  const fallbackControllerRef = React.useRef(new AbortController());
+  const actionController = threadActionController ?? fallbackControllerRef.current;
   const [textAgentState, setTextAgentState] = React.useState<
     'idle' | 'task-submitted' | 'task-working' | 'task-input-required'
   >('idle');
@@ -48,6 +53,7 @@ function useFakeThread(textTransport: unknown): UseThreadReturn {
       activeCall: null,
       registerCall: () => {},
       registerHistorySubscriber: () => () => {},
+      getThreadActionSignal: () => actionController.signal,
       textAgentState,
       setTextAgentState,
       textAgentFailureReason,
@@ -85,7 +91,11 @@ describe('useThreadMessages', () => {
     const userMessages = result.current.messages.filter((m) => m.origin === 'user');
     expect(userMessages).toHaveLength(1);
     expect((userMessages[0] as ReceivedChatMessage).message).toBe('hello');
-    expect(tt.requestMessageStream).toHaveBeenCalledWith('hello', { signal: undefined });
+    // send() ties the request to the thread's action signal (combined with the caller's, if any), so
+    // the transport always receives a signal now.
+    expect(tt.requestMessageStream).toHaveBeenCalledWith('hello', {
+      signal: expect.any(AbortSignal),
+    });
 
     // The streamed agent reply is upserted from the fire-and-forget consumer.
     await waitFor(() => {
@@ -512,5 +522,29 @@ describe('useThreadMessages send queue', () => {
         'thinking…',
       ]),
     );
+  });
+
+  test('a send is tied to the thread action signal (aborting it — a thread switch — cancels the send)', async () => {
+    const { tt, posts } = gatedTransport();
+    // The thread's action signal; useThread aborts this on a thread switch.
+    const threadController = new AbortController();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt, threadController);
+      return useThreadMessages(thread);
+    });
+
+    let sendPromise!: Promise<ReceivedChatMessage>;
+    act(() => {
+      sendPromise = result.current.send('hi');
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['hi']));
+
+    // Aborting the thread action signal (as a thread switch would) cancels the in-flight send.
+    const rejection = expect(sendPromise).rejects.toThrow(/switched/);
+    await act(async () => {
+      threadController.abort(new Error('The thread was switched.'));
+    });
+    await rejection;
+    await waitFor(() => expect(result.current.isSending).toBe(false));
   });
 });

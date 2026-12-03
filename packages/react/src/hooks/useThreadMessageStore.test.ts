@@ -123,4 +123,23 @@ describe('useThreadMessageStore', () => {
     act(() => result.current.replaceMessages([]));
     expect(result.current.messages).toEqual([]);
   });
+
+  test('clearQueuedSends rejects and removes every queued send', async () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+
+    let p1!: Promise<unknown>;
+    let p2!: Promise<unknown>;
+    act(() => {
+      p1 = result.current.enqueueSend('a').internal.completionFuture.promise;
+      p2 = result.current.enqueueSend('b').internal.completionFuture.promise;
+    });
+    expect(result.current.queuedSends.map((q) => q.message)).toEqual(['a', 'b']);
+
+    const r1 = expect(p1).rejects.toThrow(/switched/);
+    const r2 = expect(p2).rejects.toThrow(/switched/);
+    act(() => result.current.clearQueuedSends('The thread was switched.'));
+    await r1;
+    await r2;
+    expect(result.current.queuedSends).toEqual([]);
+  });
 });

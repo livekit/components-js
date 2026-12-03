@@ -3,7 +3,7 @@ import * as React from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useThread, isUseThreadReturn, type ActiveCall } from './useThread';
 import { isUseSessionReturn } from './useSession';
-import { configurableSource, fixedSource } from './test-utils';
+import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
 /** Records the first error a child render throws, so an async render-throw can be asserted. */
 class ErrorBoundary extends React.Component<
@@ -111,5 +111,52 @@ describe('thread/session type guards', () => {
     expect(isUseSessionReturn(sessionish)).toBe(true);
     expect(isUseSessionReturn(threadish)).toBe(false); // no room/connectionState
     expect(isUseSessionReturn(undefined)).toBe(false);
+  });
+});
+
+describe('useThread thread-switch cancellation', () => {
+  test('switching the threadId option aborts the action signal and clears the queued sends', async () => {
+    // `echoThreadSource` mints a token naming the requested thread, so `threadId` follows the option.
+    const source = echoThreadSource();
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId: string }) => useThread(source, { threadId }),
+      { initialProps: { threadId: 'AT_B' } },
+    );
+    await waitFor(() => expect(result.current.threadId).toBe('AT_B'));
+
+    const signalB = result.current.internal.getThreadActionSignal();
+    // Put a pending send in the shared queue (attach the rejection handler up front).
+    let queued!: Promise<unknown>;
+    act(() => {
+      queued =
+        result.current.internal.messageStore.enqueueSend('pending on B').internal.completionFuture
+          .promise;
+    });
+    const rejection = expect(queued).rejects.toThrow(/switched/);
+    expect(result.current.internal.messageStore.queuedSends).toHaveLength(1);
+    expect(signalB.aborted).toBe(false);
+
+    // Navigate to C.
+    rerender({ threadId: 'AT_C' });
+    await waitFor(() => expect(result.current.threadId).toBe('AT_C'));
+
+    // B's action signal is aborted and the queue is cleared (the pending send rejected).
+    expect(signalB.aborted).toBe(true);
+    expect(result.current.internal.messageStore.queuedSends).toEqual([]);
+    await rejection;
+  });
+
+  test('a stable thread (no option change) keeps its action signal — the create flow is not canceled', async () => {
+    // No `threadId` option: a new thread whose id resolves/creates without a navigation. The reset is
+    // keyed on the token inputs, not on `threadId` state, so it must not fire here.
+    const source = configurableSource();
+    const { result, rerender } = renderHook(() => useThread(source, {}));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    const signal = result.current.internal.getThreadActionSignal();
+    rerender();
+    rerender();
+    expect(signal.aborted).toBe(false);
+    expect(result.current.internal.messageStore.queuedSends).toEqual([]);
   });
 });

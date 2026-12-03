@@ -114,6 +114,13 @@ export type ThreadMessageStore = {
    */
   discardQueuedSend: (id: string) => void;
 
+  /**
+   * Drop every queued send, rejecting each one's `completionFuture` (with `reason`). Used when the
+   * thread is switched, so pending sends for the old thread don't drain against the new one.
+   * @internal
+   */
+  clearQueuedSends: (reason?: string) => void;
+
   /** Fires `MessagesEvent.MessageReceived` once per message, at the single write point. */
   emitter: TypedEventEmitter<MessagesCallbacks>;
 };
@@ -379,6 +386,22 @@ export function useThreadMessageStore(): ThreadMessageStore {
     [removeQueuedById],
   );
 
+  const clearQueuedSends = React.useCallback(
+    (reason?: string) => {
+      const entries = queuedSendsRef.current;
+      if (entries.length === 0) {
+        return;
+      }
+      const error = new Error(reason ?? 'useThreadMessages: the queued sends were cleared.');
+      commitQueue([]);
+      for (const entry of entries) {
+        entry.internal.abortCleanup?.();
+        entry.internal.completionFuture.reject?.(error);
+      }
+    },
+    [commitQueue],
+  );
+
   return React.useMemo(
     () => ({
       messages,
@@ -392,6 +415,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
       enqueueSend,
       dequeueSend,
       discardQueuedSend,
+      clearQueuedSends,
       emitter,
     }),
     [
@@ -406,6 +430,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
       enqueueSend,
       dequeueSend,
       discardQueuedSend,
+      clearQueuedSends,
       emitter,
     ],
   );

@@ -433,7 +433,13 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       // actually stops working rather than only losing its listener. No task id yet (aborted before the
       // first frame) → nothing server-side to cancel, so just drop the stream.
       if (turn.taskId) {
-        const reason = typeof signal?.reason === 'string' ? signal.reason : 'client aborted';
+        // The A2A reason must be a string: pass a string reason as-is, an Error's message, else a default.
+        const reason =
+          typeof signal?.reason === 'string'
+            ? signal.reason
+            : signal?.reason instanceof Error
+              ? signal.reason.message
+              : 'client aborted';
         void this.cancelTask(turn.taskId, { reason }).catch((err) =>
           log.warn('TextTransport: failed to cancel task on abort', err),
         );

@@ -4,6 +4,7 @@ import { ReceivedMessage, ReceivedChatMessage, log } from '@livekit/components-c
 
 import { UseThreadReturn, type ThreadTextAgentState } from './useThread';
 import type { MessagesCallbacks, QueuedSend } from './useThreadMessageStore';
+import { abortSignalAny } from '../abort-signal-polyfill';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistory';
 import { useMaybeSessionContext, useMaybeThreadContext } from '../context';
 
@@ -182,8 +183,13 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   } = resolvedThread.internal.messageStore;
   // The shared text-mode response lifecycle, read by `useAgent` (idle → thinking → typing → idle), plus
   // the text-turn failure signal (folded into `useAgent().failureReasons`).
-  const { setTextAgentState, setTextAgentFailureReason, history, registerHistorySubscriber } =
-    resolvedThread.internal;
+  const {
+    setTextAgentState,
+    setTextAgentFailureReason,
+    history,
+    registerHistorySubscriber,
+    getThreadActionSignal,
+  } = resolvedThread.internal;
   const { loadOlder, refresh } = history;
 
   // Opt the thread into its lazy history load: `useThread` owns the single load path (one effect keyed
@@ -333,11 +339,17 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
 
   const send = React.useCallback(
     async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
+      // Tie this send to the thread's action signal (combined with the caller's own signal, if any), so
+      // switching threads cancels it along with the old thread's other pending actions.
+      const signal = abortSignalAny(
+        [options?.signal, getThreadActionSignal()].filter((s): s is AbortSignal => Boolean(s)),
+      );
+
       // A send is already in progress → queue this one rather than sending it in parallel. The returned
       // promise is the entry's future: it resolves with the sent message once the queue reaches it and
       // its turn completes, or rejects if the entry is discarded, canceled, or its send fails.
       if (pipelineActiveRef.current) {
-        return enqueueSend(message, options?.signal).internal.completionFuture.promise;
+        return enqueueSend(message, signal).internal.completionFuture.promise;
       }
 
       // Take ownership of the pipeline synchronously, so a concurrent send() this tick queues instead of
@@ -346,7 +358,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       setIsSending(true);
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
-      const firstTurn = runTurn(message, options?.signal);
+      const firstTurn = runTurn(message, signal);
 
       // Drain the queue in the background, one fully-completed turn at a time, then release the pipeline.
       // It runs even if the first turn rejected, so queued messages are never stranded.
@@ -371,7 +383,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
 
       return firstTurn;
     },
-    [enqueueSend, dequeueSend, runTurn],
+    [enqueueSend, dequeueSend, runTurn, getThreadActionSignal],
   );
 
   return React.useMemo((): UseThreadMessagesReturn => {

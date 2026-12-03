@@ -147,6 +147,12 @@ type ThreadStateCommon = {
      * fetched until a `useThreadMessages` mounts.
      */
     history: ThreadHistory;
+    /**
+     * The current thread-action abort signal. `useThreadMessages().send()` ties every send to it, so
+     * switching threads cancels the old thread's in-flight send. Read it at call time (it is replaced on
+     * navigation). Used by `useThreadMessages`.
+     */
+    getThreadActionSignal: () => AbortSignal;
   };
 };
 
@@ -292,6 +298,16 @@ export function useThread(
 
   // The shared, mode-independent message store.
   const messageStore = useThreadMessageStore();
+
+  // A per-thread "action" abort controller. Every send ties its signal to this one (see
+  // `useThreadMessages`), so switching threads can cancel the old thread's in-flight send by aborting
+  // it. The reset effect below replaces it on navigation. Read through a getter so a send always binds
+  // to the current controller.
+  const threadActionControllerRef = React.useRef(new AbortController());
+  const getThreadActionSignal = React.useCallback(
+    () => threadActionControllerRef.current.signal,
+    [],
+  );
 
   const emitter = React.useMemo(() => new EventEmitter() as TypedEventEmitter<ThreadCallbacks>, []);
 
@@ -470,6 +486,25 @@ export function useThread(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenSource, requestedThreadId]);
 
+  // Cancel the old thread's pending actions when the user navigates to a different thread, so they do
+  // not leak into the new one: abort the action controller (canceling any in-flight send) and clear the
+  // queued sends. Keyed on the token inputs ([tokenSource, requestedThreadId]) — the same navigation
+  // signal as the decode effect — and NOT on `threadId` state, so creating a thread on the first send
+  // (`threadStarted` sets `threadId` without changing these inputs) does not cancel the create flow.
+  // Skips the initial mount (nothing to cancel yet).
+  const didMountThreadRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!didMountThreadRef.current) {
+      didMountThreadRef.current = true;
+      return;
+    }
+    threadActionControllerRef.current.abort(new Error('The thread was switched.'));
+    threadActionControllerRef.current = new AbortController();
+    messageStore.clearQueuedSends('The thread was switched.');
+    // Only the token inputs are navigation; `messageStore.clearQueuedSends` is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tokenSource, requestedThreadId]);
+
   const internal = React.useMemo(
     () => ({
       emitter,
@@ -485,6 +520,7 @@ export function useThread(
       textAgentFailureReason,
       setTextAgentFailureReason,
       history,
+      getThreadActionSignal,
     }),
     [
       emitter,
@@ -500,6 +536,7 @@ export function useThread(
       textAgentFailureReason,
       setTextAgentFailureReason,
       history,
+      getThreadActionSignal,
     ],
   );
 

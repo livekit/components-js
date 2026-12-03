@@ -14,7 +14,7 @@ catalogs:
       version: 10.15.0
     livekit-client:
       specifier: ^2.20.1
-      version: 2.26.0
+      version: 2.26.2
     prettier:
       specifier: ^3.8.1
       version: 3.10.1
@@ -78,7 +78,7 @@ importers:
         version: link:../../packages/styles
       livekit-client:
         specifier: 'catalog:'
-        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       livekit-server-sdk:
         specifier: ^2.17.0
         version: 2.20.1
@@ -181,10 +181,10 @@ importers:
         version: link:../../packages/styles
       '@livekit/track-processors':
         specifier: ^0.3.2
-        version: 0.3.3(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))
+        version: 0.3.3(livekit-client@2.26.2(@types/dom-mediacapture-record@1.0.22))
       livekit-client:
         specifier: 'catalog:'
-        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       livekit-server-sdk:
         specifier: ^2.6.1
         version: 2.20.1
@@ -227,7 +227,7 @@ importers:
         version: 1.8.0
       livekit-client:
         specifier: 'catalog:'
-        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       loglevel:
         specifier: 1.9.2
         version: 1.9.2
@@ -282,7 +282,7 @@ importers:
         version: link:../core
       '@livekit/krisp-noise-filter':
         specifier: ^0.2.12 || ^0.3.0 || ^0.4.0
-        version: 0.4.3(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))
+        version: 0.4.3(livekit-client@2.26.2(@types/dom-mediacapture-record@1.0.22))
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -294,7 +294,7 @@ importers:
         version: 6.2.18
       livekit-client:
         specifier: 'catalog:'
-        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       tslib:
         specifier: ^2.6.2
         version: 2.8.1
@@ -415,7 +415,7 @@ importers:
         version: 6.2.18
       livekit-client:
         specifier: 'catalog:'
-        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.2(@types/dom-mediacapture-record@1.0.22)
       livekit-server-sdk:
         specifier: ^2.13.2
         version: 2.20.1
@@ -7073,8 +7073,8 @@ packages:
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
 
-  livekit-client@2.26.0:
-    resolution: {integrity: sha512-Zl10MCQtj7FIWOceszPMR8moW/D+j4b4l4wvp0BESxM3xaLv8GtPgK2XbRTLcGK5ffD82wQB7JQnfd6ujf5p3A==}
+  livekit-client@2.26.2:
+    resolution: {integrity: sha512-SfY8Z/chzonpng1fyRxrzBOwJXeOMf2eDdlaTvKa8Bm8E35c8hPEzDCRT2YiUqQr1lWXPFiW3nWTlhrWWB2TjQ==}
     peerDependencies:
       '@types/dom-mediacapture-record': ^1
 
@@ -10840,11 +10840,11 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@livekit/krisp-noise-filter@0.4.3(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))':
+  '@livekit/krisp-noise-filter@0.4.3(livekit-client@2.26.2(@types/dom-mediacapture-record@1.0.22))':
     dependencies:
       '@livekit/mutex': 1.1.1
       '@livekit/protocol': 1.50.4
-      livekit-client: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.2(@types/dom-mediacapture-record@1.0.22)
 
   '@livekit/mutex@1.1.1': {}
 
@@ -10860,11 +10860,11 @@ snapshots:
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
-  '@livekit/track-processors@0.3.3(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))':
+  '@livekit/track-processors@0.3.3(livekit-client@2.26.2(@types/dom-mediacapture-record@1.0.22))':
     dependencies:
       '@mediapipe/holistic': 0.5.1675471629
       '@mediapipe/tasks-vision': 0.10.9
-      livekit-client: 2.26.0(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.2(@types/dom-mediacapture-record@1.0.22)
 
   '@mapbox/node-pre-gyp@2.0.3(supports-color@8.1.1)':
     dependencies:
@@ -16824,7 +16824,7 @@ snapshots:
 
   lines-and-columns@1.2.4: {}
 
-  livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22):
+  livekit-client@2.26.2(@types/dom-mediacapture-record@1.0.22):
     dependencies:
       '@livekit/mutex': 1.1.1
       '@livekit/protocol': 1.54.2

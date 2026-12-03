@@ -4,6 +4,7 @@ import { EventEmitter } from 'events';
 import { ReceivedMessage, ReceivedChatMessage } from '@livekit/components-core';
 
 import { Future } from '../future';
+import { ThreadMessageSendError } from './ThreadMessageSendError';
 
 /**
  * A message waiting to be sent, held in {@link ThreadMessageStore.queuedSends}. A queued send exists
@@ -22,19 +23,16 @@ export type QueuedSend = {
     /** The abort signal the caller passed to `send`, carried through so the drain can honor it when this
      * entry is sent. Aborting it while queued discards the entry (rejecting its future). */
     signal?: AbortSignal;
+    /** Builds the error the entry rejects with when its signal aborts while it is still queued. */
+    cancelError?: () => ThreadMessageSendError;
     /** Removes the while-queued abort listener; called when the entry leaves the queue. */
     abortCleanup?: () => void;
   };
 };
 
-/** The rejection used when a still-queued send's signal is aborted (vs. a manual discard). */
-function queuedAbortError(signal: AbortSignal): Error {
-  if (signal.reason instanceof Error) {
-    return signal.reason;
-  }
-  return new Error(
-    typeof signal.reason === 'string' ? signal.reason : 'The send was canceled before it was sent.',
-  );
+/** The rejection used when a still-queued send's signal is aborted and no `cancelError` was given. */
+function queuedAbortError(): ThreadMessageSendError {
+  return new ThreadMessageSendError('canceled', 'The message was canceled before it was sent.');
 }
 
 /** @beta */
@@ -96,10 +94,15 @@ export type ThreadMessageStore = {
 
   /**
    * Append a message to {@link queuedSends} and return the created entry (whose
-   * `internal.completionFuture.promise` the queued `send()` returns). Used by `useThreadMessages`.
+   * `internal.completionFuture.promise` the queued `send()` returns). If `signal` aborts while the
+   * entry is still queued, it is dropped and rejects with `cancelError()`. Used by `useThreadMessages`.
    * @internal
    */
-  enqueueSend: (message: string, signal?: AbortSignal) => QueuedSend;
+  enqueueSend: (
+    message: string,
+    signal?: AbortSignal,
+    cancelError?: () => ThreadMessageSendError,
+  ) => QueuedSend;
 
   /**
    * Remove and return the oldest queued send (FIFO), or `undefined` if the queue is empty. Called by the
@@ -109,17 +112,18 @@ export type ThreadMessageStore = {
   dequeueSend: () => QueuedSend | undefined;
 
   /**
-   * Drop a still-queued send by its entry id and reject its `completionFuture`. No-op if the id is not in
-   * the queue (e.g. it already started sending). Intended for a UI "x" on a queued message.
+   * Drop a still-queued send by its entry id and reject its `completionFuture` with a
+   * {@link ThreadMessageSendError} whose reason is `discarded`. No-op if the id is not in the queue
+   * (e.g. it already started sending). Intended for a UI "x" on a queued message.
    */
   discardQueuedSend: (id: string) => void;
 
   /**
-   * Drop every queued send, rejecting each one's `completionFuture` (with `reason`). Used when the
-   * thread is switched, so pending sends for the old thread don't drain against the new one.
+   * Drop every queued send, rejecting each one's `completionFuture` with `error`. Used when the thread
+   * is switched, so pending sends for the old thread don't drain against the new one.
    * @internal
    */
-  clearQueuedSends: (reason?: string) => void;
+  clearQueuedSends: (error: Error) => void;
 
   /** Fires `MessagesEvent.MessageReceived` once per message, at the single write point. */
   emitter: TypedEventEmitter<MessagesCallbacks>;
@@ -335,24 +339,29 @@ export function useThreadMessageStore(): ThreadMessageStore {
   );
 
   const enqueueSend = React.useCallback(
-    (message: string, signal?: AbortSignal): QueuedSend => {
+    (
+      message: string,
+      signal?: AbortSignal,
+      cancelError?: () => ThreadMessageSendError,
+    ): QueuedSend => {
       const entry: QueuedSend = {
         id: crypto.randomUUID(),
         message,
-        internal: { completionFuture: new Future<ReceivedChatMessage>(), signal },
+        internal: { completionFuture: new Future<ReceivedChatMessage>(), signal, cancelError },
       };
+      const toCancelError = cancelError ?? queuedAbortError;
 
       // Aborting the signal while the entry is still queued discards it (and rejects its future), so a
       // queued message can be canceled before it ever starts sending.
       if (signal) {
         if (signal.aborted) {
           // Already aborted → never enqueue it; reject right away.
-          entry.internal.completionFuture.reject?.(queuedAbortError(signal));
+          entry.internal.completionFuture.reject?.(toCancelError());
           return entry;
         }
         const onAbort = () => {
           const removed = removeQueuedById(entry.id);
-          removed?.internal.completionFuture.reject?.(queuedAbortError(signal));
+          removed?.internal.completionFuture.reject?.(toCancelError());
         };
         signal.addEventListener('abort', onAbort);
         entry.internal.abortCleanup = () => signal.removeEventListener('abort', onAbort);
@@ -380,19 +389,21 @@ export function useThreadMessageStore(): ThreadMessageStore {
     (id: string) => {
       const entry = removeQueuedById(id);
       entry?.internal.completionFuture.reject?.(
-        new Error('useThreadMessages: the queued send was discarded before it was sent.'),
+        new ThreadMessageSendError(
+          'discarded',
+          'The queued message was discarded before it was sent.',
+        ),
       );
     },
     [removeQueuedById],
   );
 
   const clearQueuedSends = React.useCallback(
-    (reason?: string) => {
+    (error: Error) => {
       const entries = queuedSendsRef.current;
       if (entries.length === 0) {
         return;
       }
-      const error = new Error(reason ?? 'useThreadMessages: the queued sends were cleared.');
       commitQueue([]);
       for (const entry of entries) {
         entry.internal.abortCleanup?.();

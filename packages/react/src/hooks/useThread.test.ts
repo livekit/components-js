@@ -132,7 +132,10 @@ describe('useThread thread-switch cancellation', () => {
         result.current.internal.messageStore.enqueueSend('pending on B').internal.completionFuture
           .promise;
     });
-    const rejection = expect(queued).rejects.toThrow(/switched/);
+    const rejection = expect(queued).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'thread-switched',
+    });
     expect(result.current.internal.messageStore.queuedSends).toHaveLength(1);
     expect(signalB.aborted).toBe(false);
 

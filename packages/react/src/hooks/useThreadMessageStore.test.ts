@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { ReceivedMessage } from '@livekit/components-core';
 import { useThreadMessageStore, MessagesEvent } from './useThreadMessageStore';
+import { ThreadMessageSendError } from './ThreadMessageSendError';
 
 function msg(id: string, message: string): ReceivedMessage {
   return { id, timestamp: Date.now(), message } as ReceivedMessage;
@@ -137,7 +138,11 @@ describe('useThreadMessageStore', () => {
 
     const r1 = expect(p1).rejects.toThrow(/switched/);
     const r2 = expect(p2).rejects.toThrow(/switched/);
-    act(() => result.current.clearQueuedSends('The thread was switched.'));
+    act(() =>
+      result.current.clearQueuedSends(
+        new ThreadMessageSendError('thread-switched', 'The thread was switched.'),
+      ),
+    );
     await r1;
     await r2;
     expect(result.current.queuedSends).toEqual([]);

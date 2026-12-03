@@ -5,6 +5,7 @@ import { ReceivedMessage, ReceivedChatMessage, log } from '@livekit/components-c
 import { UseThreadReturn, type ThreadTextAgentState } from './useThread';
 import type { MessagesCallbacks, QueuedSend } from './useThreadMessageStore';
 import { abortSignalAny } from '../abort-signal-polyfill';
+import { ThreadMessageSendError } from './ThreadMessageSendError';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistory';
 import { useMaybeSessionContext, useMaybeThreadContext } from '../context';
 
@@ -26,8 +27,11 @@ type UseThreadMessagesCommon = {
   /**
    * Send a message. If no send is in progress it is sent immediately; if one is (`isSending`), it is
    * queued (appended to `queuedSends`) and sent in turn. Either way the returned promise resolves with
-   * the user message once it is actually sent — or rejects if a queued entry is discarded or its send
-   * fails. Queued messages are sent one fully-completed turn at a time, in order.
+   * the user message once its turn completes. Queued messages are sent one fully-completed turn at a
+   * time, in order.
+   *
+   * It rejects with a {@link ThreadMessageSendError}: its `reason` says whether the send was stopped
+   * on purpose (`signal` aborted, discarded while queued, or the thread was switched) or failed.
    */
   send: (message: string, options?: { signal?: AbortSignal }) => Promise<ReceivedChatMessage>;
 
@@ -135,12 +139,27 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
-/** The error a canceled send rejects with: the signal's own reason when it is one, else a message. */
-function toCancelError(signal?: AbortSignal): Error {
-  if (signal?.reason instanceof Error) {
-    return signal.reason;
+/**
+ * The error a canceled send rejects with. The thread's action signal aborts when the app switches
+ * threads; otherwise the caller's own signal was aborted, and its reason becomes the message.
+ */
+function cancelErrorFor(
+  callerSignal: AbortSignal | undefined,
+  threadActionSignal: AbortSignal,
+): ThreadMessageSendError {
+  if (threadActionSignal.aborted) {
+    return new ThreadMessageSendError('thread-switched', 'The thread was switched.', {
+      cause: threadActionSignal.reason,
+    });
   }
-  return new Error(typeof signal?.reason === 'string' ? signal.reason : 'The send was canceled.');
+  const reason = callerSignal?.reason;
+  const message =
+    typeof reason === 'string'
+      ? reason
+      : reason instanceof Error
+        ? reason.message
+        : 'The message was canceled.';
+  return new ThreadMessageSendError('canceled', message, { cause: reason });
 }
 
 /**
@@ -206,12 +225,17 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
 
   // Send one message as a turn: upsert the user message, POST it, and drive the shared text-agent state
   // from the response stream. The returned promise resolves with the user message once the turn fully
-  // completes (including a paused input-required turn), and REJECTS if the send fails — a POST error, a
-  // stream error, an A2A `failed` state, or cancellation (the `signal` aborted, which also cancels the
-  // agent's task via TextTransport). Turns are fully serialized by `send`, so only one consumer runs at
-  // a time and they never race on the single shared text-agent state.
+  // completes (including a paused input-required turn), and REJECTS with a ThreadMessageSendError if
+  // the send fails — a POST error, a stream error, an A2A `failed` state — or is canceled (the `signal`
+  // aborted, which also cancels the agent's task via TextTransport; `cancelError` builds that error).
+  // Turns are fully serialized by `send`, so only one consumer runs at a time and they never race on
+  // the single shared text-agent state.
   const runTurn = React.useCallback(
-    async (message: string, signal?: AbortSignal): Promise<ReceivedChatMessage> => {
+    async (
+      message: string,
+      signal: AbortSignal | undefined,
+      cancelError: () => ThreadMessageSendError,
+    ): Promise<ReceivedChatMessage> => {
       const userMessage: ReceivedChatMessage = {
         id: crypto.randomUUID(),
         timestamp: Date.now(),
@@ -240,16 +264,17 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         // completed, so the agent never accepted the turn: roll the message back, then reject.
         if (isAbortError(err, signal)) {
           removeMessages([...turnMessageIds]);
-          throw toCancelError(signal);
+          throw cancelError();
         }
         const reason = err instanceof Error ? err.message : 'Failed to send message.';
         setTextAgentFailureReason(reason);
-        throw err instanceof Error ? err : new Error(reason);
+        throw new ThreadMessageSendError('failed', reason, { cause: err });
       }
 
       // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
       let restingState: ThreadTextAgentState = 'idle';
       let failureReason: string | null = null;
+      let failureCause: unknown = undefined;
       let canceled = false;
       try {
         for await (const item of stream) {
@@ -307,6 +332,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
           canceled = true;
         } else {
           failureReason = err instanceof Error ? err.message : 'The message stream failed.';
+          failureCause = err;
           log.warn('useThreadMessages: text message stream failed', err);
         }
       } finally {
@@ -327,10 +353,10 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         if (!taskAccepted) {
           removeMessages([...turnMessageIds]);
         }
-        throw toCancelError(signal);
+        throw cancelError();
       }
       if (failureReason) {
-        throw new Error(failureReason);
+        throw new ThreadMessageSendError('failed', failureReason, { cause: failureCause });
       }
       return userMessage;
     },
@@ -341,15 +367,17 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     async (message: string, options?: { signal?: AbortSignal }): Promise<ReceivedChatMessage> => {
       // Tie this send to the thread's action signal (combined with the caller's own signal, if any), so
       // switching threads cancels it along with the old thread's other pending actions.
+      const threadActionSignal = getThreadActionSignal();
       const signal = abortSignalAny(
-        [options?.signal, getThreadActionSignal()].filter((s): s is AbortSignal => Boolean(s)),
+        [options?.signal, threadActionSignal].filter((s): s is AbortSignal => Boolean(s)),
       );
+      const cancelError = () => cancelErrorFor(options?.signal, threadActionSignal);
 
       // A send is already in progress → queue this one rather than sending it in parallel. The returned
       // promise is the entry's future: it resolves with the sent message once the queue reaches it and
       // its turn completes, or rejects if the entry is discarded, canceled, or its send fails.
       if (pipelineActiveRef.current) {
-        return enqueueSend(message, signal).internal.completionFuture.promise;
+        return enqueueSend(message, signal, cancelError).internal.completionFuture.promise;
       }
 
       // Take ownership of the pipeline synchronously, so a concurrent send() this tick queues instead of
@@ -358,17 +386,23 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       setIsSending(true);
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
-      const firstTurn = runTurn(message, signal);
+      const firstTurn = runTurn(message, signal, cancelError);
 
       // Drain the queue in the background, one fully-completed turn at a time, then release the pipeline.
       // It runs even if the first turn rejected, so queued messages are never stranded.
       void (async () => {
         try {
           await firstTurn.catch(() => {});
-          let entry: QueuedSend | undefined;
-          while ((entry = dequeueSend())) {
+          let next: QueuedSend | undefined;
+          while ((next = dequeueSend())) {
+            const entry = next;
             try {
-              const userMessage = await runTurn(entry.message, entry.internal.signal);
+              const userMessage = await runTurn(
+                entry.message,
+                entry.internal.signal,
+                entry.internal.cancelError ??
+                  (() => new ThreadMessageSendError('canceled', 'The message was canceled.')),
+              );
               entry.internal.completionFuture.resolve?.(userMessage);
             } catch (err) {
               // This queued turn failed or was canceled; reject just it and keep draining the rest.

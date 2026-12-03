@@ -173,7 +173,10 @@ describe('useThreadMessages', () => {
 
     // A failed turn now rejects send(), and surfaces the failure reason for useAgent.
     await act(async () => {
-      await expect(result.current.messages.send('hi')).rejects.toThrow();
+      await expect(result.current.messages.send('hi')).rejects.toMatchObject({
+        name: 'ThreadMessageSendError',
+        reason: 'failed',
+      });
     });
     await waitFor(() =>
       expect(result.current.thread.internal.textAgentFailureReason).not.toBeNull(),
@@ -331,7 +334,10 @@ describe('useThreadMessages send queue', () => {
     const id = result.current.queuedSends[0].id;
 
     // Attach the rejection expectation before discarding, so the rejection is handled.
-    const rejection = expect(bPromise).rejects.toThrow(/discarded/);
+    const rejection = expect(bPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'discarded',
+    });
     act(() => {
       result.current.discardQueuedSend(id);
     });
@@ -369,7 +375,10 @@ describe('useThreadMessages send queue', () => {
     await waitFor(() => expect(result.current.queuedSends.map((q) => q.message)).toEqual(['B']));
 
     // Abort A → it rejects, and the queue advances to B (which is now sent).
-    const aRejection = expect(aPromise).rejects.toThrow(/canceled/);
+    const aRejection = expect(aPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+    });
     await act(async () => {
       controllerA.abort(new Error('user canceled'));
     });
@@ -411,7 +420,10 @@ describe('useThreadMessages send queue', () => {
     );
 
     // Abort B while it is still queued → B is dropped and rejects; the queue keeps C.
-    const bRejection = expect(bPromise).rejects.toThrow();
+    const bRejection = expect(bPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+    });
     act(() => {
       controllerB.abort();
     });
@@ -481,7 +493,10 @@ describe('useThreadMessages send queue', () => {
     );
 
     // Cancel before any task state → the message is rolled back, transcript is empty again.
-    const rejection = expect(sendPromise).rejects.toThrow();
+    const rejection = expect(sendPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+    });
     await act(async () => {
       controller.abort();
     });
@@ -511,7 +526,10 @@ describe('useThreadMessages send queue', () => {
 
     // Cancel after acceptance → the send rejects, but the message stays (a tasks/cancel was needed, so
     // the agent logged the turn in its own history).
-    const rejection = expect(sendPromise).rejects.toThrow();
+    const rejection = expect(sendPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+    });
     await act(async () => {
       controller.abort();
     });
@@ -540,7 +558,10 @@ describe('useThreadMessages send queue', () => {
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['hi']));
 
     // Aborting the thread action signal (as a thread switch would) cancels the in-flight send.
-    const rejection = expect(sendPromise).rejects.toThrow(/switched/);
+    const rejection = expect(sendPromise).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'thread-switched',
+    });
     await act(async () => {
       threadController.abort(new Error('The thread was switched.'));
     });

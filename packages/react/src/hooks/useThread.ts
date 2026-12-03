@@ -15,6 +15,7 @@ import { EventEmitter } from 'events';
 import { TextTransport, type TextTransportBaseUrl } from '../text-transport/TextTransport';
 import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
 import { useEvents } from './useEvents';
+import { ThreadMessageSendError } from './ThreadMessageSendError';
 import {
   useThreadHistory,
   DEFAULT_THREAD_HISTORY_PAGE_SIZE,
@@ -507,7 +508,9 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(new Error('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    messageStore.clearQueuedSends('The thread was switched.');
+    messageStore.clearQueuedSends(
+      new ThreadMessageSendError('thread-switched', 'The thread was switched.'),
+    );
     // Only the token inputs are navigation; `messageStore.clearQueuedSends` is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenSource, requestedThreadId]);

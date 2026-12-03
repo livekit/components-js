@@ -126,28 +126,33 @@ describe('useThread thread switching', () => {
     ]);
   });
 
-  test('switching to another thread cancels the send in progress', async () => {
+  test('switching to another thread cancels the send in progress, and the ones queued behind it', async () => {
     const agent = mockAgent();
     const { result } = renderHook(() => usePage('AT_1'));
     await waitFor(() => expect(result.current.thread.threadId).toBe('AT_1'));
 
-    let outcome = 'pending';
+    let sending!: Promise<unknown>;
+    let queued!: Promise<unknown>;
     act(() => {
-      result.current.chat.send('hi').then(
-        () => (outcome = 'resolved'),
-        () => (outcome = 'rejected'),
-      );
+      sending = result.current.chat.send('hi');
+      queued = result.current.chat.send('and another thing');
     });
+    const switched = { name: 'ThreadMessageSendError', reason: 'thread-switched' };
+    const sendingRejection = expect(sending).rejects.toMatchObject(switched);
+    const queuedRejection = expect(queued).rejects.toMatchObject(switched);
     await waitFor(() => expect(agent.push).toBeDefined());
     await act(async () => {
       agent.push!(
         frame({ task: { id: 'T1', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } }),
       );
     });
+    expect(result.current.chat.queuedSends.map((q) => q.message)).toEqual(['and another thing']);
 
     act(() => result.current.setThreadId('AT_2'));
 
-    await waitFor(() => expect(outcome).toBe('rejected'));
+    await sendingRejection;
+    await queuedRejection;
     expect(agent.cancelledTasks).toEqual(['T1']);
+    expect(result.current.chat.queuedSends).toEqual([]);
   });
 });

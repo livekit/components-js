@@ -334,7 +334,7 @@ describe('useThreadMessages history', () => {
   });
 });
 
-describe('useThread partition', () => {
+describe('useThread history partition', () => {
   // m1–m4 are the front desk's conversation; m5 and m6 are a delegate's, in its own partition, where
   // the front desk's request (m5) is a user message.
   const frontDeskAndDelegate = (partition: string) => (index: number) =>
@@ -354,7 +354,7 @@ describe('useThread partition', () => {
     const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('frontend') });
     const source = fixedSource('AT_1');
     const { result } = renderHook(() =>
-      useThreadMessages(useThread(source, { partition: 'frontend' })),
+      useThreadMessages(useThread(source, { history: { partition: 'frontend' } })),
     );
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
@@ -365,7 +365,9 @@ describe('useThread partition', () => {
   test('partition null reads every partition', async () => {
     const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
     const source = fixedSource('AT_1');
-    const { result } = renderHook(() => useThreadMessages(useThread(source, { partition: null })));
+    const { result } = renderHook(() =>
+      useThreadMessages(useThread(source, { history: { partition: null } })),
+    );
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     expect(requests[0].searchParams.has('agent')).toBe(false);
@@ -375,7 +377,9 @@ describe('useThread partition', () => {
   test("each history message carries the partition it's in", async () => {
     mockItemsApi(6, { partitionOf: frontDeskAndDelegate('frontend') });
     const source = fixedSource('AT_1');
-    const { result } = renderHook(() => useThreadMessages(useThread(source, { partition: null })));
+    const { result } = renderHook(() =>
+      useThreadMessages(useThread(source, { history: { partition: null } })),
+    );
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     expect(result.current.messages.map((m) => m.partition)).toEqual([
@@ -392,7 +396,8 @@ describe('useThread partition', () => {
     const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
     const source = fixedSource('AT_1');
     const { result, rerender } = renderHook(
-      ({ partition }: { partition: string }) => useThreadMessages(useThread(source, { partition })),
+      ({ partition }: { partition: string }) =>
+        useThreadMessages(useThread(source, { history: { partition } })),
       { initialProps: { partition: 'default' } },
     );
     await waitFor(() => expect(result.current.messages).toHaveLength(4));

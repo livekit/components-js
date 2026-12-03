@@ -32,7 +32,7 @@ import styles from '../styles/VoiceAssistant.module.scss';
 const A2A_AGENT = process.env.NEXT_PUBLIC_LK_A2A_AGENT ?? 'dentist';
 const A2A_ENDPOINT = process.env.NEXT_PUBLIC_LK_A2A_ENDPOINT ?? 'frontend';
 // The endpoint's `partition_key`: the frontdesk agent's text and voice entry points both use
-// `frontend`. Its back office writes `backend` in the same thread, which this page leaves out.
+// `frontend`. Its back office writes `backend` in the same thread, which history leaves out.
 const A2A_PARTITION = process.env.NEXT_PUBLIC_LK_A2A_PARTITION ?? 'frontend';
 const A2A_ENV = process.env.NEXT_PUBLIC_LK_A2A_ENV ?? 'staging';
 const textModeBaseUrl = (projectId: string): string => {
@@ -410,11 +410,10 @@ const AgentExample: NextPage = () => {
   const thread = useThread(tokenSource, {
     threadId: threadId.length > 0 ? threadId : undefined,
     textBaseUrl: textModeBaseUrl,
-    partition: A2A_PARTITION,
     roomName,
     participantIdentity: userIdentity,
     agentName: 'dentist',
-    history: { pageSize: historyPageSize },
+    history: { pageSize: historyPageSize, partition: A2A_PARTITION },
     // TEMPORARY: route the thread's A2A / Public API requests through a CORS proxy for browser testing
     // until those endpoints send CORS headers. Set NEXT_PUBLIC_LK_CORS_PROXY to e.g.
     // https://cors-anywhere.herokuapp.com/ (unlock the demo at /corsdemo first). Remove once CORS lands.

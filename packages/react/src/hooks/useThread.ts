@@ -183,22 +183,6 @@ type UseThreadCommonOptions = {
    */
   textBaseUrl?: TextTransportBaseUrl;
 
-  /**
-   * The partition of the thread this conversation is in: the `partition_key` of the agent's text
-   * endpoint (and of its voice entry point, when a call continues the same conversation). Defaults to
-   * `'default'`, the agent's own default.
-   *
-   * Every agent that takes part in a thread writes its own partition. An agent that delegates to
-   * another endpoint of the project shares the thread with it, and that endpoint's partition holds the
-   * delegating agent's requests as user messages. History is read from this partition only, so they
-   * don't show as the user's. Pass `null` to read every partition, and tell them apart by each
-   * message's `partition`.
-   *
-   * Set it to the text endpoint's `partition_key` when the agent sets one: otherwise the conversation's
-   * own messages, read back from history, are left out.
-   */
-  partition?: string | null;
-
   /** How thread history is fetched. Shared by every `useThreadMessages` of the thread. */
   history?: {
     /**
@@ -211,6 +195,19 @@ type UseThreadCommonOptions = {
      * credentials' server url (e.g. to point at a local mock).
      */
     publicApiUrl?: string;
+    /**
+     * The partition of the thread that history is read from: the `partition_key` of the agent's text
+     * endpoint. Defaults to `'default'`, the agent's own default; `null` reads every partition.
+     *
+     * Every agent that takes part in a thread writes its own partition. An agent that delegates to
+     * another endpoint of the project shares the thread with it, and that endpoint's partition holds
+     * the delegating agent's requests as user messages. Reading one partition keeps them from showing
+     * as the user's. Messages read from history say which partition they're in (`partition`).
+     *
+     * Set it to the text endpoint's `partition_key` when the agent sets one: otherwise the
+     * conversation's own messages are left out of history.
+     */
+    partition?: string | null;
   };
 
   /**
@@ -308,7 +305,8 @@ export function useThread(
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
   const { textBaseUrl, history: historyOptions, corsProxy } = options;
-  const partition = options.partition === undefined ? DEFAULT_PARTITION : options.partition;
+  const historyPartition =
+    historyOptions?.partition === undefined ? DEFAULT_PARTITION : historyOptions.partition;
   const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
   const publicApiUrl = historyOptions?.publicApiUrl;
 
@@ -318,7 +316,7 @@ export function useThread(
   const [threadId, setThreadId] = React.useState<string | null>(null);
 
   // The shared, mode-independent message store.
-  const messageStore = useThreadMessageStore(partition);
+  const messageStore = useThreadMessageStore();
 
   // A per-thread "action" abort controller. Every send ties its signal to this one (see
   // `useThreadMessages`), so switching threads can cancel the old thread's in-flight send by aborting
@@ -369,12 +367,11 @@ export function useThread(
   }, []);
 
   const {
-    // `textBaseUrl`/`partition`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
+    // `textBaseUrl`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
     // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
     // left in: for a configurable source it is a valid `TokenSourceFetchOptions` key and flows to the
     // fetch so the minted token carries the thread.
     textBaseUrl: _textBaseUrl,
-    partition: _partition,
     history: _history,
     corsProxy: _corsProxy,
     ...unstableRestOptions
@@ -441,7 +438,7 @@ export function useThread(
     pageSize: historyPageSize,
     // A thread's items are keyed by partition (the endpoint's `partition_key`), not by the dispatch
     // `agentName`: the frontdesk example's `dentist` agent writes partition `frontend`.
-    partition,
+    partition: historyPartition,
     enabled: hasHistoryConsumer,
   });
   const { onThreadStarted } = history;

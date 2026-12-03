@@ -164,10 +164,7 @@ function markSeen(seen: Set<ReceivedMessage['id']>, id: ReceivedMessage['id']) {
  * `useThread` places on `internal` so every mode and every consumer shares one instance.
  * @internal
  */
-export function useThreadMessageStore(
-  /** The thread's partition, given to live messages that don't name one; null to leave them be. */
-  partition: string | null = null,
-): ThreadMessageStore {
+export function useThreadMessageStore(): ThreadMessageStore {
   // The canonical collection, keyed by message id.
   const messagesMapRef = React.useRef(new Map<ReceivedMessage['id'], ReceivedMessage>());
   // The time each id was first seen, so ordering is stable as messages update in place.
@@ -209,26 +206,6 @@ export function useThreadMessageStore(
     [emitter],
   );
 
-  // Messages that arrive live (sent, streamed back, or transcribed during a call) are in the
-  // thread's partition but don't say so; history's do. Each is given it once, and the copy is kept
-  // for as long as the original is, so an unchanged message stays reference-equal (see below).
-  const partitionRef = React.useRef(partition);
-  partitionRef.current = partition;
-  const stampedRef = React.useRef(new WeakMap<ReceivedMessage, ReceivedMessage>());
-  const withPartition = React.useCallback((message: ReceivedMessage): ReceivedMessage => {
-    const current = partitionRef.current;
-    if (current === null || message.partition !== undefined) {
-      return message;
-    }
-    const cached = stampedRef.current.get(message);
-    if (cached?.partition === current) {
-      return cached;
-    }
-    const stamped = { ...message, partition: current };
-    stampedRef.current.set(message, stamped);
-    return stamped;
-  }, []);
-
   const upsertMessages = React.useCallback(
     (incoming: Array<ReceivedMessage>) => {
       const map = messagesMapRef.current;
@@ -238,8 +215,7 @@ export function useThreadMessageStore(
       let changed = false;
       const newlySeenIds: Array<ReceivedMessage['id']> = [];
 
-      for (const original of incoming) {
-        const message = withPartition(original);
+      for (const message of incoming) {
         // Reference-equal to what we already hold => nothing to do. This is the equality
         // short-circuit that keeps the rtc derive effect from causing redundant renders: memoized
         // transcription/chat objects keep their reference until their content actually changes.
@@ -261,7 +237,7 @@ export function useThreadMessageStore(
       }
       commit(newlySeenIds);
     },
-    [commit, withPartition],
+    [commit],
   );
 
   const prependMessages = React.useCallback(

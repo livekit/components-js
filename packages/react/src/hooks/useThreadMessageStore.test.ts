@@ -148,36 +148,3 @@ describe('useThreadMessageStore', () => {
     expect(result.current.queuedSends).toEqual([]);
   });
 });
-
-describe('useThreadMessageStore partition', () => {
-  test("gives a live message the thread's partition, and the event carries it too", () => {
-    const { result } = renderHook(() => useThreadMessageStore('frontend'));
-    const received: Array<string | undefined> = [];
-    result.current.emitter.on(MessagesEvent.MessageReceived, (m) => received.push(m.partition));
-
-    act(() => result.current.upsertMessage(msg('a', 'hello')));
-    expect(result.current.messages[0].partition).toBe('frontend');
-    expect(received).toEqual(['frontend']);
-  });
-
-  test("keeps a message's own partition", () => {
-    const { result } = renderHook(() => useThreadMessageStore('frontend'));
-    act(() => result.current.upsertMessage({ ...msg('a', 'hello'), partition: 'backend' }));
-    expect(result.current.messages[0].partition).toBe('backend');
-  });
-
-  test('null leaves live messages without a partition', () => {
-    const { result } = renderHook(() => useThreadMessageStore(null));
-    act(() => result.current.upsertMessage(msg('a', 'hello')));
-    expect(result.current.messages[0].partition).toBeUndefined();
-  });
-
-  test('re-upserting the same original message is still a no-op', () => {
-    const { result } = renderHook(() => useThreadMessageStore('frontend'));
-    const original = msg('a', 'hello');
-    act(() => result.current.upsertMessage(original));
-    const snapshot = result.current.messages;
-    act(() => result.current.upsertMessages([original]));
-    expect(result.current.messages).toBe(snapshot);
-  });
-});

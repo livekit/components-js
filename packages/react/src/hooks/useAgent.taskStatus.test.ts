@@ -6,8 +6,6 @@ import { useThreadMessages } from './useThreadMessages';
 import { useAgent } from './useAgent';
 import { fixedSource } from './test-utils';
 
-const TEXT_BASE_URL = 'https://p.livekit.cloud/agents/a/dev/chat';
-
 /** One SSE frame of a `message/stream` response. */
 const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`;
 
@@ -62,7 +60,7 @@ describe('useAgent taskStatus', () => {
     const agent = mockAgent();
     const source = fixedSource('AT_1');
     const { result } = renderHook(() => {
-      const thread = useThread(source, { textBaseUrl: TEXT_BASE_URL });
+      const thread = useThread(source, { textEndpoint: 'chat' });
       return { chat: useThreadMessages(thread), agent: useAgent(thread) };
     });
     await waitFor(() => expect(result.current.chat.status).toBe('ready'));

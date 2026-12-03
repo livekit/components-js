@@ -23,25 +23,15 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { MediaDeviceFailure, TokenSource } from 'livekit-client';
 import styles from '../styles/VoiceAssistant.module.scss';
 
-// The A2A interface base URL (everything up to, but not including, `/v1`). The callback receives
-// the project id (the first DNS label of the token's server url), which lets the same code target a
-// real staging/prod agent or the local mock.
+// The agent's text endpoint. Its URL is built from the token: the project from its server url, the
+// agent and deployment from its agent dispatch (see pages/api/livekit/token.ts).
 //
-// Defaults to the staging `frontdesk` example agent (agent `dentist`, endpoint `frontend`). To use
-// the local mock instead, set NEXT_PUBLIC_LK_TEXT_BASE_URL=http://localhost:8787/fare-desk.
+// Defaults to the staging `frontdesk` example agent (agent `dentist`, endpoint `frontend`).
 const A2A_AGENT = process.env.NEXT_PUBLIC_LK_A2A_AGENT ?? 'dentist';
 const A2A_ENDPOINT = process.env.NEXT_PUBLIC_LK_A2A_ENDPOINT ?? 'frontend';
 // The endpoint's `partition_key`: the frontdesk agent's text and voice entry points both use
 // `frontend`. Its back office writes `backend` in the same thread, which history leaves out.
 const A2A_PARTITION = process.env.NEXT_PUBLIC_LK_A2A_PARTITION ?? 'frontend';
-const A2A_ENV = process.env.NEXT_PUBLIC_LK_A2A_ENV ?? 'staging';
-const textModeBaseUrl = (projectId: string): string => {
-  const override = process.env.NEXT_PUBLIC_LK_TEXT_BASE_URL;
-  if (override) {
-    return override; // e.g. the local mock: http://localhost:8787/fare-desk
-  }
-  return `https://${projectId}.${A2A_ENV}.livekit.cloud/agents/${A2A_AGENT}/default/${A2A_ENDPOINT}`;
-};
 
 // The voice half: agent state is derived from the call's room, so pass the call to useAgent directly.
 function SimpleAgent({ thread }: { thread: UseThreadReturn }) {
@@ -412,10 +402,10 @@ const AgentExample: NextPage = () => {
   // The durable conversation (text + history). Usable on its own for text-only.
   const thread = useThread(tokenSource, {
     threadId: threadId.length > 0 ? threadId : undefined,
-    textBaseUrl: textModeBaseUrl,
+    textEndpoint: A2A_ENDPOINT,
     roomName,
     participantIdentity: userIdentity,
-    agentName: 'dentist',
+    agentName: A2A_AGENT,
     history: { pageSize: historyPageSize, partition: A2A_PARTITION },
     // TEMPORARY: route the thread's A2A / Public API requests through a CORS proxy for browser testing
     // until those endpoints send CORS headers. Set NEXT_PUBLIC_LK_CORS_PROXY to e.g.

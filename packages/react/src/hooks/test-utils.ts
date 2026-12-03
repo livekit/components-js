@@ -12,15 +12,18 @@ function base64urlJson(value: unknown): string {
 }
 
 /**
- * A minimal, unsigned JWT whose `roomConfig` claim carries one agent dispatch naming `threadId` (omit
- * `threadId` for a token that names no thread), and optionally a `sub` (the identity). `decodeTokenPayload`
+ * A minimal, unsigned JWT whose `roomConfig` claim carries one agent dispatch (agent `my-agent`,
+ * deployment `dev`) naming `threadId` (omit `threadId` for a token that names no thread), and
+ * optionally a `sub` (the identity). `decodeTokenPayload`
  * decodes via jose's `decodeJwt`, which does not verify the signature, so a dummy signature is enough.
  */
 export function fakeToken(threadId?: string, sub?: string): string {
   const header = base64urlJson({ alg: 'none', typ: 'JWT' });
   const payload = base64urlJson({
     ...(sub ? { sub } : {}),
-    roomConfig: threadId ? { agents: [{ threadId }] } : {},
+    roomConfig: {
+      agents: [{ agentName: 'my-agent', deployment: 'dev', ...(threadId && { threadId }) }],
+    },
   });
   return `${header}.${payload}.sig`;
 }

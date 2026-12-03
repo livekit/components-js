@@ -20,7 +20,6 @@ import {
   type SessionCallStateDisconnected,
   type SessionCallActions,
 } from './useSessionCall';
-import { type TextTransportBaseUrl } from '../text-transport/TextTransport';
 
 // The call layer (room, connection, tracks, start/end) now lives in `useSessionCall`; its event and
 // option types are part of the session's public surface, so re-export them from here.
@@ -125,10 +124,11 @@ type UseSessionCommonOptions = {
   agentConnectTimeoutMilliseconds?: number;
 
   /**
-   * The A2A interface base URL (or a callback building it from the project id) for the session's
-   * text transport. Text messages sent via useSessionMessages go here, not the data channel.
+   * The name of the agent's text endpoint (`a2a_session(endpoint=...)`), such as `chat`, found under
+   * the agent and deployment the token names. Text messages sent via useSessionMessages go to it, not
+   * the data channel.
    */
-  textBaseUrl?: TextTransportBaseUrl;
+  textEndpoint?: string;
 
   /**
    * An existing conversation/thread id to resume. Seeds the text transport's thread id; omit to let
@@ -180,10 +180,7 @@ export type UseSessionFixedOptions = UseSessionCommonOptions & UseSessionRoomOpt
  * hook throws a clear error if it detects a switch).
  * @beta
  */
-export function useSession(
-  thread: UseThreadReturn,
-  options?: SessionCallOptions,
-): UseSessionReturn;
+export function useSession(thread: UseThreadReturn, options?: SessionCallOptions): UseSessionReturn;
 /**
  * @deprecated Pass a `useThread(tokenSource, …)` to `useSession` instead of a token source. The legacy
  * form creates and owns its thread internally; the attached form lets the thread be shared with
@@ -213,8 +210,7 @@ export function useSession(
 ): UseSessionReturn {
   // The legacy form is detected by a token source as the first argument; everything else is the
   // attached form (an explicit thread, context thread, or just call options).
-  const isLegacy =
-    arg1 instanceof TokenSourceConfigurable || arg1 instanceof TokenSourceFixed;
+  const isLegacy = arg1 instanceof TokenSourceConfigurable || arg1 instanceof TokenSourceFixed;
 
   // The form drives a conditional hook call below, so it must be stable for a component's lifetime.
   // Capture it on the first render and throw a clear error if a later render switches forms (otherwise
@@ -241,7 +237,7 @@ export function useSession(
       agentConnectTimeoutMilliseconds,
       room,
       encryption,
-      textBaseUrl,
+      textEndpoint,
       threadId,
       ...tokenFetchOptions
     } = (arg2 ?? {}) as UseSessionConfigurableOptions | UseSessionFixedOptions;
@@ -254,7 +250,7 @@ export function useSession(
     // Stable branch: see the `initialIsLegacyRef` guard above.
     // eslint-disable-next-line react-hooks/rules-of-hooks
     thread = useThread(tokenSource as TokenSourceConfigurable, {
-      textBaseUrl,
+      textEndpoint,
       threadId,
       ...tokenFetchOptions,
     });
@@ -288,9 +284,8 @@ export function useSession(
     [call.internal, thread],
   );
 
-  const sessionState = React.useMemo((): SessionStateConnecting
-    | SessionStateConnected
-    | SessionStateDisconnected => {
+  const sessionState = React.useMemo(():
+    SessionStateConnecting | SessionStateConnected | SessionStateDisconnected => {
     const common: SessionStateCommon = { room: call.room, internal: sessionInternal };
 
     switch (call.connectionState) {

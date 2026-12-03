@@ -8,8 +8,6 @@ import { useEvents } from './useEvents';
 import { TokenSource } from 'livekit-client';
 import { echoThreadSource, fakeToken } from './test-utils';
 
-const TEXT_BASE_URL = 'https://p.livekit.cloud/agents/a/dev/chat';
-
 /** One SSE frame of a `message/stream` response. */
 const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`;
 
@@ -75,7 +73,7 @@ afterEach(() => {
 function usePage(initialThreadId?: string) {
   const [threadId, setThreadId] = React.useState(initialThreadId);
   const source = React.useMemo(() => echoThreadSource(), []);
-  const thread = useThread(source, { threadId, textBaseUrl: TEXT_BASE_URL });
+  const thread = useThread(source, { threadId, textEndpoint: 'chat' });
   useEvents(thread, ThreadEvent.ThreadStarted, (id: string) => setThreadId(id), []);
   return { thread, chat: useThreadMessages(thread), setThreadId };
 }
@@ -182,7 +180,7 @@ describe('useThread thread switching', () => {
     });
     const { result, rerender } = renderHook(
       ({ threadId }: { threadId: string }) => {
-        const thread = useThread(source, { threadId, textBaseUrl: TEXT_BASE_URL });
+        const thread = useThread(source, { threadId, textEndpoint: 'chat' });
         return { thread, chat: useThreadMessages(thread) };
       },
       { initialProps: { threadId: 'AT_B' } },

@@ -1,5 +1,5 @@
 import { log } from '@livekit/components-core';
-import { type TokenSourceResponseObject } from 'livekit-client';
+import { decodeTokenPayload, type TokenSourceResponseObject } from 'livekit-client';
 import { EventEmitter } from 'events';
 import type TypedEmitter from 'typed-emitter';
 
@@ -20,18 +20,24 @@ export const A2A_AGENTS_EXTENSION_URI = 'https://livekit.io/a2a/ext/agents/v1';
 const A2A_CANCEL_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/reason`;
 
 /**
- * Resolves the base URL of the A2A interface for a given project id. `/v1` is appended to the
- * returned value. The project id is derived from the credentials' `serverUrl`.
- *
- * - For a real agent: `(projectId) => \`https://${projectId}.staging.livekit.cloud/agents/<agent>/default/<endpoint>\``
- * - For the local mock: `() => 'http://localhost:8787/fare-desk'`
+ * Overrides the base URL of the A2A interface, which is otherwise built from the token (see
+ * {@link agentEndpointUrl}): a URL, or a callback building one from the project id (the first DNS
+ * label of the credentials' `serverUrl`). `/v1` is appended to it. Only needed to reach something
+ * other than a LiveKit Cloud agent, such as a local mock: `() => 'http://localhost:8787/fare-desk'`.
  */
 export type TextTransportBaseUrl = string | ((projectId: string) => string);
 
 /** Options for constructing a {@link TextTransport}. */
 export type TextTransportOptions = {
-  /** The A2A interface base URL, or a callback that builds it from the project id. Optional so a
-   * voice-only session can still construct a transport; requestMessageStream fails if it is unset. */
+  /**
+   * The name of the agent's text endpoint (`a2a_session(endpoint=...)`), such as `chat`. The
+   * transport finds it under the agent and deployment its token names. Optional so a voice-only
+   * session can still construct a transport; requestMessageStream fails if neither this nor `baseUrl`
+   * is set.
+   */
+  endpoint?: string;
+
+  /** Overrides the A2A interface's URL, which is otherwise built from the token and `endpoint`. */
   baseUrl?: TextTransportBaseUrl;
 
   /** Returns the credentials (token + server url) used to authenticate and locate the agent. */
@@ -264,6 +270,35 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
   });
 }
 
+/**
+ * The URL of an agent's text endpoint, everything before `/v1`:
+ * `https://<project host>/agents/<agent>/<deployment>/<endpoint>`. The project host comes from
+ * `serverUrl`; the agent and deployment from the token, read from its `agentEndpoint` grant or else
+ * its agent dispatch. A token with no deployment reaches the agent `lk agent deploy` deployed, served
+ * under `_`.
+ * @beta
+ */
+export function agentEndpointUrl(
+  serverUrl: string,
+  participantToken: string,
+  endpoint: string,
+): string {
+  const payload = decodeTokenPayload(participantToken) as ReturnType<typeof decodeTokenPayload> & {
+    agentEndpoint?: { agentName?: string; deployment?: string };
+  };
+  const dispatch = payload.roomConfig?.agents?.find((agent) => Boolean(agent.agentName));
+  const agentName = payload.agentEndpoint?.agentName || dispatch?.agentName;
+  if (!agentName) {
+    throw new Error(
+      'TextTransport: the token names no agent, so there is no text endpoint to reach. Mint it with ' +
+        'an agent dispatch (or an agentEndpoint grant) that names the agent.',
+    );
+  }
+  const deployment = payload.agentEndpoint?.deployment || dispatch?.deployment || '_';
+  const host = serverUrl.replace(/^ws/, 'http').replace(/\/+$/, '');
+  return `${host}/agents/${encodeURIComponent(agentName)}/${encodeURIComponent(deployment)}/${encodeURIComponent(endpoint)}`;
+}
+
 /** Derive the project id (first DNS label) from a LiveKit server URL. */
 function projectIdFromServerUrl(serverUrl: string): string {
   try {
@@ -295,6 +330,7 @@ type TextTransportCallbacks = {
  * be usable outside of React.
  */
 export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextTransportCallbacks>) {
+  private endpoint?: string;
   private baseUrl?: TextTransportBaseUrl;
   private getCredentials: () => Promise<TokenSourceResponseObject>;
   private cachedToken: string | null = null;
@@ -314,6 +350,7 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
 
   constructor(options: TextTransportOptions) {
     super();
+    this.endpoint = options.endpoint;
     this.baseUrl = options.baseUrl;
     this.getCredentials = options.getCredentials;
     this._threadId = options.threadId;
@@ -377,16 +414,23 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
 
   /** Prime the transport by fetching credentials and resolving the base URL. "Connecting" in text mode. */
   async connect(): Promise<void> {
-    const baseUrl = this.baseUrl;
-    if (typeof baseUrl === 'undefined') {
+    const { baseUrl, endpoint } = this;
+    if (typeof baseUrl === 'undefined' && typeof endpoint === 'undefined') {
       throw new Error(
-        'TextTransport: no baseUrl configured. Set `textBaseUrl` on useSession to send text messages.',
+        'TextTransport: no text endpoint configured. Set `textEndpoint` on useThread to send text ' +
+          'messages.',
       );
     }
     const { serverUrl, participantToken } = await this.getCredentials();
     this.cachedToken = participantToken;
-    const raw =
-      typeof baseUrl === 'function' ? baseUrl(projectIdFromServerUrl(serverUrl)) : baseUrl;
+    let raw: string;
+    if (typeof baseUrl === 'function') {
+      raw = baseUrl(projectIdFromServerUrl(serverUrl));
+    } else if (typeof baseUrl === 'string') {
+      raw = baseUrl;
+    } else {
+      raw = agentEndpointUrl(serverUrl, participantToken, endpoint!);
+    }
     this.resolvedBaseUrl = raw.replace(/\/$/, '');
   }
 

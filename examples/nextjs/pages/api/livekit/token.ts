@@ -11,9 +11,9 @@ const apiKey = process.env.LK_API_KEY;
 const apiSecret = process.env.LK_API_SECRET;
 const serverUrl = process.env.NEXT_PUBLIC_LK_SERVER_URL || 'ws://localhost:7880';
 
-// The deployment a dispatched agent's worker registers under. The A2A base url already pins
-// `/default/`, and real staging workers run under `LIVEKIT_AGENT_DEPLOYMENT=default`, so default to
-// that. An empty deployment won't match a deployed worker and the dispatch silently never fires.
+// The deployment a dispatched agent's worker registers under, which is also where the page's text
+// goes (useThread finds the text endpoint under the token's deployment). Real staging workers run
+// under `LIVEKIT_AGENT_DEPLOYMENT=default`, so default to that. An empty deployment won't match a deployed worker and the dispatch silently never fires.
 const defaultAgentDeployment = process.env.LK_AGENT_DEPLOYMENT || 'default';
 
 function base64url(input: string | Buffer): string {

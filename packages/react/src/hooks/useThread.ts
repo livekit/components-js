@@ -12,7 +12,7 @@ import {
 } from 'livekit-client';
 import { EventEmitter } from 'events';
 
-import { TextTransport, type TextTransportBaseUrl } from '../text-transport/TextTransport';
+import { TextTransport } from '../text-transport/TextTransport';
 import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
 import { useEvents } from './useEvents';
 import { ThreadMessageSendError } from './ThreadMessageSendError';
@@ -186,10 +186,12 @@ export function isUseThreadReturn(value: unknown): value is UseThreadReturn {
 
 type UseThreadCommonOptions = {
   /**
-   * The A2A interface base URL (or a callback building it from the project id) for the thread's text
-   * transport. Text messages sent via useThreadMessages go here, not the data channel.
+   * The name of the agent's text endpoint (`a2a_session(endpoint=...)`), such as `chat`. Text
+   * messages sent via useThreadMessages go to it, not the data channel. It is found under the agent
+   * and deployment the thread's token names: its agent dispatch (`agentName`, `deployment`) or its
+   * `agentEndpoint` grant. Required to send text; a voice-only thread can leave it out.
    */
-  textBaseUrl?: TextTransportBaseUrl;
+  textEndpoint?: string;
 
   /** How thread history is fetched. Shared by every `useThreadMessages` of the thread. */
   history?: {
@@ -312,7 +314,7 @@ export function useThread(
   tokenSource: TokenSourceConfigurable | TokenSourceFixed,
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
-  const { textBaseUrl, history: historyOptions, corsProxy } = options;
+  const { textEndpoint, history: historyOptions, corsProxy } = options;
   const historyPartition =
     historyOptions?.partition === undefined ? DEFAULT_PARTITION : historyOptions.partition;
   const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
@@ -376,11 +378,11 @@ export function useThread(
   }, []);
 
   const {
-    // `textBaseUrl`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
+    // `textEndpoint`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
     // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
     // left in: for a configurable source it is a valid `TokenSourceFetchOptions` key and flows to the
     // fetch so the minted token carries the thread.
-    textBaseUrl: _textBaseUrl,
+    textEndpoint: _textEndpoint,
     history: _history,
     corsProxy: _corsProxy,
     ...unstableRestOptions
@@ -429,13 +431,13 @@ export function useThread(
   const textTransport = React.useMemo(
     () =>
       new TextTransport({
-        baseUrl: textBaseUrl,
+        endpoint: textEndpoint,
         getCredentials: tokenSourceFetch,
         threadId: currentThreadId ?? undefined,
         publicApiUrl,
         corsProxy,
       }),
-    [textBaseUrl, tokenSourceFetch, currentThreadId, publicApiUrl, corsProxy],
+    [textEndpoint, tokenSourceFetch, currentThreadId, publicApiUrl, corsProxy],
   );
 
   // History paging, shared by every useThreadMessages. It also owns the transcript's lifecycle across

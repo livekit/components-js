@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 
-import { TextTransport } from './TextTransport';
+import { agentEndpointUrl, TextTransport } from './TextTransport';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -376,5 +376,68 @@ describe('TextTransport.requestMessageStream', () => {
     const rejection = expect(request).rejects.toMatchObject({ name: 'AbortError' });
     controller.abort('The thread was switched.');
     await rejection;
+  });
+});
+
+/** An unsigned JWT carrying `claims`; the transport only decodes it. */
+function jwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '');
+  return `${part({ alg: 'none' })}.${part(claims)}.sig`;
+}
+
+describe('agentEndpointUrl', () => {
+  const server = 'wss://my-app.livekit.cloud';
+
+  test("builds the URL from the token's agent dispatch", () => {
+    const token = jwt({ roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] } });
+    expect(agentEndpointUrl(server, token, 'chat')).toBe(
+      'https://my-app.livekit.cloud/agents/my-agent/dev/chat',
+    );
+  });
+
+  test('prefers the agentEndpoint grant to the dispatch', () => {
+    const token = jwt({
+      agentEndpoint: { call: true, agentName: 'dentist', deployment: 'default' },
+      roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] },
+    });
+    expect(agentEndpointUrl(server, token, 'frontend')).toBe(
+      'https://my-app.livekit.cloud/agents/dentist/default/frontend',
+    );
+  });
+
+  test('a token with no deployment reaches the deployed agent, under `_`', () => {
+    const token = jwt({ agentEndpoint: { call: true, agentName: 'my-agent' } });
+    expect(agentEndpointUrl(server, token, 'chat')).toBe(
+      'https://my-app.livekit.cloud/agents/my-agent/_/chat',
+    );
+  });
+
+  test('a token that names no agent is an error', () => {
+    expect(() => agentEndpointUrl(server, jwt({ sub: 'u' }), 'chat')).toThrow(/names no agent/);
+  });
+});
+
+describe('TextTransport endpoint', () => {
+  test('sends to the endpoint under the agent and deployment its token names', async () => {
+    const urls = mockFetch({});
+    const transport = new TextTransport({
+      endpoint: 'chat',
+      getCredentials: async () => ({
+        serverUrl: 'wss://my-app.staging.livekit.cloud',
+        participantToken: jwt({
+          roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] },
+        }),
+      }),
+    });
+    const stream = await transport.requestMessageStream('hi');
+    await collectTurn(stream);
+    expect(urls[0].toString()).toBe(
+      'https://my-app.staging.livekit.cloud/agents/my-agent/dev/chat/v1',
+    );
+  });
+
+  test('without an endpoint, sending is an error', async () => {
+    const transport = new TextTransport({ getCredentials: credentials });
+    await expect(transport.requestMessageStream('hi')).rejects.toThrow(/textEndpoint/);
   });
 });

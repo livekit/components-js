@@ -68,6 +68,7 @@ export const AgentAudioVisualizerGridCellVariants = cva(
   [
     'w-1 h-1 rounded-full bg-current/10 place-self-center transition-all ease-out',
     'data-[lk-highlighted=true]:bg-current',
+    'forced-colors:forced-color-adjust-none forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-transparent forced-colors:data-[lk-highlighted=true]:bg-[CanvasText]',
   ],
   {
     variants: {

@@ -8,12 +8,22 @@ import { configurableSource, echoThreadSource, fakeToken, fixedSource } from './
 
 /**
  * Stand in for the Public API's GetThreadItems over `count` text items (`m1` oldest … `mN` newest),
- * honouring sortOrder=desc paging. `gate`, when set, holds every response until it resolves. The token
- * sources are literal/custom (no network), so the only global fetches recorded here are items requests.
+ * honouring sortOrder=desc paging. `gate`, when set, holds every response until it resolves. Each item is
+ * in the `default` partition unless `partitionOf` says otherwise, and the `agent` query filters by it.
+ * The token sources are literal/custom (no network), so the only global fetches recorded here are items
+ * requests.
  */
-function mockItemsApi(count: number, options: { fail?: () => boolean; gate?: Promise<void> } = {}) {
+function mockItemsApi(
+  count: number,
+  options: {
+    fail?: () => boolean;
+    gate?: Promise<void>;
+    partitionOf?: (index: number) => string;
+  } = {},
+) {
   const requests: Array<URL> = [];
-  const items = Array.from({ length: count }, (_, i) => ({
+  const allItems = Array.from({ length: count }, (_, i) => ({
+    agent: options.partitionOf?.(i) ?? 'default',
     seq: i + 1,
     item: {
       message: {
@@ -33,6 +43,8 @@ function mockItemsApi(count: number, options: { fail?: () => boolean; gate?: Pro
       if (options.fail?.()) {
         return new Response(JSON.stringify({ code: 14, message: 'unavailable' }), { status: 503 });
       }
+      const partition = url.searchParams.get('agent');
+      const items = partition ? allItems.filter((item) => item.agent === partition) : allItems;
       const pageSize = Number(url.searchParams.get('page.pageSize'));
       const cursor = url.searchParams.get('page.cursor');
       const end = cursor ? Number(cursor) : items.length;
@@ -319,5 +331,59 @@ describe('useThreadMessages history', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(requests[1].pathname).toBe('/v0/projects/p_/threads/AT_2/items');
     expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+  });
+});
+
+describe('useThread partition', () => {
+  // m1–m4 are the front desk's conversation; m5 and m6 are a delegate's, in its own partition, where
+  // the front desk's request (m5) is a user message.
+  const frontDeskAndDelegate = (partition: string) => (index: number) =>
+    index < 4 ? partition : 'backend';
+
+  test("history reads the 'default' partition by default", async () => {
+    const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
+    const source = fixedSource('AT_1');
+    const { result } = renderHook(() => useThreadMessages(useThread(source)));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(requests[0].searchParams.get('agent')).toBe('default');
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
+  });
+
+  test('history reads the partition it is given', async () => {
+    const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('frontend') });
+    const source = fixedSource('AT_1');
+    const { result } = renderHook(() =>
+      useThreadMessages(useThread(source, { partition: 'frontend' })),
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(requests[0].searchParams.get('agent')).toBe('frontend');
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
+  });
+
+  test('partition null reads every partition', async () => {
+    const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
+    const source = fixedSource('AT_1');
+    const { result } = renderHook(() => useThreadMessages(useThread(source, { partition: null })));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(requests[0].searchParams.has('agent')).toBe(false);
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+  });
+
+  test('changing the partition replaces the history with the new partition', async () => {
+    const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
+    const source = fixedSource('AT_1');
+    const { result, rerender } = renderHook(
+      ({ partition }: { partition: string }) => useThreadMessages(useThread(source, { partition })),
+      { initialProps: { partition: 'default' } },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(4));
+
+    rerender({ partition: 'backend' });
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m5', 'm6']));
+    expect(requests.map((r) => r.searchParams.get('agent'))).toEqual(['default', 'backend']);
+    expect(result.current.status).toBe('ready');
   });
 });

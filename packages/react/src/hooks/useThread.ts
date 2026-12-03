@@ -23,6 +23,9 @@ import {
 } from './useThreadHistory';
 import type { AgentState } from './useAgent';
 
+/** The partition an agent's entry points use when they don't set a `partition_key`. */
+const DEFAULT_PARTITION = 'default';
+
 /** @beta */
 export enum ThreadEvent {
   /** Emits once the transport establishes a thread id (A2A `contextId`). args: (threadId: string) */
@@ -180,6 +183,22 @@ type UseThreadCommonOptions = {
    */
   textBaseUrl?: TextTransportBaseUrl;
 
+  /**
+   * The partition of the thread this conversation is in: the `partition_key` of the agent's text
+   * endpoint (and of its voice entry point, when a call continues the same conversation). Defaults to
+   * `'default'`, the agent's own default.
+   *
+   * Every agent that takes part in a thread writes its own partition. An agent that delegates to
+   * another endpoint of the project shares the thread with it, and that endpoint's partition holds the
+   * delegating agent's requests as user messages. History is read from this partition only, so they
+   * don't show as the user's. Pass `null` to read every partition, and tell them apart by each
+   * message's `partition`.
+   *
+   * Set it to the text endpoint's `partition_key` when the agent sets one: otherwise the conversation's
+   * own messages, read back from history, are left out.
+   */
+  partition?: string | null;
+
   /** How thread history is fetched. Shared by every `useThreadMessages` of the thread. */
   history?: {
     /**
@@ -289,6 +308,7 @@ export function useThread(
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
   const { textBaseUrl, history: historyOptions, corsProxy } = options;
+  const partition = options.partition === undefined ? DEFAULT_PARTITION : options.partition;
   const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
   const publicApiUrl = historyOptions?.publicApiUrl;
 
@@ -349,11 +369,12 @@ export function useThread(
   }, []);
 
   const {
-    // `textBaseUrl`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
+    // `textBaseUrl`/`partition`/`history`/`corsProxy` are thread concerns; strip them so they never reach the token
     // fetch options (areTokenSourceFetchOptionsEqual throws on unknown keys). `threadId` is intentionally
     // left in: for a configurable source it is a valid `TokenSourceFetchOptions` key and flows to the
     // fetch so the minted token carries the thread.
     textBaseUrl: _textBaseUrl,
+    partition: _partition,
     history: _history,
     corsProxy: _corsProxy,
     ...unstableRestOptions
@@ -418,11 +439,9 @@ export function useThread(
     textTransport,
     messageStore,
     pageSize: historyPageSize,
-    // Fetch every lane's items (no agent filter). A thread's items are keyed by the agent's *lane*
-    // (the a2a_session `partition_key`), not the dispatch `agentName` — e.g. the frontdesk example
-    // stores under lane `frontend` while agentName is `dentist`, so filtering by agentName returned
-    // nothing. Per-lane selection is a future concern (see the multi-agent note on useThreadMessages).
-    agent: undefined,
+    // A thread's items are keyed by partition (the endpoint's `partition_key`), not by the dispatch
+    // `agentName`: the frontdesk example's `dentist` agent writes partition `frontend`.
+    partition,
     enabled: hasHistoryConsumer,
   });
   const { onThreadStarted } = history;

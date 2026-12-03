@@ -63,7 +63,7 @@ export type LoadThreadMessagesPageOptions = {
   pageSize: number;
   /** The cursor of the page to load (an `olderCursor` from a previous page); omit for the latest. */
   cursor?: string;
-  /** Only this agent's items; omit for every agent's. */
+  /** Only this partition's items (the API calls it `agent`); omit for every partition's. */
   agent?: string;
   signal?: AbortSignal;
 };

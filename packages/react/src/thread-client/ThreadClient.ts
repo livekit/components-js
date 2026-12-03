@@ -77,8 +77,9 @@ export type AgentChatItem = {
 
 /** One chat item of one agent in a thread (`livekit.agent.AgentThread.Item`). @beta */
 export type AgentThreadItem = {
+  /** The partition the item is in: the `partition_key` of the entry point that wrote it. */
   agent?: string;
-  /** Position in the agent's history (an int64, so it may arrive as a string). */
+  /** Position in the partition's history (an int64, so it may arrive as a string). */
   seq?: number | string;
   /** The A2A message the item came from. */
   messageId?: string;
@@ -137,7 +138,10 @@ export type ThreadClientListOptions = ThreadClientPageOptions & {
 
 /** @beta */
 export type ThreadClientItemsOptions = ThreadClientPageOptions & {
-  /** Only one agent's items; omit for every agent's. */
+  /**
+   * Only one partition's items: the `partition_key` of the agent's entry point (`default` unless it sets
+   * one). Omit for every partition's.
+   */
   agent?: string;
   /** Oldest first (`asc`, the default) or latest first (`desc`, paging back). */
   sortOrder?: 'asc' | 'desc';

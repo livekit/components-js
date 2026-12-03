@@ -53,8 +53,8 @@ type UseThreadHistoryOptions = {
   messageStore: Pick<ThreadMessageStore, 'prependMessages' | 'replaceMessages' | 'clear'>;
   /** Items per page; 0 disables history fetching. */
   pageSize: number;
-  /** Only this agent's items; undefined for every agent's. */
-  agent: string | undefined;
+  /** Only this partition's items; null for every partition's. */
+  partition: string | null;
   /**
    * Whether a consumer (a mounted `useThreadMessages`) wants history. The latest-page load stays
    * dormant until this is true, so `useThread` alone never fetches. Treated as monotonic by `useThread`.
@@ -81,7 +81,7 @@ export function useThreadHistory({
   textTransport,
   messageStore,
   pageSize,
-  agent,
+  partition,
   enabled,
 }: UseThreadHistoryOptions): ThreadHistory {
   const { prependMessages, replaceMessages, clear } = messageStore;
@@ -100,8 +100,8 @@ export function useThreadHistory({
 
   // The latest inputs, read by the stable operations below. Assigned during render (not in an effect)
   // because a child's effect, such as useThreadMessages registering, runs before this hook's.
-  const latestRef = React.useRef({ threadId, textTransport, pageSize, agent });
-  latestRef.current = { threadId, textTransport, pageSize, agent };
+  const latestRef = React.useRef({ threadId, textTransport, pageSize, partition });
+  latestRef.current = { threadId, textTransport, pageSize, partition };
 
   // How many pages are loaded (what a `loaded` refresh re-fetches).
   const pagesLoadedRef = React.useRef(0);
@@ -121,18 +121,26 @@ export function useThreadHistory({
   }, []);
 
   const fetchPage = React.useCallback((cursor: string | undefined, signal: AbortSignal) => {
-    const { textTransport, pageSize, agent } = latestRef.current;
-    return textTransport.loadThreadMessagesPage({ pageSize, cursor, agent, signal });
+    const { textTransport, pageSize, partition } = latestRef.current;
+    return textTransport.loadThreadMessagesPage({
+      pageSize,
+      cursor,
+      agent: partition ?? undefined,
+      signal,
+    });
   }, []);
 
-  // The single driver of the latest-page load. Keyed on the thread id (plus page size and whether a
-  // consumer wants history): a thread switch resets paging here and, in the same run, kicks off the new
-  // thread's load — so there is exactly one load path, with no second trigger racing it. Supersession
+  // The single driver of the latest-page load. Keyed on the thread id and partition (plus page size
+  // and whether a consumer wants history): a thread switch resets paging here and, in the same run,
+  // kicks off the new thread's load — so there is exactly one load path, with no second trigger racing it. Supersession
   // is handled by the lone AbortController, not a generation counter.
   const previousThreadIdRef = React.useRef(threadId);
+  const previousPartitionRef = React.useRef(partition);
   React.useEffect(() => {
     const previousThreadId = previousThreadIdRef.current;
     previousThreadIdRef.current = threadId;
+    const previousPartition = previousPartitionRef.current;
+    previousPartitionRef.current = partition;
 
     // (a) Thread identity changed: drop the old thread's in-flight work, transcript, and paging.
     if (previousThreadId !== threadId) {
@@ -153,6 +161,16 @@ export function useThreadHistory({
         return;
       }
       // A different thread: drop the previous thread's transcript, then become loadable again.
+      clear();
+      setState(
+        pageSize > 0
+          ? { status: 'idle', olderCursor: null, error: null }
+          : { status: 'disabled', olderCursor: null, error: null },
+      );
+    } else if (previousPartition !== partition) {
+      // Another partition of the same thread: its history replaces what's shown, as on a switch.
+      inFlightRef.current?.abort();
+      pagesLoadedRef.current = 0;
       clear();
       setState(
         pageSize > 0
@@ -200,9 +218,9 @@ export function useThreadHistory({
       }
     })();
 
-    // Abort this load on a thread switch, page-size change, or unmount.
+    // Abort this load on a thread or partition switch, page-size change, or unmount.
     return () => controller.abort();
-  }, [threadId, pageSize, enabled, begin, fetchPage, prependMessages, clear, setState]);
+  }, [threadId, partition, pageSize, enabled, begin, fetchPage, prependMessages, clear, setState]);
 
   // Abort anything in flight on unmount (covers a loadOlder/refresh running when the thread unmounts).
   React.useEffect(() => () => inFlightRef.current?.abort(), []);

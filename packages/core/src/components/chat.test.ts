@@ -208,6 +208,28 @@ describe('chat sending state', () => {
     subscription.unsubscribe();
   });
 
+  it.each([[['bob']], [undefined]])(
+    'sends the legacy chat message to the same destinationIdentities as the text stream (%j)',
+    async (destinationIdentities) => {
+      const room = new Room();
+      rooms.push(room);
+      const sendText = vi.spyOn(room.localParticipant, 'sendText').mockResolvedValue(streamInfo);
+      const publish = vi.spyOn(room.localParticipant, 'publishData').mockResolvedValue();
+      const { send } = setupChat(room);
+
+      await send('secret', { destinationIdentities });
+
+      expect(sendText).toHaveBeenCalledWith(
+        'secret',
+        expect.objectContaining({ destinationIdentities }),
+      );
+      expect(publish).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Uint8Array),
+        expect.objectContaining({ topic: 'lk-chat-topic', destinationIdentities }),
+      );
+    },
+  );
+
   it.each(['resolve', 'reject'] as const)(
     'keeps sending state true when an overlapping text send finishes with %s',
     async (outcome) => {

@@ -12,6 +12,7 @@ import { supportsScreenSharing } from '@livekit/components-core';
 import { mergeProps } from '../utils';
 import { StartMediaButton } from '../components/controls/StartMediaButton';
 import { SettingsMenuToggle } from '../components/controls/SettingsMenuToggle';
+import { VisuallyHidden } from '../components/VisuallyHidden';
 
 /** @public */
 export type ControlBarControls = {
@@ -118,6 +119,10 @@ export function ControlBar({
     [variation],
   );
 
+  // Icon-only variations keep the text for screen readers, so every control has an
+  // accessible name. Content-derived names also keep the unread-message badge on the chat toggle.
+  const label = (text: string) => (showText ? text : <VisuallyHidden>{text}</VisuallyHidden>);
+
   const browserSupportsScreenSharing = supportsScreenSharing();
 
   const [isScreenShareEnabled, setIsScreenShareEnabled] = React.useState(false);
@@ -160,7 +165,7 @@ export function ControlBar({
             onChange={microphoneOnChange}
             onDeviceError={(error) => onDeviceError?.({ source: Track.Source.Microphone, error })}
           >
-            {showText && 'Microphone'}
+            {label('Microphone')}
           </TrackToggle>
           <div className="lk-button-group-menu">
             <MediaDeviceMenu
@@ -180,7 +185,7 @@ export function ControlBar({
             onChange={cameraOnChange}
             onDeviceError={(error) => onDeviceError?.({ source: Track.Source.Camera, error })}
           >
-            {showText && 'Camera'}
+            {label('Camera')}
           </TrackToggle>
           <div className="lk-button-group-menu">
             <MediaDeviceMenu
@@ -200,25 +205,26 @@ export function ControlBar({
           onChange={onScreenShareChange}
           onDeviceError={(error) => onDeviceError?.({ source: Track.Source.ScreenShare, error })}
         >
-          {showText && (isScreenShareEnabled ? 'Stop screen share' : 'Share screen')}
+          {/* The hidden name stays fixed because `aria-pressed` already announces the state. */}
+          {label(showText && isScreenShareEnabled ? 'Stop screen share' : 'Share screen')}
         </TrackToggle>
       )}
       {visibleControls.chat && (
         <ChatToggle>
           {showIcon && <ChatIcon />}
-          {showText && 'Chat'}
+          {label('Chat')}
         </ChatToggle>
       )}
       {visibleControls.settings && (
         <SettingsMenuToggle>
           {showIcon && <GearIcon />}
-          {showText && 'Settings'}
+          {label('Settings')}
         </SettingsMenuToggle>
       )}
       {visibleControls.leave && (
         <DisconnectButton>
           {showIcon && <LeaveIcon />}
-          {showText && 'Leave'}
+          {label('Leave')}
         </DisconnectButton>
       )}
       <StartMediaButton />

@@ -1,0 +1,153 @@
+import * as React from 'react';
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { renderHook, act, waitFor } from '@testing-library/react';
+
+import { useThread, ThreadEvent } from './useThread';
+import { useThreadMessages } from './useThreadMessages';
+import { useEvents } from './useEvents';
+import { echoThreadSource } from './test-utils';
+
+const TEXT_BASE_URL = 'https://p.livekit.cloud/agents/a/dev/chat';
+
+/** One SSE frame of a `message/stream` response. */
+const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`;
+
+/**
+ * Stand in for the agent's A2A endpoint. Each `message/stream` opens a response stream the test
+ * writes to with `push`/`end`; like a real fetch body, aborting the request errors it. `tasks/cancel`
+ * requests are recorded. Anything else (history) is an empty thread.
+ */
+function mockAgent() {
+  const encoder = new TextEncoder();
+  const agent = {
+    push: undefined as undefined | ((data: string) => void),
+    end: undefined as undefined | (() => void),
+    cancelledTasks: [] as Array<string>,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: URL | string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (body?.method === 'tasks/cancel') {
+        agent.cancelledTasks.push(body.params.id);
+        return new Response('{}', { status: 200 });
+      }
+      if (body?.method === 'message/stream') {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            agent.push = (data) => controller.enqueue(encoder.encode(data));
+            agent.end = () => controller.close();
+            init?.signal?.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
+          },
+        });
+        return new Response(stream, { status: 200 });
+      }
+      return new Response(JSON.stringify({ items: [], pageInfo: { nextCursor: '' } }), {
+        status: 200,
+      });
+    }),
+  );
+  return agent;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/**
+ * A page that opens whichever thread it asks for, and — like an app showing a new conversation in
+ * its thread list — asks for the thread a first message started as soon as it starts.
+ */
+function usePage(initialThreadId?: string) {
+  const [threadId, setThreadId] = React.useState(initialThreadId);
+  const source = React.useMemo(() => echoThreadSource(), []);
+  const thread = useThread(source, { threadId, textBaseUrl: TEXT_BASE_URL });
+  useEvents(thread, ThreadEvent.ThreadStarted, (id: string) => setThreadId(id), []);
+  return { thread, chat: useThreadMessages(thread), setThreadId };
+}
+
+describe('useThread thread switching', () => {
+  test('asking for the thread a send just started does not cancel that send', async () => {
+    const agent = mockAgent();
+    const { result } = renderHook(() => usePage());
+    await waitFor(() => expect(result.current.thread.status).toBe('ready'));
+
+    let outcome = 'pending';
+    act(() => {
+      result.current.chat.send('hi').then(
+        () => (outcome = 'resolved'),
+        (err: Error) => (outcome = `rejected: ${err.message}`),
+      );
+    });
+    await waitFor(() => expect(agent.push).toBeDefined());
+
+    // The agent accepts the message on a new thread, which the page then asks for...
+    await act(async () => {
+      agent.push!(
+        frame({
+          task: { id: 'T1', contextId: 'AT_new', status: { state: 'TASK_STATE_SUBMITTED' } },
+        }),
+      );
+    });
+    await waitFor(() => expect(result.current.thread.threadId).toBe('AT_new'));
+
+    // ...and the reply still arrives.
+    await act(async () => {
+      agent.push!(
+        frame({
+          artifactUpdate: {
+            taskId: 'T1',
+            contextId: 'AT_new',
+            artifact: { artifactId: 'a1', name: 'answer', parts: [{ text: 'Hello' }] },
+            append: false,
+            lastChunk: true,
+          },
+        }),
+      );
+      agent.push!(
+        frame({
+          statusUpdate: {
+            taskId: 'T1',
+            contextId: 'AT_new',
+            status: { state: 'TASK_STATE_COMPLETED' },
+          },
+        }),
+      );
+      agent.end!();
+    });
+
+    await waitFor(() => expect(outcome).toBe('resolved'));
+    expect(agent.cancelledTasks).toEqual([]);
+    expect(result.current.chat.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
+      'hi',
+      'Hello',
+    ]);
+  });
+
+  test('switching to another thread cancels the send in progress', async () => {
+    const agent = mockAgent();
+    const { result } = renderHook(() => usePage('AT_1'));
+    await waitFor(() => expect(result.current.thread.threadId).toBe('AT_1'));
+
+    let outcome = 'pending';
+    act(() => {
+      result.current.chat.send('hi').then(
+        () => (outcome = 'resolved'),
+        () => (outcome = 'rejected'),
+      );
+    });
+    await waitFor(() => expect(agent.push).toBeDefined());
+    await act(async () => {
+      agent.push!(
+        frame({ task: { id: 'T1', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } }),
+      );
+    });
+
+    act(() => result.current.setThreadId('AT_2'));
+
+    await waitFor(() => expect(outcome).toBe('rejected'));
+    expect(agent.cancelledTasks).toEqual(['T1']);
+  });
+});

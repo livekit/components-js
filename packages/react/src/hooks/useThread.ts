@@ -492,10 +492,17 @@ export function useThread(
   // signal as the decode effect — and NOT on `threadId` state, so creating a thread on the first send
   // (`threadStarted` sets `threadId` without changing these inputs) does not cancel the create flow.
   // Skips the initial mount (nothing to cancel yet).
+  //
+  // Asking for the thread that is already open is not navigation either: an app that shows a new
+  // conversation's thread (e.g. in its thread list) asks for it as soon as `ThreadStarted` fires, while
+  // the send that started it is still streaming the reply.
   const didMountThreadRef = React.useRef(false);
   React.useEffect(() => {
     if (!didMountThreadRef.current) {
       didMountThreadRef.current = true;
+      return;
+    }
+    if (requestedThreadId !== undefined && requestedThreadId === threadId) {
       return;
     }
     threadActionControllerRef.current.abort(new Error('The thread was switched.'));

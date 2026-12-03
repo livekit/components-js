@@ -505,7 +505,7 @@ const AgentExample: NextPage = () => {
                     ? `${agent.state}…`
                     : agent.state}
                   , Reported thread id:{' '}
-                  {thread.threadId ?? 'N/A'}
+                  {thread.threadId ?? 'N/A'}, Task status: {agent.taskStatus ?? "N/A"}
                 </div>
                 {started ? (
                   <RoomContext.Provider value={call.room}>

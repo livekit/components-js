@@ -373,6 +373,7 @@ export function setupChat(room: Room, options?: ChatOptions) {
         await sendMessage(room.localParticipant, encodedLegacyMsg, {
           reliable: true,
           topic: legacyTopic,
+          destinationIdentities: options.destinationIdentities,
         });
       } catch (error) {
         log.info('could not send message in legacy chat format', error);

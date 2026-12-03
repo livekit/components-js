@@ -64,15 +64,9 @@ function SimpleAgent({ thread }: { thread: UseThreadReturn }) {
 }
 
 // How each kind of message renders. Text (including voice transcripts, `modality: 'voice'`) shows its
-// text; the rest of the agent's chat context (tool calls, their output, handoffs, config updates, and
-// approval requests) shows a compact summary. `message` is a `ThreadMessage`, discriminated on `type`.
-function MessageBody({
-  message,
-  onRespond,
-}: {
-  message: ThreadMessage;
-  onRespond?: (value: string, taskId: string) => void;
-}) {
+// text; the rest of the agent's chat context (tool calls, their output, handoffs, config updates)
+// shows a compact summary. `message` is a `ThreadMessage`, discriminated on `type`.
+function MessageBody({ message }: { message: ThreadMessage }) {
   switch (message.type) {
     case 'toolCall':
       return (
@@ -100,23 +94,6 @@ function MessageBody({
           {message.toolsRemoved.length > 0 ? ` -${message.toolsRemoved.join(', -')}` : ''}
           {message.instructions !== null ? ' (new instructions)' : ''}
         </span>
-      );
-    case 'approval':
-      return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-          <span>{message.summary}</span>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {message.choices.map((choice) => (
-              <button
-                key={choice.value}
-                type="button"
-                onClick={() => onRespond?.(choice.value, message.taskId)}
-              >
-                {choice.label}
-              </button>
-            ))}
-          </div>
-        </div>
       );
     case 'text':
     default:
@@ -257,14 +234,7 @@ function TextChat() {
                 }}
               >
                 <div style={{ fontSize: 11, opacity: 0.7 }}>{role}</div>
-                <MessageBody
-                  message={message}
-                  onRespond={(value, taskId) => {
-                    send(value, { taskId }).catch((err) =>
-                      console.error('Failed to send approval response:', err),
-                    );
-                  }}
-                />
+                <MessageBody message={message} />
               </div>
             );
           })

@@ -26,8 +26,6 @@ export type QueuedSend = {
     signal?: AbortSignal;
     /** Builds the error the entry rejects with when its signal aborts while it is still queued. */
     cancelError?: () => ThreadMessageSendError;
-    /** The A2A task this send replies to (e.g. an approval response), carried through to the drain. */
-    taskId?: string;
     /** Removes the while-queued abort listener; called when the entry leaves the queue. */
     abortCleanup?: () => void;
   };
@@ -106,7 +104,6 @@ export type ThreadMessageStore = {
     message: string,
     signal?: AbortSignal,
     cancelError?: () => ThreadMessageSendError,
-    taskId?: string,
   ) => QueuedSend;
 
   /**
@@ -369,12 +366,11 @@ export function useThreadMessageStore(): ThreadMessageStore {
       message: string,
       signal?: AbortSignal,
       cancelError?: () => ThreadMessageSendError,
-      taskId?: string,
     ): QueuedSend => {
       const entry: QueuedSend = {
         id: crypto.randomUUID(),
         message,
-        internal: { completionFuture: new Future<ThreadMessage>(), signal, cancelError, taskId },
+        internal: { completionFuture: new Future<ThreadMessage>(), signal, cancelError },
       };
       const toCancelError = cancelError ?? queuedAbortError;
 

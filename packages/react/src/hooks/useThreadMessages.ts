@@ -33,14 +33,8 @@ type UseThreadMessagesCommon = {
    *
    * It rejects with a {@link ThreadMessageSendError}: its `reason` says whether the send was stopped
    * on purpose (`signal` aborted, discarded while queued, or the thread was switched) or failed.
-   *
-   * Pass `taskId` to reply to a specific waiting task rather than start a new turn — e.g. answering a
-   * {@link ThreadApprovalMessage} with `send(choice.value, { taskId })`.
    */
-  send: (
-    message: string,
-    options?: { signal?: AbortSignal; taskId?: string },
-  ) => Promise<ThreadMessage>;
+  send: (message: string, options?: { signal?: AbortSignal }) => Promise<ThreadMessage>;
 
   /**
    * Messages waiting to be sent behind an in-flight send, oldest first. An entry leaves this list the
@@ -243,7 +237,6 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       message: string,
       signal: AbortSignal | undefined,
       cancelError: () => ThreadMessageSendError,
-      taskId?: string,
     ): Promise<ThreadMessage> => {
       const userMessage: ThreadMessage = {
         type: 'text',
@@ -269,7 +262,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
 
       let stream: Awaited<ReturnType<typeof textTransport.requestMessageStream>>;
       try {
-        stream = await textTransport.requestMessageStream(message, { signal, taskId });
+        stream = await textTransport.requestMessageStream(message, { signal });
       } catch (err) {
         setTextAgentState('idle');
         // A canceled POST is not an agent failure — don't surface a failure reason. The POST never
@@ -391,11 +384,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   );
 
   const send = React.useCallback(
-    async (
-      message: string,
-      options?: { signal?: AbortSignal; taskId?: string },
-    ): Promise<ThreadMessage> => {
-      const taskId = options?.taskId;
+    async (message: string, options?: { signal?: AbortSignal }): Promise<ThreadMessage> => {
       // Tie this send to the thread's action signal (combined with the caller's own signal, if any), so
       // switching threads cancels it along with the old thread's other pending actions.
       const threadActionSignal = getThreadActionSignal();
@@ -410,11 +399,11 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       // turn completes, or rejects if the entry is discarded, canceled, or its send fails. Taking the
       // pipeline is synchronous, so a concurrent send() this tick queues instead of starting a second one.
       if (!claimSendPipeline()) {
-        return enqueueSend(message, signal, cancelError, taskId).internal.completionFuture.promise;
+        return enqueueSend(message, signal, cancelError).internal.completionFuture.promise;
       }
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
-      const firstTurn = runTurn(message, signal, cancelError, taskId);
+      const firstTurn = runTurn(message, signal, cancelError);
 
       // Drain the queue in the background, one fully-completed turn at a time, then release the pipeline.
       // It runs even if the first turn rejected, so queued messages are never stranded.
@@ -430,7 +419,6 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
                 entry.internal.signal,
                 entry.internal.cancelError ??
                   (() => new ThreadMessageSendError('canceled', 'The message was canceled.')),
-                entry.internal.taskId,
               );
               entry.internal.completionFuture.resolve?.(userMessage);
             } catch (err) {

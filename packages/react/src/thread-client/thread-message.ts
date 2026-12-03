@@ -76,27 +76,6 @@ export type ThreadConfigUpdateMessage = ThreadMessageCommon & {
   toolsRemoved: Array<string>;
 };
 
-/** One choice offered by a {@link ThreadApprovalMessage}; respond by sending `value` against the task. @beta */
-export type ThreadApprovalChoice = {
-  /** The value to send back when this choice is picked. */
-  value: string;
-  /** The label to show (e.g. on a button). */
-  label: string;
-};
-
-/**
- * The agent is asking for a decision. Respond with `send(choice.value, { taskId })` to reply to the
- * waiting task. @beta
- */
-export type ThreadApprovalMessage = ThreadMessageCommon & {
-  type: 'approval';
-  /** A human-readable description of what is being approved. */
-  summary: string;
-  choices: Array<ThreadApprovalChoice>;
-  /** The A2A task awaiting the decision. */
-  taskId: string;
-};
-
 /**
  * Any message in an agent thread, discriminated on `type`. Switch on `type` to render each kind; a
  * voice transcript is a `text` message with `modality: 'voice'`.
@@ -107,5 +86,4 @@ export type ThreadMessage =
   | ThreadToolCallMessage
   | ThreadToolOutputMessage
   | ThreadHandoffMessage
-  | ThreadConfigUpdateMessage
-  | ThreadApprovalMessage;
+  | ThreadConfigUpdateMessage;

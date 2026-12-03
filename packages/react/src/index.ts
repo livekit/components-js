@@ -18,8 +18,6 @@ export type {
   ThreadToolOutputMessage,
   ThreadHandoffMessage,
   ThreadConfigUpdateMessage,
-  ThreadApprovalChoice,
-  ThreadApprovalMessage,
 } from './thread-client/thread-message';
 
 export * from './assets/icons';

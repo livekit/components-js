@@ -108,6 +108,7 @@ type AgentStateCommon = {
 type AgentStateAvailable = AgentStateCommon & {
   state: 'listening' | 'thinking' | 'speaking';
   failureReasons: null;
+  taskStatus: undefined;
 
   /** The agent's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -138,6 +139,7 @@ type AgentStateAvailable = AgentStateCommon & {
 type AgentStatePreConnectBuffering = AgentStateCommon & {
   state: 'pre-connect-buffering';
   failureReasons: null;
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -168,6 +170,7 @@ type AgentStatePreConnectBuffering = AgentStateCommon & {
 type AgentStateUnAvailable = AgentStateCommon & {
   state: 'initializing' | 'idle';
   failureReasons: null;
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -198,6 +201,7 @@ type AgentStateUnAvailable = AgentStateCommon & {
 type AgentStateConnecting = AgentStateCommon & {
   state: 'connecting';
   failureReasons: null;
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -228,6 +232,7 @@ type AgentStateConnecting = AgentStateCommon & {
 type AgentStateDisconnected = AgentStateCommon & {
   state: 'disconnected';
   failureReasons: null;
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -258,6 +263,7 @@ type AgentStateDisconnected = AgentStateCommon & {
 type AgentStateFailed = AgentStateCommon & {
   state: 'failed';
   failureReasons: Array<string>;
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -311,6 +317,7 @@ type AgentStateTextModeCommon = AgentStateCommon & {
 
 type AgentStateTextMode = AgentStateTextModeCommon & {
   state: 'idle' | 'task-submitted' | 'task-input-required';
+  taskStatus: undefined;
 };
 
 /** The agent is working on a text turn. */
@@ -911,6 +918,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
         // Clear inner values if no longer connected
         cameraTrack: undefined,
         microphoneTrack: undefined,
+
+        taskStatus: undefined,
       };
     }
 
@@ -934,8 +943,13 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       };
       if (state === 'task-working') {
         return { ...textMode, state, taskStatus: textAgentTaskStatus };
+      } else {
+        return {
+          ...textMode,
+          state: state as AgentStateTextMode['state'],
+          taskStatus: undefined,
+        };
       }
-      return { ...textMode, state: state as AgentStateTextMode['state'] };
     }
 
     // A call is connected → the voice lifecycle.
@@ -954,6 +968,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
           // Clear inner values if no longer connected
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
 
       case 'initializing':
@@ -970,6 +986,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       case 'pre-connect-buffering':
@@ -985,6 +1003,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       case 'listening':
@@ -1002,6 +1022,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       default:
@@ -1022,6 +1044,8 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
 
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
     }
   }, [

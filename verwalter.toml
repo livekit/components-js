@@ -5,6 +5,7 @@ members = ["packages/*", "docs/*"]
 
 [versioning]
 files = ["package.json"]
+prerelease_label = "threads-prototype"
 
 [release]
 tag = "{package}@{version}"

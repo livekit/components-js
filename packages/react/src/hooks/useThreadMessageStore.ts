@@ -119,6 +119,26 @@ export type ThreadMessageStore = {
   discardQueuedSend: (id: string) => void;
 
   /**
+   * Is a send in progress on this thread? True from the first send until the whole queue has drained.
+   * Shared by every `useThreadMessages` of the thread, so they all see the same sends.
+   */
+  isSending: boolean;
+
+  /**
+   * Take the thread's send pipeline if it is free, so the caller sends now and then drains the
+   * queue. Returns false if a send is already in progress, in which case the caller queues instead.
+   * Synchronous, so two sends in the same tick can't both take it.
+   * @internal
+   */
+  claimSendPipeline: () => boolean;
+
+  /**
+   * Hand back the send pipeline once the queue has drained.
+   * @internal
+   */
+  releaseSendPipeline: () => void;
+
+  /**
    * Drop every queued send, rejecting each one's `completionFuture` with `error`. Used when the thread
    * is switched, so pending sends for the old thread don't drain against the new one.
    * @internal
@@ -413,6 +433,23 @@ export function useThreadMessageStore(): ThreadMessageStore {
     [commitQueue],
   );
 
+  // The send pipeline: whether a send is in progress. The ref decides synchronously (React state is
+  // stale across same-tick sends); `isSending` mirrors it for rendering.
+  const [isSending, setIsSending] = React.useState(false);
+  const sendPipelineActiveRef = React.useRef(false);
+  const claimSendPipeline = React.useCallback(() => {
+    if (sendPipelineActiveRef.current) {
+      return false;
+    }
+    sendPipelineActiveRef.current = true;
+    setIsSending(true);
+    return true;
+  }, []);
+  const releaseSendPipeline = React.useCallback(() => {
+    sendPipelineActiveRef.current = false;
+    setIsSending(false);
+  }, []);
+
   return React.useMemo(
     () => ({
       messages,
@@ -426,6 +463,9 @@ export function useThreadMessageStore(): ThreadMessageStore {
       enqueueSend,
       dequeueSend,
       discardQueuedSend,
+      isSending,
+      claimSendPipeline,
+      releaseSendPipeline,
       clearQueuedSends,
       emitter,
     }),
@@ -441,6 +481,9 @@ export function useThreadMessageStore(): ThreadMessageStore {
       enqueueSend,
       dequeueSend,
       discardQueuedSend,
+      isSending,
+      claimSendPipeline,
+      releaseSendPipeline,
       clearQueuedSends,
       emitter,
     ],

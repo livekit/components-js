@@ -199,6 +199,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     enqueueSend,
     dequeueSend,
     discardQueuedSend,
+    isSending,
+    claimSendPipeline,
+    releaseSendPipeline,
   } = resolvedThread.internal.messageStore;
   // The shared text-mode response lifecycle, read by `useAgent` (idle → thinking → typing → idle), plus
   // the text-turn failure signal (folded into `useAgent().failureReasons`).
@@ -216,12 +219,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   // one request; this hook just registers.
   React.useEffect(() => registerHistorySubscriber(), [registerHistorySubscriber]);
 
-  // `isSending` is true from the first send until the whole queue has drained. It is a non-blocking
-  // indicator (show a spinner, etc.) — it never gates sending: a send made while a send is in progress
-  // is queued, not refused. `pipelineActiveRef` is the synchronous gate behind it (React state is stale
-  // across same-tick send() calls), and `isSending` mirrors it for rendering.
-  const [isSending, setIsSending] = React.useState(false);
-  const pipelineActiveRef = React.useRef(false);
+  // `isSending` (from the thread's store, so every consumer of the thread shares it) is true from the
+  // first send until the whole queue has drained. It is a non-blocking indicator (show a spinner, etc.)
+  // — it never gates sending: a send made while a send is in progress is queued, not refused.
 
   // Send one message as a turn: upsert the user message, POST it, and drive the shared text-agent state
   // from the response stream. The returned promise resolves with the user message once the turn fully
@@ -373,17 +373,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       );
       const cancelError = () => cancelErrorFor(options?.signal, threadActionSignal);
 
-      // A send is already in progress → queue this one rather than sending it in parallel. The returned
-      // promise is the entry's future: it resolves with the sent message once the queue reaches it and
-      // its turn completes, or rejects if the entry is discarded, canceled, or its send fails.
-      if (pipelineActiveRef.current) {
+      // Take the thread's send pipeline. If a send is already in progress (from this or any other
+      // consumer of the thread), queue this one rather than sending it in parallel: the returned promise
+      // is the entry's future, which resolves with the sent message once the queue reaches it and its
+      // turn completes, or rejects if the entry is discarded, canceled, or its send fails. Taking the
+      // pipeline is synchronous, so a concurrent send() this tick queues instead of starting a second one.
+      if (!claimSendPipeline()) {
         return enqueueSend(message, signal, cancelError).internal.completionFuture.promise;
       }
-
-      // Take ownership of the pipeline synchronously, so a concurrent send() this tick queues instead of
-      // starting a second pipeline.
-      pipelineActiveRef.current = true;
-      setIsSending(true);
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
       const firstTurn = runTurn(message, signal, cancelError);
@@ -410,14 +407,20 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
             }
           }
         } finally {
-          pipelineActiveRef.current = false;
-          setIsSending(false);
+          releaseSendPipeline();
         }
       })();
 
       return firstTurn;
     },
-    [enqueueSend, dequeueSend, runTurn, getThreadActionSignal],
+    [
+      enqueueSend,
+      dequeueSend,
+      claimSendPipeline,
+      releaseSendPipeline,
+      runTurn,
+      getThreadActionSignal,
+    ],
   );
 
   return React.useMemo((): UseThreadMessagesReturn => {

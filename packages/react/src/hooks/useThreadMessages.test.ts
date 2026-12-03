@@ -267,6 +267,43 @@ describe('useThreadMessages send queue', () => {
     return { tt: { requestMessageStream, disconnect: vi.fn(async () => {}) }, posts };
   }
 
+  test('every useThreadMessages of a thread shares one send queue', async () => {
+    const { tt, posts } = gatedTransport();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return { a: useThreadMessages(thread), b: useThreadMessages(thread) };
+    });
+
+    let first!: Promise<ReceivedChatMessage>;
+    act(() => {
+      first = result.current.a.send('A');
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
+    // Both consumers see the send in progress...
+    expect(result.current.a.isSending).toBe(true);
+    expect(result.current.b.isSending).toBe(true);
+
+    // ...so a send from the other one is queued behind it, not sent in parallel.
+    let second!: Promise<ReceivedChatMessage>;
+    act(() => {
+      second = result.current.b.send('B');
+    });
+    await waitFor(() => expect(result.current.b.queuedSends.map((q) => q.message)).toEqual(['B']));
+    expect(posts.map((p) => p.message)).toEqual(['A']);
+
+    await act(async () => {
+      posts[0].release();
+    });
+    await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'B']));
+    await act(async () => {
+      posts[1].release();
+    });
+    expect((await first).message).toBe('A');
+    expect((await second).message).toBe('B');
+    await waitFor(() => expect(result.current.a.isSending).toBe(false));
+    expect(result.current.b.isSending).toBe(false);
+  });
+
   test('a send during an in-flight send is queued and sent only after the first turn completes', async () => {
     const { tt, posts } = gatedTransport();
     const { result } = renderHook(() => {

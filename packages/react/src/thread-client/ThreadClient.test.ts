@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
+import { TokenSource } from 'livekit-client';
 
 import {
   ThreadClient,
@@ -330,5 +331,78 @@ describe('threadItemToThreadMessage', () => {
   test('returns null only for an item with no known kind', () => {
     expect(threadItemToThreadMessage({ messageId: 'm', seq: 1 })).toBeNull();
     expect(threadItemToThreadMessage({ item: {} })).toBeNull();
+  });
+});
+
+/** An unsigned JWT carrying `claims`; the client only decodes it. */
+function jwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '');
+  return `${part({ alg: 'none' })}.${part(claims)}.sig`;
+}
+
+describe('ThreadClient from a token source', () => {
+  test('a configurable source is fetched with the token options, not the client options', async () => {
+    const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
+    const token = jwt({ sub: 'browser:1' });
+    const fetchSpy = vi.fn(async () => ({
+      serverUrl: 'wss://my-app.staging.livekit.cloud',
+      participantToken: token,
+    }));
+    const client = new ThreadClient(TokenSource.custom(fetchSpy), {
+      participantIdentity: 'browser:1',
+      requestTimeoutMilliseconds: 5000,
+      corsProxy: 'https://proxy.test',
+    });
+
+    await client.get('AT_1');
+
+    expect(fetchSpy).toHaveBeenCalledWith({ participantIdentity: 'browser:1' });
+    // A staging project's server url picks the staging Public API.
+    expect(calls[0].url.href).toBe(
+      'https://proxy.test/https://beta-api.staging.livekit.cloud/v0/projects/p_/threads/AT_1',
+    );
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${token}`);
+  });
+
+  test('a fixed source works too, and baseUrl still overrides the Public API', async () => {
+    const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
+    const client = new ThreadClient(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://localhost:9999/' },
+    );
+
+    await client.get('AT_1');
+
+    expect(calls[0].url.href).toBe('http://localhost:9999/v0/projects/p_/threads/AT_1');
+  });
+
+  test("list and create default to the token's thread scope, or else its identity", async () => {
+    const calls = mockFetch(
+      { body: { items: [] } },
+      { body: { thread: { threadId: 'AT_1' } } },
+      { body: { items: [] } },
+    );
+    const scoped = new ThreadClient(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: jwt({
+          sub: 'browser:1',
+          agentThread: { scope: 'account:7', list: true },
+        }),
+      }),
+    );
+    await scoped.list();
+    await scoped.create();
+    expect(calls[0].url.searchParams.get('scope')).toBe('account:7');
+    expect(JSON.parse(calls[1].init.body as string)).toEqual({ scope: 'account:7' });
+
+    const identityOnly = new ThreadClient(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: jwt({ sub: 'browser:1' }),
+      }),
+    );
+    await identityOnly.list({ limit: 5 });
+    expect(calls[2].url.searchParams.get('scope')).toBe('browser:1');
   });
 });

@@ -1,3 +1,10 @@
+import {
+  decodeTokenPayload,
+  TokenSourceConfigurable,
+  type TokenSourceFetchOptions,
+  type TokenSourceFixed,
+} from 'livekit-client';
+
 import type { ThreadMessage, ThreadMessageRole } from './thread-message';
 
 /**
@@ -116,7 +123,10 @@ export type ThreadClientPage<T> = {
 
 /** @beta */
 export type ThreadClientCreateOptions = {
-  /** Optional scope grouping the thread (typically the user's identity), at most 256 bytes. */
+  /**
+   * The scope grouping the thread (typically the user's identity), at most 256 bytes. Defaults to the
+   * scope of the token's `agentThread` grant, or else its identity.
+   */
   scope?: string;
   attributes?: Record<string, string>;
   /** How long the thread lives without activity, in seconds. Omit for the server default. */
@@ -132,8 +142,11 @@ export type ThreadClientUpdateOptions = {
 
 /** @beta */
 export type ThreadClientListOptions = ThreadClientPageOptions & {
-  /** The scope to list (required by the server). */
-  scope: string;
+  /**
+   * The scope to list. Defaults to the scope of the token's `agentThread` grant, or else its
+   * identity.
+   */
+  scope?: string;
 };
 
 /** @beta */
@@ -158,8 +171,10 @@ export type ThreadClientOptions = {
   /** Per-request timeout. Defaults to 10 seconds. */
   requestTimeoutMilliseconds?: number;
   /**
-   * Overrides the Public API base URL that is otherwise derived from `serverUrl` (e.g. to point at a
-   * local mock).
+   * Overrides the Public API base URL, which is otherwise picked from the credentials' server url: a
+   * LiveKit Cloud project uses the Cloud Public API (`https://beta-api.livekit.cloud`, or
+   * `https://beta-api.staging.livekit.cloud` for a staging project). Only needed for something else,
+   * such as a local mock.
    */
   baseUrl?: string;
   /**
@@ -175,6 +190,15 @@ export type ThreadClientOptions = {
  * @beta
  */
 export type ThreadClientToken = string | (() => string | Promise<string>);
+
+/**
+ * The options of a {@link ThreadClient} built from a configurable token source: the options its
+ * token is fetched with, and the client's own.
+ * @beta
+ */
+export type ThreadClientConfigurableOptions = TokenSourceFetchOptions & ThreadClientOptions;
+
+type Credentials = { serverUrl: string; participantToken: string };
 
 /** gRPC status code names, indexed by their numeric code. */
 const GRPC_CODE_NAMES = [
@@ -298,18 +322,58 @@ export function applyCorsProxy(url: string, corsProxy: string | undefined): stri
  * @beta
  */
 export class ThreadClient {
-  private readonly baseUrl: string;
-  private readonly token: ThreadClientToken;
+  private readonly baseUrl?: string;
+  /** The server url and token of each request, fetched before it (so a refreshed token is used). */
+  private readonly credentials: () => Promise<Credentials>;
   private readonly requestTimeoutMilliseconds: number;
   // TEMPORARY: see ThreadClientOptions.corsProxy. Remove once the Public API sends CORS headers.
   private readonly corsProxy?: string;
 
-  constructor(serverUrl: string, token: ThreadClientToken, options: ThreadClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? publicApiUrlFromServerUrl(serverUrl)).replace(/\/+$/, '');
-    this.token = token;
+  /**
+   * A client whose token comes from a configurable token source, fetched with the token options in
+   * `options` (such as `participantIdentity`). The Public API and the default scope come from it.
+   */
+  constructor(tokenSource: TokenSourceConfigurable, options?: ThreadClientConfigurableOptions);
+  /** A client whose token comes from a fixed token source. */
+  constructor(tokenSource: TokenSourceFixed, options?: ThreadClientOptions);
+  /** A client for a server url and a token (or a function returning the current one). */
+  constructor(serverUrl: string, token: ThreadClientToken, options?: ThreadClientOptions);
+  constructor(
+    source: TokenSourceConfigurable | TokenSourceFixed | string,
+    tokenOrOptions?: ThreadClientToken | ThreadClientConfigurableOptions,
+    serverUrlOptions?: ThreadClientOptions,
+  ) {
+    let options: ThreadClientOptions;
+    if (typeof source === 'string') {
+      const token = tokenOrOptions as ThreadClientToken;
+      options = serverUrlOptions ?? {};
+      this.credentials = async () => ({
+        serverUrl: source,
+        participantToken: typeof token === 'function' ? await token() : token,
+      });
+    } else {
+      // The client's own options are not token options: a token source refuses unknown ones.
+      const { requestTimeoutMilliseconds, baseUrl, corsProxy, ...fetchOptions } =
+        (tokenOrOptions as ThreadClientConfigurableOptions | undefined) ?? {};
+      options = { requestTimeoutMilliseconds, baseUrl, corsProxy };
+      this.credentials =
+        source instanceof TokenSourceConfigurable
+          ? () => source.fetch(fetchOptions)
+          : () => source.fetch();
+    }
+    this.baseUrl = options.baseUrl?.replace(/\/+$/, '');
     this.requestTimeoutMilliseconds =
       options.requestTimeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS;
     this.corsProxy = options.corsProxy;
+  }
+
+  /** The scope a thread is created or listed in when none is given: the token's. */
+  private async defaultScope(): Promise<string | undefined> {
+    const { participantToken } = await this.credentials();
+    const payload = decodeTokenPayload(participantToken) as ReturnType<
+      typeof decodeTokenPayload
+    > & { agentThread?: { scope?: string } };
+    return payload.agentThread?.scope || payload.sub || undefined;
   }
 
   /** Creates a thread (and its database). */
@@ -318,8 +382,9 @@ export class ThreadClient {
     signal?: AbortSignal,
   ): Promise<AgentThread> {
     const body: Record<string, unknown> = {};
-    if (options.scope) {
-      body.scope = options.scope;
+    const scope = options.scope ?? (await this.defaultScope());
+    if (scope) {
+      body.scope = scope;
     }
     if (options.attributes) {
       body.attributes = options.attributes;
@@ -345,20 +410,21 @@ export class ThreadClient {
 
   /** One page of a scope's threads, newest first. */
   async list(
-    options: ThreadClientListOptions,
+    options: ThreadClientListOptions = {},
     signal?: AbortSignal,
   ): Promise<ThreadClientPage<AgentThread>> {
+    const scope = options.scope ?? (await this.defaultScope());
     const res = await this.request<{ items?: Array<AgentThread>; pageInfo?: PageInfo }>(
       'GET',
       '/threads',
-      { query: { scope: options.scope, ...pageQuery(options) }, signal },
+      { query: { scope, ...pageQuery(options) }, signal },
     );
     return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
   }
 
   /** Every thread of a scope, newest first, following the pagination cursor. */
   async *listAll(
-    options: Omit<ThreadClientListOptions, 'pageToken'>,
+    options: Omit<ThreadClientListOptions, 'pageToken'> = {},
     signal?: AbortSignal,
   ): AsyncGenerator<AgentThread> {
     yield* this.paginate((pageToken) => this.list({ ...options, pageToken }, signal));
@@ -465,14 +531,14 @@ export class ThreadClient {
       signal?: AbortSignal;
     } = {},
   ): Promise<T> {
-    const url = new URL(`${this.baseUrl}/v0/projects/${PROJECT}${path}`);
+    const { serverUrl, participantToken: token } = await this.credentials();
+    const baseUrl = this.baseUrl ?? publicApiUrlFromServerUrl(serverUrl);
+    const url = new URL(`${baseUrl}/v0/projects/${PROJECT}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (typeof value !== 'undefined' && value !== '') {
         url.searchParams.set(key, value);
       }
     }
-
-    const token = typeof this.token === 'function' ? await this.token() : this.token;
 
     // Abort on either the per-request timeout or the caller's signal.
     const controller = new AbortController();

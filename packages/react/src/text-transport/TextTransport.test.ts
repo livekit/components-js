@@ -108,7 +108,10 @@ async function collectTurn(stream: AsyncGenerator<import('./TextTransport').Text
   const taskStatuses: Array<string> = [];
   for await (const item of stream) {
     if (item.kind === 'message') {
-      messages.push({ id: item.message.id, message: item.message.message });
+      messages.push({
+        id: item.message.id,
+        message: item.message.type === 'text' ? item.message.text : '',
+      });
     } else if (item.kind === 'taskStatus') {
       taskStatuses.push(item.text);
     } else {

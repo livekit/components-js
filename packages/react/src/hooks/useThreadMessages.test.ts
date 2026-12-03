@@ -1,24 +1,26 @@
 import * as React from 'react';
 import { describe, test, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import type { ReceivedChatMessage } from '@livekit/components-core';
+import type { ThreadMessage, ThreadTextMessage } from '../thread-client/thread-message';
 
 import { useThreadMessageStore } from './useThreadMessageStore';
 import { useThreadMessages } from './useThreadMessages';
 import type { UseThreadReturn } from './useThread';
 
-function agentReply(id: string, message: string): ReceivedChatMessage {
+function agentReply(id: string, text: string): ThreadTextMessage {
   return {
+    type: 'text',
     id,
     timestamp: Date.now(),
-    message,
-    origin: 'agent',
+    text,
     role: 'assistant',
+    modality: 'text',
+    status: 'complete',
   };
 }
 
 /** A fake TextTransport whose requestMessageStream yields a single agent reply. */
-function makeFakeTextTransport(reply: ReceivedChatMessage) {
+function makeFakeTextTransport(reply: ThreadTextMessage) {
   return {
     requestMessageStream: vi.fn(async function* () {
       yield { kind: 'message', message: reply };
@@ -91,9 +93,9 @@ describe('useThreadMessages', () => {
     });
 
     // The user's message is upserted immediately.
-    const userMessages = result.current.messages.filter((m) => m.origin === 'user');
+    const userMessages = result.current.messages.filter((m) => m.role === 'user');
     expect(userMessages).toHaveLength(1);
-    expect((userMessages[0] as ReceivedChatMessage).message).toBe('hello');
+    expect((userMessages[0] as ThreadTextMessage).text).toBe('hello');
     // send() ties the request to the thread's action signal (combined with the caller's, if any), so
     // the transport always receives a signal now.
     expect(tt.requestMessageStream).toHaveBeenCalledWith('hello', {
@@ -138,7 +140,7 @@ describe('useThreadMessages', () => {
 
     // Fire the send. It now resolves only when the whole turn completes, so don't await it here —
     // observe the state transitions as the gates are released.
-    let sent!: Promise<ReceivedChatMessage>;
+    let sent!: Promise<ThreadMessage>;
     act(() => {
       sent = result.current.messages.send('hi');
     });
@@ -157,7 +159,7 @@ describe('useThreadMessages', () => {
       releaseEnd();
     });
     await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('idle'));
-    expect((await sent).message).toBe('hi');
+    expect(((await sent) as ThreadTextMessage).text).toBe('hi');
   });
 
   test('a failed task state rejects the send and surfaces a text failure reason', async () => {
@@ -277,7 +279,7 @@ describe('useThreadMessages send queue', () => {
       return { a: useThreadMessages(thread), b: useThreadMessages(thread) };
     });
 
-    let first!: Promise<ReceivedChatMessage>;
+    let first!: Promise<ThreadMessage>;
     act(() => {
       first = result.current.a.send('A');
     });
@@ -287,7 +289,7 @@ describe('useThreadMessages send queue', () => {
     expect(result.current.b.isSending).toBe(true);
 
     // ...so a send from the other one is queued behind it, not sent in parallel.
-    let second!: Promise<ReceivedChatMessage>;
+    let second!: Promise<ThreadMessage>;
     act(() => {
       second = result.current.b.send('B');
     });
@@ -301,8 +303,8 @@ describe('useThreadMessages send queue', () => {
     await act(async () => {
       posts[1].release();
     });
-    expect((await first).message).toBe('A');
-    expect((await second).message).toBe('B');
+    expect(((await first) as ThreadTextMessage).text).toBe('A');
+    expect(((await second) as ThreadTextMessage).text).toBe('B');
     await waitFor(() => expect(result.current.a.isSending).toBe(false));
     expect(result.current.b.isSending).toBe(false);
   });
@@ -316,7 +318,7 @@ describe('useThreadMessages send queue', () => {
 
     // Fire the first send; its turn is gated, so it stays in flight. send() now resolves only on turn
     // completion, so don't await it here.
-    let aPromise!: Promise<ReceivedChatMessage>;
+    let aPromise!: Promise<ThreadMessage>;
     act(() => {
       aPromise = result.current.send('A');
     });
@@ -324,7 +326,7 @@ describe('useThreadMessages send queue', () => {
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
 
     // A second send while the first turn is in flight is queued — NOT sent in parallel.
-    let bPromise!: Promise<ReceivedChatMessage>;
+    let bPromise!: Promise<ThreadMessage>;
     act(() => {
       bPromise = result.current.send('B');
     });
@@ -337,19 +339,19 @@ describe('useThreadMessages send queue', () => {
     });
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'B']));
     expect(result.current.queuedSends).toEqual([]);
-    expect((await aPromise).message).toBe('A');
+    expect(((await aPromise) as ThreadTextMessage).text).toBe('A');
 
     // Completing B's turn resolves it and drains the pipeline → isSending goes false.
     await act(async () => {
       posts[1].release();
     });
-    expect((await bPromise).message).toBe('B');
+    expect(((await bPromise) as ThreadTextMessage).text).toBe('B');
     await waitFor(() => expect(result.current.isSending).toBe(false));
 
     // Both user messages are in the transcript, in order.
     const userMessages = result.current.messages
-      .filter((m) => m.origin === 'user')
-      .map((m) => (m as ReceivedChatMessage).message);
+      .filter((m) => m.role === 'user')
+      .map((m) => (m as ThreadTextMessage).text);
     expect(userMessages).toEqual(['A', 'B']);
   });
 
@@ -360,13 +362,13 @@ describe('useThreadMessages send queue', () => {
       return useThreadMessages(thread);
     });
 
-    let aPromise!: Promise<ReceivedChatMessage>;
+    let aPromise!: Promise<ThreadMessage>;
     act(() => {
       aPromise = result.current.send('A');
     });
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
 
-    let bPromise!: Promise<ReceivedChatMessage>;
+    let bPromise!: Promise<ThreadMessage>;
     act(() => {
       bPromise = result.current.send('B');
     });
@@ -401,14 +403,14 @@ describe('useThreadMessages send queue', () => {
     });
 
     const controllerA = new AbortController();
-    let aPromise!: Promise<ReceivedChatMessage>;
+    let aPromise!: Promise<ThreadMessage>;
     act(() => {
       aPromise = result.current.send('A', { signal: controllerA.signal });
     });
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A']));
 
     // Queue B behind the in-flight A.
-    let bPromise!: Promise<ReceivedChatMessage>;
+    let bPromise!: Promise<ThreadMessage>;
     act(() => {
       bPromise = result.current.send('B');
     });
@@ -428,7 +430,7 @@ describe('useThreadMessages send queue', () => {
     await act(async () => {
       posts[1].release();
     });
-    expect((await bPromise).message).toBe('B');
+    expect(((await bPromise) as ThreadTextMessage).text).toBe('B');
   });
 
   test('aborting a still-queued send drops it and advances to the next (it is never sent)', async () => {
@@ -439,7 +441,7 @@ describe('useThreadMessages send queue', () => {
     });
 
     // A occupies the pipeline (gated).
-    let aPromise!: Promise<ReceivedChatMessage>;
+    let aPromise!: Promise<ThreadMessage>;
     act(() => {
       aPromise = result.current.send('A');
     });
@@ -447,8 +449,8 @@ describe('useThreadMessages send queue', () => {
 
     // Queue B (with a signal), then C (without).
     const controllerB = new AbortController();
-    let bPromise!: Promise<ReceivedChatMessage>;
-    let cPromise!: Promise<ReceivedChatMessage>;
+    let bPromise!: Promise<ThreadMessage>;
+    let cPromise!: Promise<ThreadMessage>;
     act(() => {
       bPromise = result.current.send('B', { signal: controllerB.signal });
     });
@@ -475,12 +477,12 @@ describe('useThreadMessages send queue', () => {
       posts[0].release();
     });
     await waitFor(() => expect(posts.map((p) => p.message)).toEqual(['A', 'C']));
-    expect((await aPromise).message).toBe('A');
+    expect(((await aPromise) as ThreadTextMessage).text).toBe('A');
 
     await act(async () => {
       posts[1].release();
     });
-    expect((await cPromise).message).toBe('C');
+    expect(((await cPromise) as ThreadTextMessage).text).toBe('C');
   });
 
   /** A transport whose turn blocks at `beforeState` (no task state yet) or after SUBMITTED, until the
@@ -521,15 +523,13 @@ describe('useThreadMessages send queue', () => {
     expect(result.current.messages).toEqual([]);
 
     const controller = new AbortController();
-    let sendPromise!: Promise<ReceivedChatMessage>;
+    let sendPromise!: Promise<ThreadMessage>;
     act(() => {
       sendPromise = result.current.send('hi', { signal: controller.signal });
     });
     // The user message shows while the (not-yet-accepted) turn is in flight.
     await waitFor(() =>
-      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
-        'hi',
-      ]),
+      expect(result.current.messages.map((m) => (m as ThreadTextMessage).text)).toEqual(['hi']),
     );
 
     // Cancel before any task state → the message is rolled back, transcript is empty again.
@@ -552,13 +552,13 @@ describe('useThreadMessages send queue', () => {
     });
 
     const controller = new AbortController();
-    let sendPromise!: Promise<ReceivedChatMessage>;
+    let sendPromise!: Promise<ThreadMessage>;
     act(() => {
       sendPromise = result.current.send('hi', { signal: controller.signal });
     });
     // The agent accepted the turn (SUBMITTED) and streamed a partial reply.
     await waitFor(() =>
-      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
+      expect(result.current.messages.map((m) => (m as ThreadTextMessage).text)).toEqual([
         'hi',
         'thinking…',
       ]),
@@ -575,7 +575,7 @@ describe('useThreadMessages send queue', () => {
     });
     await rejection;
     await waitFor(() =>
-      expect(result.current.messages.map((m) => (m as ReceivedChatMessage).message)).toEqual([
+      expect(result.current.messages.map((m) => (m as ThreadTextMessage).text)).toEqual([
         'hi',
         'thinking…',
       ]),
@@ -591,7 +591,7 @@ describe('useThreadMessages send queue', () => {
       return useThreadMessages(thread);
     });
 
-    let sendPromise!: Promise<ReceivedChatMessage>;
+    let sendPromise!: Promise<ThreadMessage>;
     act(() => {
       sendPromise = result.current.send('hi');
     });

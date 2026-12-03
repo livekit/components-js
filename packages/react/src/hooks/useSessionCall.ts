@@ -18,10 +18,10 @@ import {
   ParticipantAgentAttributes,
   TrackReference,
   TextStreamData,
-  ReceivedUserTranscriptionMessage,
-  ReceivedAgentTranscriptionMessage,
+  TextStreamStatus,
   log,
 } from '@livekit/components-core';
+import type { ThreadMessage, ThreadMessageRole } from '../thread-client/thread-message';
 
 import { useMaybeRoomContext } from '../context';
 import { useAgent, useAgentTimeoutIdStore, type AgentState } from './useAgent';
@@ -112,9 +112,7 @@ export type SessionCallStateConnecting = SessionCallStateCommon & {
 /** @internal */
 export type SessionCallStateConnected = SessionCallStateCommon & {
   connectionState:
-    | ConnectionState.Connected
-    | ConnectionState.Reconnecting
-    | ConnectionState.SignalReconnecting;
+    ConnectionState.Connected | ConnectionState.Reconnecting | ConnectionState.SignalReconnecting;
   isConnected: true;
 
   local: {
@@ -460,7 +458,10 @@ export function useSessionCall(
     };
   }, [registerCall, activeCall, room]);
 
-  const waitUntilConnectionState = useSessionCallWaitUntilConnectionState(emitter, roomConnectionState);
+  const waitUntilConnectionState = useSessionCallWaitUntilConnectionState(
+    emitter,
+    roomConnectionState,
+  );
 
   const waitUntilConnected = React.useCallback(
     async (signal?: AbortSignal) => {
@@ -498,62 +499,32 @@ export function useSessionCall(
   // stream: a segment's interim and final results arrive as separate streams, and the store keeps
   // every id it has seen, so keying by stream would leave one message per update.
   const transcriptions: Array<TextStreamData> = useTranscriptions({ room });
-  const transcriptionMessages: Array<
-    ReceivedUserTranscriptionMessage | ReceivedAgentTranscriptionMessage
-  > = React.useMemo(() => {
-    return transcriptions.map((transcription) => {
-      switch (transcription.participantInfo.identity) {
-        case room.localParticipant.identity:
-          return {
-            type: 'userTranscript',
-            message: transcription.text,
-
-            id: transcriptionMessageId(transcription),
-            timestamp: transcription.streamInfo.timestamp,
-            attributes: transcription.streamInfo.attributes,
-            from: room.localParticipant,
-            origin: 'user',
-            role: 'user',
-          };
-
-        case agent.internal.agentParticipant?.identity:
-        case agent.internal.workerParticipant?.identity:
-          return {
-            type: 'agentTranscript',
-            message: transcription.text,
-
-            id: transcriptionMessageId(transcription),
-            timestamp: transcription.streamInfo.timestamp,
-            attributes: transcription.streamInfo.attributes,
-            from:
-              agent.internal.agentParticipant?.identity === transcription.participantInfo.identity
-                ? agent.internal.agentParticipant
-                : agent.internal.workerParticipant!,
-            origin: 'agent',
-            role: 'assistant',
-          };
-
-        default:
-          // FIXME: what should happen if an associated participant is not found?
-          //
-          // For now, just assume it is an agent transcription, since maybe it is from an agent
-          // which disconencted from the room or something like that.
-          return {
-            type: 'agentTranscript',
-            message: transcription.text,
-
-            id: transcriptionMessageId(transcription),
-            timestamp: transcription.streamInfo.timestamp,
-            attributes: transcription.streamInfo.attributes,
-            from: Array.from(room.remoteParticipants.values()).find(
-              (p) => p.identity === transcription.participantInfo.identity,
-            ),
-            origin: 'agent',
-            role: 'assistant',
-          };
+  // A voice transcript is a `text` ThreadMessage with `modality: 'voice'` (the fold-in): the local
+  // participant's speech is a user message, anyone else's is the agent's. The text-stream lifecycle
+  // (streaming → complete, or failed) maps onto the message status.
+  const transcriptionMessages: Array<ThreadMessage> = React.useMemo(() => {
+    return transcriptions.map((transcription): ThreadMessage => {
+      const isLocal = transcription.participantInfo.identity === room.localParticipant.identity;
+      const common = {
+        type: 'text' as const,
+        id: transcriptionMessageId(transcription),
+        timestamp: transcription.streamInfo.timestamp,
+        text: transcription.text,
+        modality: 'voice' as const,
+        role: (isLocal ? 'user' : 'assistant') as ThreadMessageRole,
+        ...(transcription.streamInfo.attributes
+          ? { metadata: transcription.streamInfo.attributes }
+          : {}),
+      };
+      if (transcription.status === TextStreamStatus.Failed) {
+        return { ...common, status: 'failed', error: transcription.error };
       }
+      if (transcription.status === TextStreamStatus.Streaming) {
+        return { ...common, status: 'streaming' };
+      }
+      return { ...common, status: 'complete' };
     });
-  }, [transcriptions, room, agent.internal.agentParticipant, agent.internal.workerParticipant]);
+  }, [transcriptions, room]);
 
   // Loop-safe: deps are the memoized transcription array (stable until it changes), and the store
   // upsert short-circuits when nothing changed.
@@ -707,9 +678,7 @@ export function useSessionCall(
   );
 
   const callState = React.useMemo(():
-    | SessionCallStateConnecting
-    | SessionCallStateConnected
-    | SessionCallStateDisconnected => {
+    SessionCallStateConnecting | SessionCallStateConnected | SessionCallStateDisconnected => {
     const common: SessionCallStateCommon = {
       room,
       internal: callInternal,

@@ -1,13 +1,14 @@
-import { type ReceivedMessage, type MessageSender, log } from '@livekit/components-core';
+import { log } from '@livekit/components-core';
 import { type TokenSourceResponseObject } from 'livekit-client';
 import { EventEmitter } from 'events';
 import type TypedEmitter from 'typed-emitter';
 
 import {
   ThreadClient,
-  threadItemToReceivedMessage,
+  threadItemToThreadMessage,
   applyCorsProxy,
 } from '../thread-client/ThreadClient';
+import type { ThreadMessage } from '../thread-client/thread-message';
 
 /**
  * The A2A "LiveKit agents" extension URI. Sending this in the `A2A-Extensions` request header
@@ -70,7 +71,7 @@ export type LoadThreadMessagesPageOptions = {
 
 /** A page of thread history, oldest message first. */
 export type ThreadMessagesPage = {
-  messages: Array<ReceivedMessage>;
+  messages: Array<ThreadMessage>;
   /** The cursor of the next older page, or null when this page reaches the start of the thread. */
   olderCursor: string | null;
 };
@@ -170,24 +171,15 @@ function normalizeTaskState(state: A2aTaskState): TextTurnState {
   }
 }
 
-/** A single delta of message text produced during a text turn; maps onto a ReceivedChatMessage. The
- * sender is carried as the first-class {@link MessageSender} (`origin` / `role`). */
-export type TextTurnMessage = {
-  id: string;
-  message: string;
-  timestamp: number;
-  attributes?: Record<string, string>;
-} & MessageSender;
-
 /**
  * An item yielded while consuming a text turn ({@link TextTransport.requestMessageStream}): a message
- * delta to upsert, a turn-state transition (so the caller can reflect input-required / failed /
- * completed, which the plain message stream can't express), or the text of a `working` status update
- * (`taskStatus`, such as "Checking the calendar."), which says what the agent is doing rather than
- * being part of the conversation.
+ * (a {@link ThreadMessage}, always a `text` one) to upsert, a turn-state transition (so the caller can
+ * reflect input-required / failed / completed, which the plain message stream can't express), or the
+ * text of a `working` status update (`taskStatus`, such as "Checking the calendar."), which says what
+ * the agent is doing rather than being part of the conversation.
  */
 export type TextTurnStreamItem =
-  | { kind: 'message'; message: TextTurnMessage }
+  | { kind: 'message'; message: ThreadMessage }
   | { kind: 'taskState'; state: TextTurnState }
   | { kind: 'taskStatus'; text: string };
 
@@ -299,16 +291,6 @@ function normalizeRole(roleRaw: string | undefined): 'assistant' | 'user' {
     : 'user';
 }
 
-/** The first-class {@link MessageSender} for an A2A role: agent text is the assistant, everything else
- * is the user. */
-function senderFromRole(
-  role: 'assistant' | 'user',
-): { origin: 'user'; role: 'user' } | { origin: 'agent'; role: 'assistant' } {
-  return role === 'assistant'
-    ? { origin: 'agent', role: 'assistant' }
-    : { origin: 'user', role: 'user' };
-}
-
 type TextTransportCallbacks = {
   threadStarted: (threadId: string) => void;
 };
@@ -387,10 +369,10 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       options.signal,
     );
 
-    const messages: Array<ReceivedMessage> = [];
+    const messages: Array<ThreadMessage> = [];
     // The page arrives newest first; return it oldest first.
     for (const item of [...page.results].reverse()) {
-      const message = threadItemToReceivedMessage(item);
+      const message = threadItemToThreadMessage(item);
       if (message) {
         messages.push(message);
       }
@@ -656,12 +638,14 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
         yield {
           kind: 'message',
           message: {
+            type: 'text',
             id: bareMessage.messageId ?? crypto.randomUUID(),
-            message: text,
-
+            text,
             // Messages have no timestamp on the wire; stamp with arrival time.
             timestamp: Date.now(),
-            ...senderFromRole(role),
+            role,
+            modality: 'text',
+            status: 'complete',
           },
         };
       }
@@ -696,12 +680,14 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
           yield {
             kind: 'message',
             message: {
+              type: 'text',
               id: statusMessage.messageId ?? crypto.randomUUID(),
-              message: text,
-
+              text,
               // Messages have no timestamp on the wire; stamp with arrival time.
               timestamp: Date.now(),
-              ...senderFromRole(normalizeRole(statusMessage.role)),
+              role: normalizeRole(statusMessage.role),
+              modality: 'text',
+              status: 'complete',
             },
           };
         }
@@ -724,13 +710,15 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
         yield {
           kind: 'message',
           message: {
+            type: 'text',
             id: `artifact:${taskId}`,
-            message: accumulated,
-
+            text: accumulated,
             // Messages have no timestamp on the wire; stamp with arrival time.
             timestamp: Date.now(),
-            origin: 'agent',
             role: 'assistant',
+            modality: 'text',
+            // The streamed answer is still arriving until its last chunk.
+            status: artifactUpdate.lastChunk ? 'complete' : 'streaming',
           },
         };
       }
@@ -745,6 +733,6 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
     }
 
     // TODO(text-mode): data parts (delegations/chat-ctx), interruptions, and directives are still
-    // dropped. Supporting them requires extending `ReceivedMessage`.
+    // dropped. Supporting them requires extending `ThreadMessage`.
   }
 }

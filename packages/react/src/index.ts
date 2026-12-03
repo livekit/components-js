@@ -10,6 +10,18 @@ export * from './text-transport/TextTransport';
 
 export * from './thread-client/ThreadClient';
 
+export type {
+  ThreadMessage,
+  ThreadMessageRole,
+  ThreadTextMessage,
+  ThreadToolCallMessage,
+  ThreadToolOutputMessage,
+  ThreadHandoffMessage,
+  ThreadConfigUpdateMessage,
+  ThreadApprovalChoice,
+  ThreadApprovalMessage,
+} from './thread-client/thread-message';
+
 export * from './assets/icons';
 
 export * from './assets/images';

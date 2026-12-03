@@ -1,7 +1,8 @@
 import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 import { EventEmitter } from 'events';
-import { ReceivedMessage, ReceivedChatMessage } from '@livekit/components-core';
+import type { ReceivedMessage } from '@livekit/components-core';
+import type { ThreadMessage } from '../thread-client/thread-message';
 
 import { Future } from '../future';
 import { ThreadMessageSendError } from './ThreadMessageSendError';
@@ -19,12 +20,14 @@ export type QueuedSend = {
   /** The text that will be sent. */
   message: string;
   internal: {
-    completionFuture: Future<ReceivedChatMessage>;
+    completionFuture: Future<ThreadMessage>;
     /** The abort signal the caller passed to `send`, carried through so the drain can honor it when this
      * entry is sent. Aborting it while queued discards the entry (rejecting its future). */
     signal?: AbortSignal;
     /** Builds the error the entry rejects with when its signal aborts while it is still queued. */
     cancelError?: () => ThreadMessageSendError;
+    /** The A2A task this send replies to (e.g. an approval response), carried through to the drain. */
+    taskId?: string;
     /** Removes the while-queued abort listener; called when the entry leaves the queue. */
     abortCleanup?: () => void;
   };
@@ -39,14 +42,15 @@ function queuedAbortError(): ThreadMessageSendError {
 export enum MessagesEvent {
   /**
    * Emits when a new message is received from a participant
-   * args: (message: ReceivedMessage)
+   * args: (message: ThreadMessage)
    */
   MessageReceived = 'messageReceived',
 }
 
-/** @beta */
-export type MessagesCallbacks = {
-  [MessagesEvent.MessageReceived]: (message: ReceivedMessage) => void;
+/** @beta Generic over the message type: the thread store emits `ThreadMessage`; the legacy
+ * `useSessionMessages` uses the default `ReceivedMessage`. */
+export type MessagesCallbacks<M = ReceivedMessage> = {
+  [MessagesEvent.MessageReceived]: (message: M) => void;
 };
 
 /**
@@ -59,28 +63,28 @@ export type MessagesCallbacks = {
  */
 export type ThreadMessageStore = {
   /** The accumulated messages, sorted by the time they were first received. */
-  messages: Array<ReceivedMessage>;
+  messages: Array<ThreadMessage>;
 
   /** Insert a message, or update it in place if one with the same id already exists. */
-  upsertMessage: (message: ReceivedMessage) => void;
+  upsertMessage: (message: ThreadMessage) => void;
 
   /** Upsert many messages in a single state commit (used by the rtc derive effect). */
-  upsertMessages: (messages: Array<ReceivedMessage>) => void;
+  upsertMessages: (messages: Array<ThreadMessage>) => void;
 
   /**
    * Insert older messages (given oldest first) ahead of everything already in the store, e.g. a page of
    * history. A message whose id is already present is updated in place and keeps its position.
    */
-  prependMessages: (messages: Array<ReceivedMessage>) => void;
+  prependMessages: (messages: Array<ThreadMessage>) => void;
 
   /**
    * Replace the store's contents with `messages` (given oldest first), e.g. after re-fetching history.
    * MessageReceived only fires for ids the store has never seen.
    */
-  replaceMessages: (messages: Array<ReceivedMessage>) => void;
+  replaceMessages: (messages: Array<ThreadMessage>) => void;
 
   /** Remove the messages with these ids (no-op for ids not present), e.g. to roll back a canceled turn. */
-  removeMessages: (ids: Array<ReceivedMessage['id']>) => void;
+  removeMessages: (ids: Array<ThreadMessage['id']>) => void;
 
   /** Remove all accumulated messages. */
   clear: () => void;
@@ -102,6 +106,7 @@ export type ThreadMessageStore = {
     message: string,
     signal?: AbortSignal,
     cancelError?: () => ThreadMessageSendError,
+    taskId?: string,
   ) => QueuedSend;
 
   /**
@@ -146,11 +151,11 @@ export type ThreadMessageStore = {
   clearQueuedSends: (error: Error) => void;
 
   /** Fires `MessagesEvent.MessageReceived` once per message, at the single write point. */
-  emitter: TypedEventEmitter<MessagesCallbacks>;
+  emitter: TypedEventEmitter<MessagesCallbacks<ThreadMessage>>;
 };
 
 /** Record `id` as seen; returns true the first time it is seen. */
-function markSeen(seen: Set<ReceivedMessage['id']>, id: ReceivedMessage['id']) {
+function markSeen(seen: Set<ThreadMessage['id']>, id: ThreadMessage['id']) {
   if (seen.has(id)) {
     return false;
   }
@@ -166,23 +171,23 @@ function markSeen(seen: Set<ReceivedMessage['id']>, id: ReceivedMessage['id']) {
  */
 export function useThreadMessageStore(): ThreadMessageStore {
   // The canonical collection, keyed by message id.
-  const messagesMapRef = React.useRef(new Map<ReceivedMessage['id'], ReceivedMessage>());
+  const messagesMapRef = React.useRef(new Map<ThreadMessage['id'], ThreadMessage>());
   // The time each id was first seen, so ordering is stable as messages update in place.
-  const firstReceivedTimeMapRef = React.useRef(new Map<ReceivedMessage['id'], Date>());
+  const firstReceivedTimeMapRef = React.useRef(new Map<ThreadMessage['id'], Date>());
   // Ids we have already emitted a MessageReceived for, so we never re-emit on remount.
-  const seenIdsRef = React.useRef(new Set<ReceivedMessage['id']>());
+  const seenIdsRef = React.useRef(new Set<ThreadMessage['id']>());
 
   const emitter = React.useMemo(
-    () => new EventEmitter() as TypedEventEmitter<MessagesCallbacks>,
+    () => new EventEmitter() as TypedEventEmitter<MessagesCallbacks<ThreadMessage>>,
     [],
   );
 
-  const [messages, setMessages] = React.useState<Array<ReceivedMessage>>([]);
+  const [messages, setMessages] = React.useState<Array<ThreadMessage>>([]);
 
   // Publish the map as a list sorted by first-received time, then emit MessageReceived for the ids
   // seen for the first time in this commit.
   const commit = React.useCallback(
-    (newlySeenIds: Array<ReceivedMessage['id']>) => {
+    (newlySeenIds: Array<ThreadMessage['id']>) => {
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
 
@@ -207,13 +212,13 @@ export function useThreadMessageStore(): ThreadMessageStore {
   );
 
   const upsertMessages = React.useCallback(
-    (incoming: Array<ReceivedMessage>) => {
+    (incoming: Array<ThreadMessage>) => {
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
       const now = new Date();
 
       let changed = false;
-      const newlySeenIds: Array<ReceivedMessage['id']> = [];
+      const newlySeenIds: Array<ThreadMessage['id']> = [];
 
       for (const message of incoming) {
         // Reference-equal to what we already hold => nothing to do. This is the equality
@@ -241,7 +246,8 @@ export function useThreadMessageStore(): ThreadMessageStore {
   );
 
   const prependMessages = React.useCallback(
-    (incoming: Array<ReceivedMessage>) => {
+    (incoming: Array<ThreadMessage>) => {
+      console.log('INCOMING', incoming);
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
 
@@ -256,7 +262,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
       });
 
       let changed = false;
-      const newlySeenIds: Array<ReceivedMessage['id']> = [];
+      const newlySeenIds: Array<ThreadMessage['id']> = [];
       for (const message of incoming) {
         if (map.get(message.id) === message) {
           continue;
@@ -277,7 +283,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
   );
 
   const replaceMessages = React.useCallback(
-    (incoming: Array<ReceivedMessage>) => {
+    (incoming: Array<ThreadMessage>) => {
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
       map.clear();
@@ -285,7 +291,7 @@ export function useThreadMessageStore(): ThreadMessageStore {
 
       // Strictly increasing first-received times, so the given order is the stored order.
       const base = Date.now() - incoming.length;
-      const newlySeenIds: Array<ReceivedMessage['id']> = [];
+      const newlySeenIds: Array<ThreadMessage['id']> = [];
       incoming.forEach((message, index) => {
         map.set(message.id, message);
         firstReceived.set(message.id, new Date(base + index));
@@ -299,12 +305,12 @@ export function useThreadMessageStore(): ThreadMessageStore {
   );
 
   const upsertMessage = React.useCallback(
-    (message: ReceivedMessage) => upsertMessages([message]),
+    (message: ThreadMessage) => upsertMessages([message]),
     [upsertMessages],
   );
 
   const removeMessages = React.useCallback(
-    (ids: Array<ReceivedMessage['id']>) => {
+    (ids: Array<ThreadMessage['id']>) => {
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
       let changed = false;
@@ -363,11 +369,12 @@ export function useThreadMessageStore(): ThreadMessageStore {
       message: string,
       signal?: AbortSignal,
       cancelError?: () => ThreadMessageSendError,
+      taskId?: string,
     ): QueuedSend => {
       const entry: QueuedSend = {
         id: crypto.randomUUID(),
         message,
-        internal: { completionFuture: new Future<ReceivedChatMessage>(), signal, cancelError },
+        internal: { completionFuture: new Future<ThreadMessage>(), signal, cancelError, taskId },
       };
       const toCancelError = cancelError ?? queuedAbortError;
 

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { ReceivedMessage } from '@livekit/components-core';
+import type { ThreadMessage } from '../thread-client/thread-message';
 
 import type { TextTransport } from '../text-transport/TextTransport';
 import type { ThreadMessageStore } from './useThreadMessageStore';
@@ -279,7 +279,7 @@ export function useThreadHistory({
       return (async () => {
         try {
           // Pages arrive newest first, each oldest-first within itself.
-          const pages: Array<Array<ReceivedMessage>> = [];
+          const pages: Array<Array<ThreadMessage>> = [];
           let cursor: string | undefined;
           let olderCursor: string | null = null;
           for (let i = 0; i < pageCount; i += 1) {

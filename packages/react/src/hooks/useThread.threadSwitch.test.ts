@@ -132,7 +132,7 @@ describe('useThread thread switching', () => {
 
     await waitFor(() => expect(outcome).toBe('resolved'));
     expect(agent.cancelledTasks).toEqual([]);
-    expect(result.current.chat.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
+    expect(result.current.chat.messages.map((m) => ('text' in m ? m.text : null))).toEqual([
       'hi',
       'Hello',
     ]);
@@ -203,8 +203,6 @@ describe('useThread thread switching', () => {
     expect(agent.sent[0]).toEqual({ text: 'hi', contextId: 'AT_C', tokenThreadId: 'AT_C' });
     // The message stays on screen once the thread has opened.
     await waitFor(() => expect(result.current.thread.status).toBe('ready'));
-    expect(result.current.chat.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
-      'hi',
-    ]);
+    expect(result.current.chat.messages.map((m) => ('text' in m ? m.text : null))).toEqual(['hi']);
   });
 });

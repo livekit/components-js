@@ -1,4 +1,4 @@
-import type { MessageSender, ReceivedMessage } from '@livekit/components-core';
+import type { ThreadMessage, ThreadMessageRole } from './thread-message';
 
 /**
  * A thread (`AT_…`) as the LiveKit Cloud Public API returns it: the protojson form of
@@ -555,101 +555,108 @@ function epochMilliseconds(timestamp: string | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-/** The {@link MessageSender} of a chat message role. */
-function senderFromChatRole(role: AgentChatRole | undefined): MessageSender {
+/** The {@link ThreadMessageRole} for an A2A chat role (unknown roles fall back to the agent). */
+function roleFromChatRole(role: AgentChatRole | undefined): ThreadMessageRole {
   switch (role) {
     case 'USER':
-      return { origin: 'user', role: 'user' };
-    case 'ASSISTANT':
-      return { origin: 'agent', role: 'assistant' };
+      return 'user';
     case 'SYSTEM':
-      return { origin: 'system', role: 'system' };
+      return 'system';
     case 'DEVELOPER':
-      return { origin: 'system', role: 'developer' };
+      return 'developer';
+    case 'ASSISTANT':
     default:
-      return {};
+      return 'assistant';
   }
 }
 
-/** Everything the agent itself produced (tool calls, handoffs, config updates) is sent by the agent. */
-const AGENT_SENDER = { origin: 'agent', role: 'assistant' } as const;
-
 /**
- * Map a thread chat item onto a {@link ReceivedMessage}: text messages (from any role, including system
- * and developer instructions) become chat messages, and every other item kind maps to its own variant.
- * Returns null only for an item that carries no known kind.
+ * Map a thread chat item onto a {@link ThreadMessage}: text messages (from any role, including system
+ * and developer instructions) become `text` messages, and every other item kind maps to its own
+ * variant. Returns null only for an item that carries no known kind.
  * @beta
  */
-export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMessage | null {
+export function threadItemToThreadMessage(item: AgentThreadItem): ThreadMessage | null {
   const chatItem = item.item;
   // Items without an inner id fall back to their position in the partition's history.
   const fallbackId = `${item.messageId ?? ''}-${item.seq ?? ''}`;
-  const partition = item.agent ? { partition: item.agent } : {};
+  // Fields shared by every variant: the history position and the partition it was written in.
+  const common: { seq?: number | string; partition?: string } = {};
+  if (typeof item.seq !== 'undefined') {
+    common.seq = item.seq;
+  }
+  if (item.agent) {
+    common.partition = item.agent;
+  }
 
   if (chatItem?.message) {
     const message = chatItem.message;
     return {
+      type: 'text',
       id: message.id || fallbackId,
-      message: (message.content ?? []).map((content) => content.text ?? '').join(''),
+      ...common,
       timestamp: epochMilliseconds(message.createdAt),
-      ...senderFromChatRole(message.role),
-      ...partition,
+      role: roleFromChatRole(message.role),
+      text: (message.content ?? []).map((content) => content.text ?? '').join(''),
+      modality: 'text',
+      status: 'complete',
+      ...(message.extra ? { metadata: message.extra } : {}),
     };
   }
 
   if (chatItem?.functionCall) {
     const call = chatItem.functionCall;
     return {
-      type: 'functionCall',
+      type: 'toolCall',
       id: call.id || fallbackId,
+      ...common,
       timestamp: epochMilliseconds(call.createdAt),
+      role: 'assistant',
       callId: call.callId ?? '',
       name: call.name ?? '',
       arguments: call.arguments ?? '',
-      ...AGENT_SENDER,
-      ...partition,
     };
   }
 
   if (chatItem?.functionCallOutput) {
     const output = chatItem.functionCallOutput;
     return {
-      type: 'functionCallOutput',
+      type: 'toolOutput',
       id: output.id || fallbackId,
+      ...common,
       timestamp: epochMilliseconds(output.createdAt),
+      role: 'assistant',
       callId: output.callId ?? '',
       name: output.name ?? '',
       output: output.output ?? '',
       isError: output.isError ?? false,
-      ...AGENT_SENDER,
-      ...partition,
     };
   }
 
   if (chatItem?.agentHandoff) {
     const handoff = chatItem.agentHandoff;
     return {
-      type: 'agentHandoff',
+      type: 'handoff',
       id: handoff.id || fallbackId,
+      ...common,
       timestamp: epochMilliseconds(handoff.createdAt),
-      oldAgentId: handoff.oldAgentId ?? null,
-      newAgentId: handoff.newAgentId ?? '',
-      ...AGENT_SENDER,
-      ...partition,
+      role: 'assistant',
+      fromAgentId: handoff.oldAgentId ?? null,
+      toAgentId: handoff.newAgentId ?? '',
     };
   }
 
   if (chatItem?.agentConfigUpdate) {
     const update = chatItem.agentConfigUpdate;
     return {
-      type: 'agentConfigUpdate',
+      type: 'configUpdate',
       id: update.id || fallbackId,
+      ...common,
       timestamp: epochMilliseconds(update.createdAt),
+      role: 'assistant',
       instructions: update.instructions ?? null,
       toolsAdded: update.toolsAdded ?? [],
       toolsRemoved: update.toolsRemoved ?? [],
-      ...AGENT_SENDER,
-      ...partition,
     };
   }
 

@@ -112,7 +112,7 @@ describe('useAgent taskStatus', () => {
     // Every state has the field, so it can be destructured; it's only set while working.
     const { taskStatus } = result.current.agent;
     expect(taskStatus).toBeUndefined();
-    expect(result.current.chat.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
+    expect(result.current.chat.messages.map((m) => ('text' in m ? m.text : null))).toEqual([
       'Do you have a free appointment tomorrow?',
       'Nothing tomorrow.',
     ]);

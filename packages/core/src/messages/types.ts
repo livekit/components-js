@@ -130,67 +130,10 @@ export type ReceivedAgentTranscriptionMessage = ReceivedMessageWithType<
   MessageSender;
 
 /**
- * A tool call the agent made. `arguments` is the raw (JSON) argument string, as the model produced it.
- * @beta
- */
-export type ReceivedFunctionCallMessage = ReceivedMessageWithType<
-  'functionCall',
-  {
-    /** Pairs the call with its {@link ReceivedFunctionCallOutputMessage}. */
-    callId: string;
-    name: string;
-    arguments: string;
-  }
-> &
-  MessageSender;
-
-/** The result of a tool call, paired to its {@link ReceivedFunctionCallMessage} by `callId`. @beta */
-export type ReceivedFunctionCallOutputMessage = ReceivedMessageWithType<
-  'functionCallOutput',
-  {
-    callId: string;
-    name: string;
-    output: string;
-    isError: boolean;
-  }
-> &
-  MessageSender;
-
-/** The conversation was handed from one agent to another. @beta */
-export type ReceivedAgentHandoffMessage = ReceivedMessageWithType<
-  'agentHandoff',
-  {
-    /** The agent handing off, or null when the conversation starts with this handoff. */
-    oldAgentId: string | null;
-    newAgentId: string;
-  }
-> &
-  MessageSender;
-
-/** The agent's configuration changed mid-conversation (its instructions and/or tools). @beta */
-export type ReceivedAgentConfigUpdateMessage = ReceivedMessageWithType<
-  'agentConfigUpdate',
-  {
-    /** The new instructions, or null when they didn't change. */
-    instructions: string | null;
-    toolsAdded: Array<string>;
-    toolsRemoved: Array<string>;
-  }
-> &
-  MessageSender;
-
-/**
  * Any message in a conversation, discriminated on `type`. Text (`chatMessage`, the default when `type`
- * is absent) and transcripts carry a `message` string; the other kinds are the rest of an agent's chat
- * context (tool calls and their output, handoffs, config updates).
+ * is absent) and transcripts carry a `message` string.
  * @beta
  */
 export type ReceivedMessage =
-  | ReceivedUserTranscriptionMessage
-  | ReceivedAgentTranscriptionMessage
-  | ReceivedChatMessage
-  | ReceivedFunctionCallMessage
-  | ReceivedFunctionCallOutputMessage
-  | ReceivedAgentHandoffMessage
-  | ReceivedAgentConfigUpdateMessage;
+  ReceivedUserTranscriptionMessage | ReceivedAgentTranscriptionMessage | ReceivedChatMessage;
 // TODO: images? attachments? rpc?

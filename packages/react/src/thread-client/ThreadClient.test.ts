@@ -4,7 +4,7 @@ import {
   ThreadClient,
   ThreadClientError,
   publicApiUrlFromServerUrl,
-  threadItemToReceivedMessage,
+  threadItemToThreadMessage,
   applyCorsProxy,
 } from './ThreadClient';
 
@@ -210,12 +210,12 @@ describe('ThreadClient', () => {
   });
 });
 
-describe('threadItemToReceivedMessage', () => {
+describe('threadItemToThreadMessage', () => {
   const createdAt = '2026-11-19T10:00:00Z';
 
-  test('maps user / assistant text messages onto origin + role', () => {
+  test('maps user / assistant text messages onto a text message with a role', () => {
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         messageId: 'm1',
         seq: '3',
         item: {
@@ -228,70 +228,99 @@ describe('threadItemToReceivedMessage', () => {
         },
       }),
     ).toEqual({
+      type: 'text',
       id: 'item-1',
-      message: 'Hello there',
+      seq: '3',
+      text: 'Hello there',
       timestamp: Date.parse(createdAt),
-      origin: 'agent',
       role: 'assistant',
+      modality: 'text',
+      status: 'complete',
     });
 
     // Without an inner id, the item falls back to messageId-seq.
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         messageId: 'm2',
         seq: 4,
         item: { message: { role: 'USER', content: [{ text: 'hi' }] } },
       }),
-    ).toMatchObject({ id: 'm2-4', message: 'hi', origin: 'user', role: 'user' });
+    ).toMatchObject({
+      type: 'text',
+      id: 'm2-4',
+      seq: 4,
+      text: 'hi',
+      role: 'user',
+    });
   });
 
-  test('exposes system and developer messages under origin: system', () => {
+  test('exposes system and developer messages under the system role', () => {
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         item: { message: { id: 's', role: 'SYSTEM', content: [{ text: 'be nice' }] } },
       }),
-    ).toMatchObject({ id: 's', message: 'be nice', origin: 'system', role: 'system' });
+    ).toMatchObject({
+      type: 'text',
+      id: 's',
+      text: 'be nice',
+      role: 'system',
+    });
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         item: { message: { id: 'd', role: 'DEVELOPER', content: [{ text: 'tools...' }] } },
       }),
-    ).toMatchObject({ origin: 'system', role: 'developer' });
+    ).toMatchObject({ role: 'developer' });
+  });
+
+  test('carries the thread partition and message metadata when present', () => {
+    expect(
+      threadItemToThreadMessage({
+        agent: 'frontend',
+        item: {
+          message: {
+            id: 'x',
+            role: 'ASSISTANT',
+            content: [{ text: 'hi' }],
+            extra: { tone: 'warm' },
+          },
+        },
+      }),
+    ).toMatchObject({ partition: 'frontend', metadata: { tone: 'warm' } });
   });
 
   test('maps tool calls, their output, handoffs and config updates to their own variants', () => {
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         item: {
           functionCall: { id: 'fc', callId: 'c1', name: 'lookup', arguments: '{"q":1}', createdAt },
         },
       }),
     ).toEqual({
-      type: 'functionCall',
+      type: 'toolCall',
       id: 'fc',
       timestamp: Date.parse(createdAt),
       callId: 'c1',
       name: 'lookup',
       arguments: '{"q":1}',
-      origin: 'agent',
       role: 'assistant',
     });
 
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         item: { functionCallOutput: { id: 'fo', callId: 'c1', name: 'lookup', output: 'ok' } },
       }),
-    ).toMatchObject({ type: 'functionCallOutput', callId: 'c1', output: 'ok', isError: false });
+    ).toMatchObject({ type: 'toolOutput', callId: 'c1', output: 'ok', isError: false });
 
     expect(
-      threadItemToReceivedMessage({ item: { agentHandoff: { id: 'h', newAgentId: 'billing' } } }),
-    ).toMatchObject({ type: 'agentHandoff', oldAgentId: null, newAgentId: 'billing' });
+      threadItemToThreadMessage({ item: { agentHandoff: { id: 'h', newAgentId: 'billing' } } }),
+    ).toMatchObject({ type: 'handoff', fromAgentId: null, toAgentId: 'billing' });
 
     expect(
-      threadItemToReceivedMessage({
+      threadItemToThreadMessage({
         item: { agentConfigUpdate: { id: 'u', toolsAdded: ['refund'] } },
       }),
     ).toMatchObject({
-      type: 'agentConfigUpdate',
+      type: 'configUpdate',
       instructions: null,
       toolsAdded: ['refund'],
       toolsRemoved: [],
@@ -299,7 +328,7 @@ describe('threadItemToReceivedMessage', () => {
   });
 
   test('returns null only for an item with no known kind', () => {
-    expect(threadItemToReceivedMessage({ messageId: 'm', seq: 1 })).toBeNull();
-    expect(threadItemToReceivedMessage({ item: {} })).toBeNull();
+    expect(threadItemToThreadMessage({ messageId: 'm', seq: 1 })).toBeNull();
+    expect(threadItemToThreadMessage({ item: {} })).toBeNull();
   });
 });

@@ -54,11 +54,16 @@ describe('useSessionCall transcription bridge', () => {
     }
 
     await waitFor(() =>
-      expect(result.current.messages.map((m) => ('message' in m ? m.message : null))).toEqual([
+      expect(result.current.messages.map((m) => ('text' in m ? m.text : null))).toEqual([
         'What time is it?',
       ]),
     );
-    expect(result.current.messages[0]).toMatchObject({ type: 'userTranscript', id: 'SG_1' });
+    expect(result.current.messages[0]).toMatchObject({
+      type: 'text',
+      modality: 'voice',
+      id: 'SG_1',
+      role: 'user',
+    });
 
     // A new segment is a new message.
     transcriptions = [

@@ -16,7 +16,7 @@ import {
   useEvents,
   UseThreadReturn,
   type UseThreadListReturn,
-  type ReceivedMessage,
+  type ThreadMessage,
 } from '@livekit/components-react';
 import type { NextPage } from 'next';
 import { useMemo, useState, useEffect, useRef } from 'react';
@@ -63,29 +63,36 @@ function SimpleAgent({ thread }: { thread: UseThreadReturn }) {
   );
 }
 
-// How each kind of message renders. Text and transcripts show their text; the rest of the agent's
-// chat context (tool calls, their output, handoffs, config updates) shows a compact one-line summary.
-function MessageBody({ message }: { message: ReceivedMessage }) {
+// How each kind of message renders. Text (including voice transcripts, `modality: 'voice'`) shows its
+// text; the rest of the agent's chat context (tool calls, their output, handoffs, config updates, and
+// approval requests) shows a compact summary. `message` is a `ThreadMessage`, discriminated on `type`.
+function MessageBody({
+  message,
+  onRespond,
+}: {
+  message: ThreadMessage;
+  onRespond?: (value: string, taskId: string) => void;
+}) {
   switch (message.type) {
-    case 'functionCall':
+    case 'toolCall':
       return (
         <code style={{ fontSize: 12 }}>
           🔧 {message.name}({message.arguments})
         </code>
       );
-    case 'functionCallOutput':
+    case 'toolOutput':
       return (
         <code style={{ fontSize: 12, color: message.isError ? '#ff7b72' : undefined }}>
           ↳ {message.name}: {message.output}
         </code>
       );
-    case 'agentHandoff':
+    case 'handoff':
       return (
         <span style={{ fontSize: 12, opacity: 0.8 }}>
-          handoff: {message.oldAgentId ?? '(start)'} → {message.newAgentId}
+          handoff: {message.fromAgentId ?? '(start)'} → {message.toAgentId}
         </span>
       );
-    case 'agentConfigUpdate':
+    case 'configUpdate':
       return (
         <span style={{ fontSize: 12, opacity: 0.8 }}>
           config updated
@@ -94,9 +101,26 @@ function MessageBody({ message }: { message: ReceivedMessage }) {
           {message.instructions !== null ? ' (new instructions)' : ''}
         </span>
       );
+    case 'approval':
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+          <span>{message.summary}</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {message.choices.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                onClick={() => onRespond?.(choice.value, message.taskId)}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    case 'text':
     default:
-      // chatMessage (the default when `type` is absent), userTranscript and agentTranscript.
-      return <div>{message.message}</div>;
+      return <div>{message.text}</div>;
   }
 }
 
@@ -114,9 +138,10 @@ function TextChat() {
   // the in-flight A2A task, or drops it if it is still queued).
   const sendControllerRef = useRef<AbortController | null>(null);
 
+  // `system` and `developer` are the agent's instruction messages — hide both unless asked.
   const visibleMessages = showSystem
     ? messages
-    : messages.filter((message) => message.origin !== 'system');
+    : messages.filter((message) => message.role !== 'system' && message.role !== 'developer');
 
   const onSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -211,9 +236,10 @@ function TextChat() {
           <span style={{ opacity: 0.6 }}>No messages yet. Say hello 👋</span>
         ) : (
           visibleMessages.map((message) => {
-            const isUser = message.origin === 'user';
-            const label = message.origin === 'system' ? message.role : (message.origin ?? 'agent');
-            const isText = !message.type || 'message' in message;
+            const { role } = message;
+            const isUser = role === 'user';
+            const isInstruction = role === 'system' || role === 'developer';
+            const isText = message.type === 'text';
             return (
               <div
                 key={message.id}
@@ -227,11 +253,18 @@ function TextChat() {
                   borderRadius: 8,
                   padding: '6px 10px',
                   maxWidth: '80%',
-                  opacity: message.origin === 'system' ? 0.7 : 1,
+                  opacity: isInstruction ? 0.7 : 1,
                 }}
               >
-                <div style={{ fontSize: 11, opacity: 0.7 }}>{label}</div>
-                <MessageBody message={message} />
+                <div style={{ fontSize: 11, opacity: 0.7 }}>{role}</div>
+                <MessageBody
+                  message={message}
+                  onRespond={(value, taskId) => {
+                    send(value, { taskId }).catch((err) =>
+                      console.error('Failed to send approval response:', err),
+                    );
+                  }}
+                />
               </div>
             );
           })
@@ -476,8 +509,21 @@ const AgentExample: NextPage = () => {
       <ThreadProvider thread={thread}>
         <div className={styles.room}>
           <div className={styles.inner}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: 480, height: 64 }}>
-              <input type="text" value={threadId} onChange={(e) => setThreadId(e.target.value)} placeholder="Thread ID" />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: 480,
+                height: 64,
+              }}
+            >
+              <input
+                type="text"
+                value={threadId}
+                onChange={(e) => setThreadId(e.target.value)}
+                placeholder="Thread ID"
+              />
               {started ? (
                 <div>
                   <button className="lk-button" onClick={() => setStarted(false)}>
@@ -490,13 +536,28 @@ const AgentExample: NextPage = () => {
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: 16 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'center',
+                gap: 16,
+              }}
+            >
               <ThreadListSidebar
                 threadList={threadList}
                 currentThreadId={threadId}
                 onSelect={setThreadId}
               />
-              <div style={{ width: 480, height: 800, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                style={{
+                  width: 480,
+                  height: 800,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
                 <div style={{ fontSize: 13, opacity: 0.7 }}>
                   Agent:{' '}
                   {['task-submitted', 'task-working', 'thinking', 'speaking', 'listening'].includes(
@@ -504,8 +565,8 @@ const AgentExample: NextPage = () => {
                   )
                     ? `${agent.state}…`
                     : agent.state}
-                  , Reported thread id:{' '}
-                  {thread.threadId ?? 'N/A'}, Task status: {agent.taskStatus ?? "N/A"}
+                  , Reported thread id: {thread.threadId ?? 'N/A'}, Task status:{' '}
+                  {agent.taskStatus ?? 'N/A'}
                 </div>
                 {started ? (
                   <RoomContext.Provider value={call.room}>

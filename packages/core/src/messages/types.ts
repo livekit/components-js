@@ -13,6 +13,12 @@ type ReceivedMessageWithType<Type extends string, Metadata extends object = obje
 
   from?: Participant;
   attributes?: Record<string, string>;
+  /**
+   * The partition of an agent thread the message is in: the `partition_key` of the agent's entry
+   * point that wrote it. Set on a thread's messages (see `useThread`'s `partition` option); a message
+   * from anywhere else has none.
+   */
+  partition?: string;
 } & Metadata;
 
 /**

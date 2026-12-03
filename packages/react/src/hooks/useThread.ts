@@ -318,7 +318,7 @@ export function useThread(
   const [threadId, setThreadId] = React.useState<string | null>(null);
 
   // The shared, mode-independent message store.
-  const messageStore = useThreadMessageStore();
+  const messageStore = useThreadMessageStore(partition);
 
   // A per-thread "action" abort controller. Every send ties its signal to this one (see
   // `useThreadMessages`), so switching threads can cancel the old thread's in-flight send by aborting

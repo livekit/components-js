@@ -372,6 +372,22 @@ describe('useThread partition', () => {
     expect(result.current.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']);
   });
 
+  test("each history message carries the partition it's in", async () => {
+    mockItemsApi(6, { partitionOf: frontDeskAndDelegate('frontend') });
+    const source = fixedSource('AT_1');
+    const { result } = renderHook(() => useThreadMessages(useThread(source, { partition: null })));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(result.current.messages.map((m) => m.partition)).toEqual([
+      'frontend',
+      'frontend',
+      'frontend',
+      'frontend',
+      'backend',
+      'backend',
+    ]);
+  });
+
   test('changing the partition replaces the history with the new partition', async () => {
     const requests = mockItemsApi(6, { partitionOf: frontDeskAndDelegate('default') });
     const source = fixedSource('AT_1');

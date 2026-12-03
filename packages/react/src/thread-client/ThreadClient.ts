@@ -582,8 +582,9 @@ const AGENT_SENDER = { origin: 'agent', role: 'assistant' } as const;
  */
 export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMessage | null {
   const chatItem = item.item;
-  // Items without an inner id fall back to their position in the agent's history.
+  // Items without an inner id fall back to their position in the partition's history.
   const fallbackId = `${item.messageId ?? ''}-${item.seq ?? ''}`;
+  const partition = item.agent ? { partition: item.agent } : {};
 
   if (chatItem?.message) {
     const message = chatItem.message;
@@ -592,6 +593,7 @@ export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMess
       message: (message.content ?? []).map((content) => content.text ?? '').join(''),
       timestamp: epochMilliseconds(message.createdAt),
       ...senderFromChatRole(message.role),
+      ...partition,
     };
   }
 
@@ -605,6 +607,7 @@ export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMess
       name: call.name ?? '',
       arguments: call.arguments ?? '',
       ...AGENT_SENDER,
+      ...partition,
     };
   }
 
@@ -619,6 +622,7 @@ export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMess
       output: output.output ?? '',
       isError: output.isError ?? false,
       ...AGENT_SENDER,
+      ...partition,
     };
   }
 
@@ -631,6 +635,7 @@ export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMess
       oldAgentId: handoff.oldAgentId ?? null,
       newAgentId: handoff.newAgentId ?? '',
       ...AGENT_SENDER,
+      ...partition,
     };
   }
 
@@ -644,6 +649,7 @@ export function threadItemToReceivedMessage(item: AgentThreadItem): ReceivedMess
       toolsAdded: update.toolsAdded ?? [],
       toolsRemoved: update.toolsRemoved ?? [],
       ...AGENT_SENDER,
+      ...partition,
     };
   }
 

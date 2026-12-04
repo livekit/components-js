@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AgentChatIndicator } from '@/components/agents-ui/agent-chat-indicator';
 
 describe('AgentChatIndicator', () => {
@@ -47,6 +47,15 @@ describe('AgentChatIndicator', () => {
       const indicator = screen.getByTestId('indicator');
       fireEvent.click(indicator);
       expect(onClick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Motion', () => {
+    it('settles on a steady dot without scaling when motion is still', async () => {
+      render(<AgentChatIndicator data-testid="indicator" motion="still" />);
+      const indicator = screen.getByTestId('indicator');
+      await waitFor(() => expect(indicator.style.opacity).toBe('0.75'));
+      expect(indicator.style.transform).toBe('');
     });
   });
 });

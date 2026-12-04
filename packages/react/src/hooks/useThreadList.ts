@@ -48,10 +48,10 @@ type UseThreadListCommon = {
   /** Re-fetch from the first page and replace `threads`. Keeps the current list on screen while running. */
   refresh: () => Promise<void>;
   /**
-   * Add a just-started thread to the top of the list immediately (then fetch its full details in the
-   * background), so a thread created elsewhere on the page shows up without waiting for a refresh. A
-   * no-op if it is already listed. Its signature matches `ThreadEvent.ThreadStarted`, so it wires up in
-   * one line:
+   * Add a just-started thread to the top of the list immediately (then fill in its details from the
+   * list's first page), so a thread created elsewhere on the page shows up without waiting for a
+   * refresh. A no-op if it is already listed. Its signature matches `ThreadEvent.ThreadStarted`, so
+   * it wires up in one line:
    *
    * ```ts
    * useEvents(thread, ThreadEvent.ThreadStarted, threadList.optimisticPrepend);
@@ -201,7 +201,7 @@ export function useThreadList(
   }, []);
 
   const fetchPage = React.useCallback(
-    (cursor: string | undefined, signal: AbortSignal) =>
+    (cursor: string | undefined, signal?: AbortSignal) =>
       ensureClient().then(({ client, scope }) =>
         client.list({ scope, pageToken: cursor, limit: latestRef.current.pageSize }, signal),
       ),
@@ -308,11 +308,17 @@ export function useThreadList(
       // Show a stub at the top right away (the id alone renders a row); fill in the rest below.
       const stub: AgentThread = { threadId };
       setState({ ...stateRef.current, threads: [stub, ...stateRef.current.threads] });
-      // Fetch the thread's full details and reconcile. Independent of the paging controller, and keyed
-      // off the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
-      void ensureClient()
-        .then(({ client }) => client.get(threadId))
-        .then((thread) => {
+      // Fill in the thread's details from the first page of the list, where a thread that has just
+      // started is. Not with `client.get`: a list token names no thread ids, and the API only returns
+      // a single thread to a token that names it. Independent of the paging controller, and keyed off
+      // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
+      void fetchPage(undefined)
+        .then((page) => {
+          const thread = page.results.find((listed) => listed.threadId === threadId);
+          if (!thread) {
+            // Not on the first page: keep the stub.
+            return;
+          }
           const threads = stateRef.current.threads;
           const index = threads.findIndex((existing) => existing.threadId === threadId);
           setState({
@@ -327,7 +333,7 @@ export function useThreadList(
           // Keep the stub: the thread exists even if its details couldn't be fetched right now.
         });
     },
-    [ensureClient, setState],
+    [fetchPage, setState],
   );
 
   // Abort anything in flight on unmount.

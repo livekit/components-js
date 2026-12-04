@@ -7,11 +7,15 @@ import { configurableSource, identitySource } from './test-utils';
 /**
  * Stand in for the Public API's ListThreads over `count` threads (`t1` newest … `tN` oldest), honouring
  * the forward cursor (an offset). The token sources are literal/custom (no network), so the only global
- * fetches recorded here are list requests.
+ * fetches recorded here are list requests. Its `threads` are the scope's threads, newest first: add
+ * one to the front to start a thread.
  */
 function mockThreadsApi(count: number, options: { fail?: () => boolean } = {}) {
   const requests: Array<URL> = [];
-  const threads = Array.from({ length: count }, (_, i) => ({ threadId: `t${i + 1}`, scope: 'user-1' }));
+  const threads: Array<{ threadId: string; scope: string; lastActive?: string }> = Array.from(
+    { length: count },
+    (_, i) => ({ threadId: `t${i + 1}`, scope: 'user-1' }),
+  );
 
   vi.stubGlobal(
     'fetch',
@@ -21,18 +25,15 @@ function mockThreadsApi(count: number, options: { fail?: () => boolean } = {}) {
       if (options.fail?.()) {
         return new Response(JSON.stringify({ code: 14, message: 'unavailable' }), { status: 503 });
       }
-      // GET a single thread by id (…/threads/<id>), used by optimisticPrepend.
-      const lastSegment = url.pathname.split('/').pop() ?? '';
-      if (lastSegment !== 'threads') {
+      // GET a single thread by id (…/threads/<id>): like the Public API, a list token (one that
+      // names no thread ids) isn't allowed to.
+      if (url.pathname.split('/').pop() !== 'threads') {
         return new Response(
           JSON.stringify({
-            thread: {
-              threadId: decodeURIComponent(lastSegment),
-              scope: 'user-1',
-              lastActive: '2026-01-01T00:00:00.000Z',
-            },
+            code: 7,
+            message: "the access token's agentThread grant doesn't allow this",
           }),
-          { status: 200 },
+          { status: 403 },
         );
       }
       const pageSize = Number(url.searchParams.get('page.pageSize')) || count;
@@ -48,7 +49,7 @@ function mockThreadsApi(count: number, options: { fail?: () => boolean } = {}) {
       );
     }),
   );
-  return requests;
+  return Object.assign(requests, { threads });
 }
 
 afterEach(() => {
@@ -143,21 +144,47 @@ describe('useThreadList', () => {
     expect(requests[0].searchParams.get('scope')).toBe('team-7');
   });
 
-  test('optimisticPrepend adds a new thread to the top, then fills in its details', async () => {
-    mockThreadsApi(2);
+  test('optimisticPrepend adds a new thread to the top, then fills in its details from the first page', async () => {
+    const api = mockThreadsApi(2);
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
 
+    // A thread starts: the newest in the scope.
+    api.threads.unshift({
+      threadId: 'tnew',
+      scope: 'user-1',
+      lastActive: '2026-01-01T00:00:00.000Z',
+    });
+    api.length = 0;
     act(() => result.current.optimisticPrepend('tnew'));
     // The stub appears at the top immediately (id only).
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1', 't2']);
     expect(result.current.threads[0].lastActive).toBeUndefined();
 
-    // The background get fills in the details.
+    // Its details come from the list's first page, which the list's token can read; it doesn't
+    // ask for the one thread, which that token can't.
     await waitFor(() => expect(result.current.threads[0].lastActive).toBeTruthy());
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1', 't2']);
+    expect(api.map((url) => url.pathname.split('/').pop())).toEqual(['threads']);
+  });
+
+  test('optimisticPrepend keeps the stub when the first page does not have the thread', async () => {
+    const api = mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    api.length = 0;
+
+    act(() => result.current.optimisticPrepend('tmissing'));
+    await waitFor(() => expect(api).toHaveLength(1));
+    await act(async () => {});
+    expect(result.current.threads).toEqual([
+      { threadId: 'tmissing' },
+      expect.objectContaining({ threadId: 't1' }),
+      expect.objectContaining({ threadId: 't2' }),
+    ]);
   });
 
   test('optimisticPrepend is a no-op when the thread is already listed', async () => {
@@ -169,7 +196,7 @@ describe('useThreadList', () => {
 
     act(() => result.current.optimisticPrepend('t1'));
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
-    // No get was issued for an already-listed thread.
+    // Nothing was fetched for an already-listed thread.
     await act(async () => {});
     expect(requests).toHaveLength(0);
   });

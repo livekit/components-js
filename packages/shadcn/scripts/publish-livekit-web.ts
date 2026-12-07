@@ -6,6 +6,7 @@ import {
   buildRegistry,
   cloneAndCreateBranch,
   commitPushAndOpenPr,
+  formatChanges,
   closePromptInterface,
   ghAuthPreflight,
   hasCliFlag,
@@ -39,6 +40,8 @@ const COMMIT_MESSAGE = 'chore(agents-ui): update registry + prop-types from @liv
 const PR_TITLE = 'chore(agents-ui): update registry + prop-types';
 const AGENTS_UI_PACKAGE_DIR = 'packages/agents-ui';
 const AGENTS_UI_PACKAGE_NAME = '@repo/agents-ui';
+// livekit/web checks these files with oxfmt in CI, and shadcn build doesn't match its style.
+const FORMAT_REGISTRY_CMD = ['pnpm', '--filter', 'www', 'exec', 'oxfmt', 'app/ui/r/_registry'];
 // shadcn add doesn't know about pnpm's catalog: protocol — it overwrites these with a
 // concrete version pinned to whatever the @agents-ui registry entry declares. Restore
 // the workspace's catalog reference afterward so we don't fork these off the catalog.
@@ -146,6 +149,7 @@ export async function publishLivekitWeb(options: PublishOptions = {}): Promise<{
     writeTempEnvLocal(tmpDir);
     copyRegistryFiles();
     installDependencies(tmpDir);
+    formatChanges(tmpDir, FORMAT_REGISTRY_CMD);
     installAgentsUiComponents(tmpDir);
 
     if (!hasDiff(tmpDir)) {

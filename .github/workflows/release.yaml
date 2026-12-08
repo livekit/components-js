@@ -89,6 +89,8 @@ jobs:
         with:
           command: publish
           releases: ${{ needs.release.outputs.releases }}
+          # npm can hold a new version for its scan longer than the default 5m.
+          args: --wait 15m
 
   # The end state, asserted: `status --check` fails when a tag is not on
   # the remote, a GitHub release is missing or still a draft, or npm does

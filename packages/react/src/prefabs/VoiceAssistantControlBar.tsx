@@ -10,6 +10,7 @@ import {
 import { mergeProps } from '../utils';
 import { StartMediaButton } from '../components/controls/StartMediaButton';
 import { BarVisualizer, DisconnectButton } from '../components';
+import { VisuallyHidden } from '../components/VisuallyHidden';
 import type { TrackReferenceOrPlaceholder } from '@livekit/components-core';
 
 /** @beta */
@@ -89,6 +90,7 @@ export function VoiceAssistantControlBar({
             onChange={microphoneOnChange}
             onDeviceError={(error) => onDeviceError?.({ source: Track.Source.Microphone, error })}
           >
+            <VisuallyHidden>Microphone</VisuallyHidden>
             <BarVisualizer trackRef={micTrackRef} barCount={7} options={{ minHeight: 5 }} />
           </TrackToggle>
           <div className="lk-button-group-menu">

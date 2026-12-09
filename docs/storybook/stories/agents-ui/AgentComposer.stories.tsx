@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PlusIcon } from 'lucide-react';
 import { StoryObj } from '@storybook/react-vite';
 import {
   type ReceivedChatMessage,
@@ -238,7 +237,7 @@ export const Draft: StoryObj<Args> = {
   },
 };
 
-/** Custom parts: an attach button on the left of the lower row, with the count, microphone, and send on the right. */
+/** Custom parts: a slot for your own actions on the left of the lower row, with the count, microphone, and send on the right. */
 export const WithActions: StoryObj<Args> = {
   args: {
     maxLength: 200,
@@ -249,13 +248,10 @@ export const WithActions: StoryObj<Args> = {
         <AgentComposerInput placeholder={args.placeholder} className="px-1" />
         <div className="flex items-center justify-between gap-2">
           <AgentComposerActions>
-            <button
-              type="button"
-              aria-label="Attach file"
-              className="text-muted-foreground hover:text-foreground hover:bg-accent flex size-9 cursor-pointer items-center justify-center rounded-md"
-            >
-              <PlusIcon className="size-4" />
-            </button>
+            {/* A stand-in for your own controls, such as attachments or a mode switch */}
+            <div className="text-muted-foreground flex h-9 items-center rounded-md border border-dashed px-3 text-xs">
+              Your actions
+            </div>
           </AgentComposerActions>
           <AgentComposerActions className="gap-2">
             <AgentComposerCharacterCount />

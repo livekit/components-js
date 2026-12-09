@@ -61,13 +61,6 @@ export type SessionConnectOptions = {
     microphone?: {
       enabled?: boolean;
       publishOptions?: TrackPublishOptions;
-      /**
-       * If enabling the microphone fails (e.g. the user denied permission), connect anyway without it
-       * (listen-only) instead of failing the whole `start()`. The error is reported via the session's
-       * `MediaDevicesError` event. Defaults to false: a mic failure aborts `start()` (which then leaves
-       * the room, so no half-connected session is left behind).
-       */
-      optional?: boolean;
     };
     camera?: {
       enabled?: boolean;
@@ -582,27 +575,17 @@ export function useSessionCall(
           return room.connect(serverUrl, participantToken, roomConnectOptions);
         });
 
-        // Start microphone (with preconnect buffer) by default. This runs concurrently with connect.
-        let enableMicrophone: Promise<unknown> = tracks.microphone?.enabled
-          ? room.localParticipant.setMicrophoneEnabled(
-              true,
-              undefined,
-              tracks.microphone?.publishOptions ?? {},
-            )
-          : Promise.resolve();
-        // When the mic is optional, a failure to enable it (e.g. permission denied) is non-fatal:
-        // surface it and continue connecting listen-only, rather than aborting the whole start.
-        if (tracks.microphone?.optional) {
-          enableMicrophone = enableMicrophone.catch((error: unknown) => {
-            const err = error instanceof Error ? error : new Error(String(error));
-            log.warn('useSessionCall: microphone could not be enabled; connecting without it', err);
-            emitter.emit(SessionEvent.MediaDevicesError, err);
-          });
-        }
-
         await Promise.all([
           connect,
-          enableMicrophone,
+          // Start microphone (with preconnect buffer) by default. This runs concurrently with connect;
+          // if it fails (e.g. permission denied), the catch below tears the room back down.
+          tracks.microphone?.enabled
+            ? room.localParticipant.setMicrophoneEnabled(
+                true,
+                undefined,
+                tracks.microphone?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
           tracks.camera?.enabled
             ? room.localParticipant.setCameraEnabled(
                 true,
@@ -632,14 +615,7 @@ export function useSessionCall(
         signal?.removeEventListener('abort', onSignalAbort);
       }
     },
-    [
-      room,
-      waitUntilDisconnected,
-      tokenSourceFetch,
-      waitUntilConnected,
-      agent.waitUntilConnected,
-      emitter,
-    ],
+    [room, waitUntilDisconnected, tokenSourceFetch, waitUntilConnected, agent.waitUntilConnected],
   );
 
   const end = React.useCallback(async () => {

@@ -267,7 +267,8 @@ export function participantByIdentifierObserver(
   const additionalEvents = options.additionalEvents ?? allParticipantEvents;
   const matchesIdentifier = (participant: RemoteParticipant) => {
     let isMatch = true;
-    if (kind) {
+    // `ParticipantKind.STANDARD` is 0
+    if (kind !== undefined) {
       isMatch = isMatch && participant.kind === kind;
     }
     if (identity) {

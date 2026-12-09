@@ -14,12 +14,17 @@ export default {
     return <AgentAudioVisualizerRadial {...args} audioTrack={microphoneTrack} />;
   },
   args: {
+    motion: 'auto',
     size: 'lg',
     state: 'connecting',
     radius: undefined,
     color: undefined,
   },
   argTypes: {
+    motion: {
+      options: ['auto', 'full', 'calm', 'still'],
+      control: { type: 'radio' },
+    },
     size: {
       options: ['icon', 'sm', 'md', 'lg', 'xl'],
       control: { type: 'radio' },

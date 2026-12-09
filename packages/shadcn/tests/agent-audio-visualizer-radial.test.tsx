@@ -132,4 +132,25 @@ describe('normalizeVolumeBands', () => {
   it('pads an empty array with 0s', () => {
     expect(normalizeVolumeBands([], 3)).toEqual([0, 0, 0]);
   });
+
+  describe('motion', () => {
+    it('does not spin while thinking outside full motion', () => {
+      render(
+        <AgentAudioVisualizerRadial data-testid="radial-viz" state="thinking" motion="calm" />,
+      );
+      expect(screen.getByTestId('radial-viz').className).toContain('animate-none!');
+    });
+
+    it('keeps the thinking spin in full motion', () => {
+      render(
+        <AgentAudioVisualizerRadial data-testid="radial-viz" state="thinking" motion="full" />,
+      );
+      expect(screen.getByTestId('radial-viz').className).not.toContain('animate-none!');
+    });
+
+    it('does not pass the motion prop to the DOM', () => {
+      render(<AgentAudioVisualizerRadial data-testid="radial-viz" motion="still" />);
+      expect(screen.getByTestId('radial-viz')).not.toHaveAttribute('motion');
+    });
+  });
 });

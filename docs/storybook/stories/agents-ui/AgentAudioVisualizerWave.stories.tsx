@@ -14,6 +14,7 @@ export default {
     return <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} />;
   },
   args: {
+    motion: 'auto',
     size: 'xl',
     lineWidth: 2,
     state: 'connecting',
@@ -22,6 +23,10 @@ export default {
     colorShift: 0.3,
   },
   argTypes: {
+    motion: {
+      options: ['auto', 'full', 'calm', 'still'],
+      control: { type: 'radio' },
+    },
     size: {
       options: ['icon', 'sm', 'md', 'lg', 'xl'],
       control: { type: 'radio' },

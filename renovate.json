@@ -125,13 +125,14 @@
       "automerge": false
     },
     {
-      "matchPackageNames": ["/^@livekit//", "/^livekit-/"],
+      "description": "LiveKit packages and actions, the verwalter action among them",
+      "matchPackageNames": ["/^@livekit//", "/^livekit-/", "/^livekit//"],
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "LiveKit dependencies (non-major)",
       "schedule": ["at any time"]
     },
     {
-      "matchPackageNames": ["/^@livekit//", "/^livekit-/"],
+      "matchPackageNames": ["/^@livekit//", "/^livekit-/", "/^livekit//"],
       "minimumReleaseAge": "0 days"
     },
     {

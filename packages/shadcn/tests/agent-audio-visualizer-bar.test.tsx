@@ -173,4 +173,46 @@ describe('normalizeVolumeBands', () => {
   it('pads an empty array with 0s', () => {
     expect(normalizeVolumeBands([], 3)).toEqual([0, 0, 0]);
   });
+
+  describe('motion', () => {
+    const heights = (container: HTMLElement) =>
+      [...container.querySelectorAll<HTMLElement>('[data-lk-index]')].map((el) => el.style.height);
+
+    it('passes the resolved motion mode to the animator', async () => {
+      const { useAgentAudioVisualizerBarAnimator } =
+        await import('@/hooks/agents-ui/use-agent-audio-visualizer-bar');
+      render(<AgentAudioVisualizerBar state="listening" motion="still" />);
+      expect(useAgentAudioVisualizerBarAnimator).toHaveBeenLastCalledWith(
+        'listening',
+        expect.any(Number),
+        expect.any(Number),
+        'still',
+      );
+    });
+
+    it('scales voice-driven bar heights by motion mode', () => {
+      const loud = [1, 1, 1, 1, 1];
+      const full = render(
+        <AgentAudioVisualizerBar state="speaking" volumeBands={loud} motion="full" />,
+      );
+      expect(heights(full.container)).toEqual(Array(5).fill('100%'));
+      full.unmount();
+
+      const calm = render(
+        <AgentAudioVisualizerBar state="speaking" volumeBands={loud} motion="calm" />,
+      );
+      expect(heights(calm.container)).toEqual(Array(5).fill('44%'));
+      calm.unmount();
+
+      const still = render(
+        <AgentAudioVisualizerBar state="speaking" volumeBands={loud} motion="still" />,
+      );
+      expect(heights(still.container)).toEqual(Array(5).fill('20%'));
+    });
+
+    it('does not pass the motion prop to the DOM', () => {
+      render(<AgentAudioVisualizerBar data-testid="bar-viz" motion="calm" />);
+      expect(screen.getByTestId('bar-viz')).not.toHaveAttribute('motion');
+    });
+  });
 });

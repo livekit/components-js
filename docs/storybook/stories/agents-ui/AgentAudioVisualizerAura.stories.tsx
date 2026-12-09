@@ -22,12 +22,17 @@ export default {
     );
   },
   args: {
+    motion: 'auto',
     size: 'xl',
     color: '#1FD5F9',
     colorShift: 0.1,
     state: 'connecting',
   },
   argTypes: {
+    motion: {
+      options: ['auto', 'full', 'calm', 'still'],
+      control: { type: 'radio' },
+    },
     size: {
       options: ['icon', 'sm', 'md', 'lg', 'xl'],
       control: { type: 'radio' },

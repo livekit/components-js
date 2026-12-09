@@ -1,8 +1,4 @@
-import {
-  type TrackReferenceOrPlaceholder,
-  getTrackReferenceId,
-  mutedObserver,
-} from '@livekit/components-core';
+import { type TrackReferenceOrPlaceholder, mutedObserver } from '@livekit/components-core';
 import type { Participant, Track } from 'livekit-client';
 import * as React from 'react';
 import { useEnsureParticipant } from '../context';
@@ -42,10 +38,11 @@ export function useIsMuted(
     !!(ref.publication?.isMuted || p.getTrackPublication(ref.source)?.isMuted),
   );
 
+  const { participant, publication, source } = ref;
   React.useEffect(() => {
-    const listener = mutedObserver(ref).subscribe(setIsMuted);
+    const listener = mutedObserver({ participant, publication, source }).subscribe(setIsMuted);
     return () => listener.unsubscribe();
-  }, [getTrackReferenceId(ref)]);
+  }, [participant, publication, source]);
 
   return isMuted;
 }

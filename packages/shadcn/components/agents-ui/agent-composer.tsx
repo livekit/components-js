@@ -47,6 +47,11 @@ export interface AgentComposerLabels {
   connecting: string;
   /** The send button's accessible name. */
   send: string;
+  /**
+   * Read by screen readers when a message fails to send. Pass `''` to stay silent, such as when
+   * `onError` shows a toast that screen readers already read.
+   */
+  sendFailed: string;
   /** The microphone button's accessible name. */
   listen: string;
   /** Shown when the browser or the user blocked microphone access. */
@@ -64,6 +69,7 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
+  sendFailed: 'Message not sent',
   listen: 'Listen',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
@@ -116,6 +122,7 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     listening: labels.listening ?? defaultAgentComposerLabels.listening,
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
+    sendFailed: labels.sendFailed ?? defaultAgentComposerLabels.sendFailed,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
     microphoneUnavailable:
@@ -232,6 +239,12 @@ function AgentComposerRoot({
   Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const characterCountId = useId();
+  // Counts failed sends, so each one adds a new node to the live region and is read again
+  const [failedSends, setFailedSends] = useState(0);
+  const handleError = (error: unknown) => {
+    setFailedSends((count) => count + 1);
+    onError?.(error);
+  };
   const composer = useAgentComposer({
     onSend,
     value,
@@ -239,7 +252,7 @@ function AgentComposerRoot({
     onValueChange,
     disabled,
     maxLength,
-    onError,
+    onError: handleError,
     draftKey,
   });
   const labels = withDefaultLabels(labelsProp);
@@ -255,6 +268,7 @@ function AgentComposerRoot({
     if (canceled) return;
     // Keep focus in the input when the send button is clicked
     inputRef.current?.focus();
+    setFailedSends(0);
     composer.submit();
   };
 
@@ -302,6 +316,9 @@ function AgentComposerRoot({
             </AgentComposerField>
           ))}
       </Comp>
+      <div data-slot="agent-composer-status" role="status" className="sr-only">
+        {failedSends > 0 && labels.sendFailed && <span key={failedSends}>{labels.sendFailed}</span>}
+      </div>
     </AgentComposerContext.Provider>
   );
 }

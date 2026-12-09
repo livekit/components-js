@@ -142,6 +142,32 @@ describe('AgentComposer', () => {
     await act(async () => pending.resolve());
   });
 
+  it('tells screen readers when a message fails to send', async () => {
+    const user = userEvent.setup();
+    render(<AgentComposer onSend={() => Promise.reject(new Error('Network error'))} />);
+
+    await user.type(getInput(), 'Hi{Enter}');
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Message not sent');
+  });
+
+  it('stays silent about failed sends when sendFailed is empty', async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    render(
+      <AgentComposer
+        onSend={() => Promise.reject(new Error('Network error'))}
+        onError={onError}
+        labels={{ sendFailed: '' }}
+      />,
+    );
+
+    await user.type(getInput(), 'Hi{Enter}');
+
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
   it('puts the message back and reports the error when sending fails', async () => {
     const user = userEvent.setup();
     const error = new Error('Network error');

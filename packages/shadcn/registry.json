@@ -247,7 +247,7 @@
           "type": "registry:component"
         }
       ],
-      "dependencies": ["@livekit/components-react@^2.0.0", "lucide-react", "streamdown"],
+      "dependencies": ["@livekit/components-react@^2.0.0", "streamdown"],
       "registryDependencies": [
         "message-scroller",
         "message",

@@ -1,0 +1,13 @@
+---
+'@livekit/agents-ui': minor
+---
+
+Add `AgentComposerMicrophone`, which turns the session's microphone on so the agent can hear you.
+
+- It shows the microphone's level while it's on and changes the placeholder to "Listening…". It
+  shows a spinner while the microphone starts, and says when access is blocked or there's no
+  microphone.
+- With `onSend`, pass `listening`, `onListeningChange`, `microphoneTrack`, `microphonePending`, and
+  `microphoneError` to use it.
+- Without `onSend`, it hides when the participant can't publish audio.
+- `icons` replaces its icons, and `labels` its text.

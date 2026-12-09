@@ -5,9 +5,11 @@ import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 import * as controlBarHooks from '@/hooks/agents-ui/use-agent-control-bar';
 
 const sendMock = vi.fn();
+const sessionMock = { isConnected: false };
 
 vi.mock('@livekit/components-react', () => ({
   useChat: () => ({ send: sendMock }),
+  useSessionContext: () => sessionMock,
 }));
 
 vi.mock('@/hooks/agents-ui/use-agent-control-bar', () => ({
@@ -84,6 +86,7 @@ vi.mock('motion/react', () => ({
 describe('AgentControlBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionMock.isConnected = false;
   });
 
   it('renders expected controls by default', () => {
@@ -119,6 +122,23 @@ describe('AgentControlBar', () => {
   });
 
   it('disables disconnect when not connected', () => {
+    render(<AgentControlBar isConnected={false} />);
+    expect(screen.getByTestId('disconnect-button')).toHaveAttribute('data-disabled', 'true');
+  });
+
+  it('enables disconnect when the session is connected', () => {
+    sessionMock.isConnected = true;
+    render(<AgentControlBar />);
+    expect(screen.getByTestId('disconnect-button')).toHaveAttribute('data-disabled', 'false');
+  });
+
+  it('disables disconnect when the session is not connected', () => {
+    render(<AgentControlBar />);
+    expect(screen.getByTestId('disconnect-button')).toHaveAttribute('data-disabled', 'true');
+  });
+
+  it('prefers isConnected over the session', () => {
+    sessionMock.isConnected = true;
     render(<AgentControlBar isConnected={false} />);
     expect(screen.getByTestId('disconnect-button')).toHaveAttribute('data-disabled', 'true');
   });

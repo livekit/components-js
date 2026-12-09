@@ -6,7 +6,7 @@ import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
   isChatOpen: boolean;
-  isConnected: boolean;
+  isConnected?: boolean;
   'controls.microphone': boolean;
   'controls.camera': boolean;
   'controls.screenShare': boolean;
@@ -36,7 +36,6 @@ export default {
   args: {
     variant: 'livekit',
     isChatOpen: false,
-    isConnected: true,
     'controls.microphone': true,
     'controls.camera': true,
     'controls.screenShare': true,

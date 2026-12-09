@@ -61,6 +61,13 @@ export type SessionConnectOptions = {
     microphone?: {
       enabled?: boolean;
       publishOptions?: TrackPublishOptions;
+      /**
+       * If enabling the microphone fails (e.g. the user denied permission), connect anyway without it
+       * (listen-only) instead of failing the whole `start()`. The error is reported via the session's
+       * `MediaDevicesError` event. Defaults to false: a mic failure aborts `start()` (which then leaves
+       * the room, so no half-connected session is left behind).
+       */
+      optional?: boolean;
     };
     camera?: {
       enabled?: boolean;
@@ -560,49 +567,79 @@ export function useSessionCall(
       };
       room.once(RoomEvent.Disconnected, onDisconnected);
 
-      let tokenDispatchesAgent = false;
-      await Promise.all([
-        tokenSourceFetch().then(({ serverUrl, participantToken }) => {
+      // `start()` is atomic: it either fully connects, or leaves nothing behind. If any step below
+      // fails (notably a denied microphone permission, which used to reject while the room stayed
+      // joined — a half-connected session with no agent), disconnect the room before rethrowing.
+      try {
+        let tokenDispatchesAgent = false;
+
+        const connect = tokenSourceFetch().then(({ serverUrl, participantToken }) => {
           const participantTokenPayload = decodeTokenPayload(participantToken);
           const participantTokenAgentDispatchCount =
             participantTokenPayload.roomConfig?.agents?.length ?? 0;
           tokenDispatchesAgent = participantTokenAgentDispatchCount > 0;
 
           return room.connect(serverUrl, participantToken, roomConnectOptions);
-        }),
+        });
 
-        // Start microphone (with preconnect buffer) by default
-        tracks.microphone?.enabled
+        // Start microphone (with preconnect buffer) by default. This runs concurrently with connect.
+        let enableMicrophone: Promise<unknown> = tracks.microphone?.enabled
           ? room.localParticipant.setMicrophoneEnabled(
               true,
               undefined,
               tracks.microphone?.publishOptions ?? {},
             )
-          : Promise.resolve(),
-        tracks.camera?.enabled
-          ? room.localParticipant.setCameraEnabled(
-              true,
-              undefined,
-              tracks.camera?.publishOptions ?? {},
-            )
-          : Promise.resolve(),
-        tracks.screenShare?.enabled
-          ? room.localParticipant.setScreenShareEnabled(
-              true,
-              undefined,
-              tracks.screenShare?.publishOptions ?? {},
-            )
-          : Promise.resolve(),
-      ]);
+          : Promise.resolve();
+        // When the mic is optional, a failure to enable it (e.g. permission denied) is non-fatal:
+        // surface it and continue connecting listen-only, rather than aborting the whole start.
+        if (tracks.microphone?.optional) {
+          enableMicrophone = enableMicrophone.catch((error: unknown) => {
+            const err = error instanceof Error ? error : new Error(String(error));
+            log.warn('useSessionCall: microphone could not be enabled; connecting without it', err);
+            emitter.emit(SessionEvent.MediaDevicesError, err);
+          });
+        }
 
-      await waitUntilConnected(signal);
-      if (tokenDispatchesAgent) {
-        await agent.waitUntilConnected(signal);
+        await Promise.all([
+          connect,
+          enableMicrophone,
+          tracks.camera?.enabled
+            ? room.localParticipant.setCameraEnabled(
+                true,
+                undefined,
+                tracks.camera?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
+          tracks.screenShare?.enabled
+            ? room.localParticipant.setScreenShareEnabled(
+                true,
+                undefined,
+                tracks.screenShare?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
+        ]);
+
+        await waitUntilConnected(signal);
+        if (tokenDispatchesAgent) {
+          await agent.waitUntilConnected(signal);
+        }
+      } catch (error) {
+        // Tear down a partial connection so a failed start never strands a joined room. The caller's
+        // own abort is already handled by `onSignalAbort`; this covers every other failure path.
+        await room.disconnect().catch(() => {});
+        throw error;
+      } finally {
+        signal?.removeEventListener('abort', onSignalAbort);
       }
-
-      signal?.removeEventListener('abort', onSignalAbort);
     },
-    [room, waitUntilDisconnected, tokenSourceFetch, waitUntilConnected, agent.waitUntilConnected],
+    [
+      room,
+      waitUntilDisconnected,
+      tokenSourceFetch,
+      waitUntilConnected,
+      agent.waitUntilConnected,
+      emitter,
+    ],
   );
 
   const end = React.useCallback(async () => {

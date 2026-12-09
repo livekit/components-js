@@ -15,11 +15,7 @@
         }
       ],
 
-      "dependencies": [
-        "@livekit/components-react",
-        "class-variance-authority",
-        "lucide-react"
-      ],
+      "dependencies": ["@livekit/components-react", "class-variance-authority", "lucide-react"],
       "registryDependencies": ["button"]
     },
     {
@@ -138,11 +134,7 @@
           "type": "registry:hook"
         }
       ],
-      "dependencies": [
-        "livekit-client",
-        "@livekit/components-react",
-        "class-variance-authority"
-      ],
+      "dependencies": ["livekit-client", "@livekit/components-react", "class-variance-authority"],
       "registryDependencies": ["utils"]
     },
     {
@@ -164,11 +156,7 @@
           "type": "registry:hook"
         }
       ],
-      "dependencies": [
-        "livekit-client",
-        "@livekit/components-react",
-        "class-variance-authority"
-      ],
+      "dependencies": ["livekit-client", "@livekit/components-react", "class-variance-authority"],
       "registryDependencies": ["utils"]
     },
     {
@@ -263,11 +251,7 @@
           "type": "registry:hook"
         }
       ],
-      "dependencies": [
-        "livekit-client",
-        "@livekit/components-react",
-        "class-variance-authority"
-      ],
+      "dependencies": ["livekit-client", "@livekit/components-react", "class-variance-authority"],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
     },
     {
@@ -289,11 +273,7 @@
           "type": "registry:hook"
         }
       ],
-      "dependencies": [
-        "livekit-client",
-        "@livekit/components-react",
-        "class-variance-authority"
-      ],
+      "dependencies": ["livekit-client", "@livekit/components-react", "class-variance-authority"],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
     },
     {
@@ -379,12 +359,7 @@
         "@agents-ui/start-audio-button",
         "@agents-ui/agent-session-view-01"
       ],
-      "dependencies": [
-        "@livekit/components-react",
-        "livekit-client",
-        "motion",
-        "lucide-react"
-      ],
+      "dependencies": ["@livekit/components-react", "livekit-client", "motion", "lucide-react"],
       "categories": ["agents", "blocks"]
     },
     {

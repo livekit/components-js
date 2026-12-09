@@ -16,7 +16,7 @@
       ],
 
       "dependencies": [
-        "@livekit/components-react@^2.0.0",
+        "@livekit/components-react",
         "class-variance-authority",
         "lucide-react"
       ],
@@ -34,8 +34,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority",
         "lucide-react"
       ],
@@ -53,8 +53,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority",
         "lucide-react"
       ],
@@ -76,8 +76,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority",
         "motion",
         "lucide-react"
@@ -112,8 +112,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority",
         "lucide-react"
       ],
@@ -139,8 +139,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority"
       ],
       "registryDependencies": ["utils"]
@@ -165,8 +165,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority"
       ],
       "registryDependencies": ["utils"]
@@ -182,7 +182,7 @@
           "type": "registry:component"
         }
       ],
-      "dependencies": ["@livekit/components-react@^2.0.0"]
+      "dependencies": ["@livekit/components-react"]
     },
     {
       "name": "start-audio-button",
@@ -195,7 +195,7 @@
           "type": "registry:component"
         }
       ],
-      "dependencies": ["livekit-client@^2.0.0", "@livekit/components-react@^2.0.0"],
+      "dependencies": ["livekit-client", "@livekit/components-react"],
       "registryDependencies": ["button"]
     },
     {
@@ -223,7 +223,7 @@
           "type": "registry:component"
         }
       ],
-      "dependencies": ["@livekit/components-react@^2.0.0", "streamdown"],
+      "dependencies": ["@livekit/components-react", "streamdown"],
       "registryDependencies": [
         "message-scroller",
         "message",
@@ -264,8 +264,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority"
       ],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
@@ -290,8 +290,8 @@
         }
       ],
       "dependencies": [
-        "livekit-client@^2.0.0",
-        "@livekit/components-react@^2.0.0",
+        "livekit-client",
+        "@livekit/components-react",
         "class-variance-authority"
       ],
       "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
@@ -345,7 +345,7 @@
         "@agents-ui/agent-audio-visualizer-radial",
         "@agents-ui/agent-audio-visualizer-wave"
       ],
-      "dependencies": ["@livekit/components-react@^2.0.0", "livekit-client@^2.0.0", "motion"],
+      "dependencies": ["@livekit/components-react", "livekit-client", "motion"],
       "categories": ["agents", "blocks"]
     },
     {
@@ -380,8 +380,8 @@
         "@agents-ui/agent-session-view-01"
       ],
       "dependencies": [
-        "@livekit/components-react@^2.0.0",
-        "livekit-client@^2.0.0",
+        "@livekit/components-react",
+        "livekit-client",
         "motion",
         "lucide-react"
       ],

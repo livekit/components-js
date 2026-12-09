@@ -1,7 +1,6 @@
 import {
   type TrackReferenceOrPlaceholder,
   setupTrackMutedIndicator,
-  getTrackReferenceId,
 } from '@livekit/components-core';
 import * as React from 'react';
 import { useEnsureTrackRef } from '../context';
@@ -27,9 +26,10 @@ export function useTrackMutedIndicator(
 ): TrackMutedIndicatorReturnType {
   const trackReference = useEnsureTrackRef(trackRef);
 
+  const { participant, publication, source } = trackReference;
   const { className, mediaMutedObserver } = React.useMemo(
-    () => setupTrackMutedIndicator(trackReference),
-    [getTrackReferenceId(trackReference)],
+    () => setupTrackMutedIndicator({ participant, publication, source }),
+    [participant, publication, source],
   );
 
   const isMuted = useObservableState(

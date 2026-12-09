@@ -160,6 +160,72 @@ function markSeen(seen: Set<ThreadMessage['id']>, id: ThreadMessage['id']) {
   return true;
 }
 
+/** Compare two A2A sequence numbers (int64, so they may arrive as decimal strings) via BigInt, so a
+ * value past `Number.MAX_SAFE_INTEGER` still orders correctly. Falls back to a numeric compare if a
+ * value isn't a valid integer (it always should be for a real `seq`). */
+function compareSeq(a: number | string, b: number | string): number {
+  try {
+    const an = BigInt(a);
+    const bn = BigInt(b);
+    return an < bn ? -1 : an > bn ? 1 : 0;
+  } catch {
+    return Number(a) - Number(b);
+  }
+}
+
+/**
+ * Order two thread messages.
+ *
+ * History items carry a server-assigned, monotonic, per-partition sequence number (`seq`); live
+ * messages (voice transcripts, a just-sent chat message, a streaming reply) do NOT. We order by the
+ * best signal available:
+ *
+ * - Both have `seq` and share a `partition` → compare `seq`: the canonical server order.
+ * - Both have `seq` but in different partitions → `seq` isn't comparable across partitions, so compare
+ *   the server-assigned `timestamp` (both are server clocks, so mutually comparable), then `id`.
+ * - Either lacks `seq` → fall back to the time each was first received (see below). History (has `seq`)
+ *   sorts before live (no `seq`), since loaded history is always older than what arrives live.
+ *
+ * The first-received fallback for live messages is deliberate (PR #1229): a live transcript is
+ * timestamped by the server while a live chat message is timestamped by the client, and on some
+ * platforms (e.g. React Native) those clocks drift enough that the messages' own `timestamp`s can't be
+ * compared. Ordering live messages by when the client first saw them sidesteps that. `seq` — which did
+ * not exist on the message type when #1229 was written — is the canonical server order #1229 wanted,
+ * and it exists on exactly the (history) messages this matters for, so we use it there and keep the
+ * arrival-time workaround only where it's still needed.
+ */
+function compareThreadMessages(
+  a: ThreadMessage,
+  b: ThreadMessage,
+  firstReceived: Map<ThreadMessage['id'], Date>,
+): number {
+  const aHasSeq = typeof a.seq !== 'undefined';
+  const bHasSeq = typeof b.seq !== 'undefined';
+
+  if (aHasSeq && bHasSeq) {
+    if (a.partition === b.partition) {
+      return compareSeq(a.seq!, b.seq!);
+    }
+    if (a.timestamp !== b.timestamp) {
+      return a.timestamp - b.timestamp;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  }
+
+  // History (has seq) sorts ahead of live (no seq).
+  if (aHasSeq !== bHasSeq) {
+    return aHasSeq ? -1 : 1;
+  }
+
+  // Both are live: order by when each was first received (the #1229 clock-drift workaround).
+  const aFirst = firstReceived.get(a.id);
+  const bFirst = firstReceived.get(b.id);
+  if (typeof aFirst === 'undefined' || typeof bFirst === 'undefined') {
+    return 0;
+  }
+  return aFirst.getTime() - bFirst.getTime();
+}
+
 /**
  * Internal hook used by `useThread` to own the thread's message state. Modeled on
  * `useAgentTimeoutIdStore`: it returns a stable set of operations plus a snapshot of the state, which
@@ -181,21 +247,16 @@ export function useThreadMessageStore(): ThreadMessageStore {
 
   const [messages, setMessages] = React.useState<Array<ThreadMessage>>([]);
 
-  // Publish the map as a list sorted by first-received time, then emit MessageReceived for the ids
-  // seen for the first time in this commit.
+  // Publish the map as a sorted list (history by server `seq`, live messages by first-received time —
+  // see `compareThreadMessages`), then emit MessageReceived for the ids seen for the first time here.
   const commit = React.useCallback(
     (newlySeenIds: Array<ThreadMessage['id']>) => {
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
 
-      const sorted = Array.from(map.values()).sort((a, b) => {
-        const aFirst = firstReceived.get(a.id);
-        const bFirst = firstReceived.get(b.id);
-        if (typeof aFirst === 'undefined' || typeof bFirst === 'undefined') {
-          return 0;
-        }
-        return aFirst.getTime() - bFirst.getTime();
-      });
+      const sorted = Array.from(map.values()).sort((a, b) =>
+        compareThreadMessages(a, b, firstReceived),
+      );
       setMessages(sorted);
 
       for (const id of newlySeenIds) {
@@ -244,11 +305,11 @@ export function useThreadMessageStore(): ThreadMessageStore {
 
   const prependMessages = React.useCallback(
     (incoming: Array<ThreadMessage>) => {
-      console.log('INCOMING', incoming);
       const map = messagesMapRef.current;
       const firstReceived = firstReceivedTimeMapRef.current;
 
       // New ids get first-received times just before the store's earliest, keeping their given order.
+      // (For history items this is only a fallback: they carry `seq`, which drives their order.)
       const newMessages = incoming.filter((message) => !map.has(message.id));
       let earliest = Date.now();
       for (const time of firstReceived.values()) {

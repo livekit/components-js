@@ -3,9 +3,42 @@ import { renderHook, act } from '@testing-library/react';
 import type { ReceivedMessage } from '@livekit/components-core';
 import { useThreadMessageStore, MessagesEvent } from './useThreadMessageStore';
 import { ThreadMessageSendError } from './ThreadMessageSendError';
+import type { ThreadMessage } from '../thread-client/thread-message';
 
 function msg(id: string, message: string): ReceivedMessage {
   return { id, timestamp: Date.now(), message } as ReceivedMessage;
+}
+
+/** A history item: carries a server-assigned `seq` (and optionally a `partition` / server timestamp). */
+function histMsg(
+  id: string,
+  seq: number | string,
+  opts?: { partition?: string; timestamp?: number },
+): ThreadMessage {
+  return {
+    type: 'text',
+    id,
+    seq,
+    timestamp: opts?.timestamp ?? 0,
+    text: id,
+    role: 'assistant',
+    modality: 'text',
+    status: 'complete',
+    ...(opts?.partition ? { partition: opts.partition } : {}),
+  } as ThreadMessage;
+}
+
+/** A live message (voice transcript / just-sent chat / streaming reply): no `seq`. */
+function liveMsg(id: string): ThreadMessage {
+  return {
+    type: 'text',
+    id,
+    timestamp: Date.now(),
+    text: id,
+    role: 'user',
+    modality: 'text',
+    status: 'complete',
+  } as ThreadMessage;
 }
 
 describe('useThreadMessageStore', () => {
@@ -123,6 +156,60 @@ describe('useThreadMessageStore', () => {
 
     act(() => result.current.replaceMessages([]));
     expect(result.current.messages).toEqual([]);
+  });
+
+  test('orders history messages by server seq, regardless of insertion order', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    // Insert out of seq order; the stored order follows `seq`, not arrival.
+    act(() => result.current.upsertMessages([histMsg('c', 3), histMsg('a', 1), histMsg('b', 2)]));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('compares seq as an int64 past Number.MAX_SAFE_INTEGER', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    const big = '9007199254740993'; // MAX_SAFE_INTEGER (…991) + 2
+    const bigger = '9007199254740994';
+    act(() => result.current.upsertMessages([histMsg('y', bigger), histMsg('x', big)]));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['x', 'y']);
+  });
+
+  test('history sorts ahead of live messages', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    act(() => result.current.upsertMessage(liveMsg('live')));
+    act(() => result.current.upsertMessages([histMsg('h1', 1), histMsg('h2', 2)]));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['h1', 'h2', 'live']);
+  });
+
+  test('a message reorders from its arrival slot to its seq slot once it gains a seq (gap 34)', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    // Seen live, so ordered by arrival.
+    act(() => result.current.upsertMessages([liveMsg('a'), liveMsg('b'), liveMsg('c')]));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+    // A refresh re-fetches them as history with seqs in the opposite order; seq now governs, with no
+    // dependence on when each was first received.
+    act(() => result.current.replaceMessages([histMsg('c', 1), histMsg('b', 2), histMsg('a', 3)]));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  test('messages without seq keep first-received ordering (the PR #1229 workaround)', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    act(() => result.current.upsertMessage(liveMsg('first')));
+    act(() => result.current.upsertMessage(liveMsg('second')));
+    act(() => result.current.upsertMessage(liveMsg('third')));
+    expect(result.current.messages.map((m) => m.id)).toEqual(['first', 'second', 'third']);
+  });
+
+  test('history in different partitions falls back to server timestamp', () => {
+    const { result } = renderHook(() => useThreadMessageStore());
+    act(() =>
+      result.current.upsertMessages([
+        histMsg('p2', 1, { partition: 'B', timestamp: 200 }),
+        histMsg('p1', 5, { partition: 'A', timestamp: 100 }),
+      ]),
+    );
+    // seq alone would order p2(1) before p1(5), but seq isn't comparable across partitions, so the
+    // server timestamps decide: p1(100) before p2(200).
+    expect(result.current.messages.map((m) => m.id)).toEqual(['p1', 'p2']);
   });
 
   test('clearQueuedSends rejects and removes every queued send', async () => {

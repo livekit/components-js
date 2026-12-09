@@ -280,7 +280,6 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       let restingState: ThreadTextAgentState = 'idle';
       let failureReason: string | null = null;
       let failureCause: unknown = undefined;
-      let failureCode: string | undefined = undefined;
       let canceled = false;
       try {
         for await (const item of stream) {
@@ -328,7 +327,6 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
                 const failure = item.failure;
                 failureReason = failure?.message ?? 'The agent was unable to complete the request.';
                 failureCause = failure;
-                failureCode = failure?.code;
                 break;
               }
             }
@@ -376,10 +374,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         throw cancelError();
       }
       if (failureReason) {
-        throw new ThreadMessageSendError('failed', failureReason, {
-          cause: failureCause,
-          code: failureCode,
-        });
+        throw new ThreadMessageSendError('failed', failureReason, { cause: failureCause });
       }
       return userMessage;
     },

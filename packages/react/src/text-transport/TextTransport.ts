@@ -20,14 +20,6 @@ export const A2A_AGENTS_EXTENSION_URI = 'https://livekit.io/a2a/ext/agents/v1';
 const A2A_CANCEL_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/reason`;
 
 /**
- * The metadata key, on a terminal `failed` status update's message, a machine-readable failure reason
- * code may be set under (a string, e.g. `thread-not-found`). The LiveKit agent currently reports
- * failures as text only (no metadata code), so this is usually absent — it's forwarded as
- * {@link TextTurnFailure.code} when present.
- */
-const A2A_FAILURE_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/error`;
-
-/**
  * Overrides the base URL of the A2A interface, which is otherwise built from the token (see
  * {@link agentEndpointUrl}): a URL, or a callback building one from the project id (the first DNS
  * label of the credentials' `serverUrl`). `/v1` is appended to it. Only needed to reach something
@@ -108,7 +100,6 @@ type A2aMessage = {
   contextId?: string;
   role?: string;
   parts?: Array<A2aPart>;
-  metadata?: Record<string, unknown>;
 };
 
 type A2aArtifact = {
@@ -189,38 +180,20 @@ function joinTextParts(message: A2aMessage | undefined): string {
 
 /**
  * Build the {@link TextTurnFailure} for a `failed`/`rejected` turn from the stream frame's terminal
- * status update: the status message's text becomes `message`, and a machine-readable `code` is pulled
- * from that message's metadata if the agent set one (see {@link A2A_FAILURE_REASON_KEY}). Returns
- * `undefined` when there's nothing to report (so the caller falls back to a generic message).
+ * status update: the status message's text becomes `message`. Returns `undefined` when there's nothing
+ * to report (so the caller falls back to a generic message).
  */
 function extractTurnFailure(response: A2aStreamResponse): TextTurnFailure | undefined {
-  const statusMessage = response.statusUpdate?.status?.message;
-  const message = joinTextParts(statusMessage);
-  const rawCode = statusMessage?.metadata?.[A2A_FAILURE_REASON_KEY];
-  const code = typeof rawCode === 'string' && rawCode.length > 0 ? rawCode : undefined;
-  if (!message && !code) {
-    return undefined;
-  }
-  const failure: TextTurnFailure = {};
-  if (message) {
-    failure.message = message;
-  }
-  if (code) {
-    failure.code = code;
-  }
-  return failure;
+  const message = joinTextParts(response.statusUpdate?.status?.message);
+  return message ? { message } : undefined;
 }
 
 /**
  * Why a text turn ended in `failed`: the agent's explanation, pulled from the terminal status update's
- * message. `message` is the human-readable text (e.g. "thread-not-found", or a sentence); `code` is a
- * machine-readable reason, if the agent sent one in the status message's metadata (see
- * {@link A2A_FAILURE_REASON_KEY}). The LiveKit agent currently reports failures as text only, so `code`
- * is usually absent.
+ * message text (e.g. "thread-not-found", or a sentence).
  */
 export type TextTurnFailure = {
   message?: string;
-  code?: string;
 };
 
 /**

@@ -189,13 +189,13 @@ describe('useThreadMessages', () => {
     expect(result.current.thread.internal.textAgentState).toBe('idle');
   });
 
-  test('a failed turn surfaces the agent reason (message + code) on the error', async () => {
+  test('a failed turn surfaces the agent reason on the error', async () => {
     const tt = {
       requestMessageStream: vi.fn(async function* () {
         yield {
           kind: 'taskState',
           state: 'failed',
-          failure: { message: 'The thread has expired.', code: 'thread-not-found' },
+          failure: { message: 'The thread has expired.' },
         };
       }),
       disconnect: vi.fn(async () => {}),
@@ -212,8 +212,7 @@ describe('useThreadMessages', () => {
         name: 'ThreadMessageSendError',
         reason: 'failed',
         message: 'The thread has expired.',
-        code: 'thread-not-found',
-        cause: { message: 'The thread has expired.', code: 'thread-not-found' },
+        cause: { message: 'The thread has expired.' },
       });
     });
     await waitFor(() =>

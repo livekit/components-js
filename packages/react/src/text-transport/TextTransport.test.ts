@@ -297,42 +297,6 @@ describe('TextTransport.requestMessageStream', () => {
     });
   });
 
-  test('a failed turn forwards a machine-readable code from the status message metadata', async () => {
-    mockSseStream([
-      {
-        statusUpdate: {
-          taskId: 'AST_T',
-          contextId: 'AT_1',
-          status: {
-            state: 'TASK_STATE_FAILED',
-            message: {
-              messageId: 'msg_err',
-              role: 'ROLE_AGENT',
-              parts: [{ text: 'The thread has expired.' }],
-              metadata: { 'https://livekit.io/a2a/ext/agents/v1/error': 'thread-not-found' },
-            },
-          },
-        },
-      },
-    ]);
-    const transport = new TextTransport({
-      getCredentials: streamCredentials,
-      baseUrl: 'http://mock/agent',
-      threadId: 'AT_1',
-    });
-
-    const items: Array<import('./TextTransport').TextTurnStreamItem> = [];
-    for await (const item of await transport.requestMessageStream('hi')) {
-      items.push(item);
-    }
-    const failed = items.find((i) => i.kind === 'taskState' && i.state === 'failed');
-    expect(failed).toEqual({
-      kind: 'taskState',
-      state: 'failed',
-      failure: { message: 'The thread has expired.', code: 'thread-not-found' },
-    });
-  });
-
   test('a non-failed task state carries no failure field', async () => {
     mockSseStream([
       {

@@ -640,3 +640,105 @@ describe('useThreadMessages send queue', () => {
     await waitFor(() => expect(result.current.isSending).toBe(false));
   });
 });
+
+describe('useThreadMessages cancel reporting', () => {
+  const hasText = (messages: Array<ThreadMessage>, text: string) =>
+    messages.some((m) => 'text' in m && m.text === text);
+
+  /** A turn that streams `submitted` (so the agent has accepted it), then blocks until aborted. */
+  function acceptedThenGatedTransport() {
+    const requestMessageStream = vi.fn(
+      async (_message: string, opts?: { signal?: AbortSignal }) => {
+        const signal = opts?.signal;
+        const gate = new Promise<void>((_, reject) => {
+          const abort = () => reject(new DOMException('aborted', 'AbortError'));
+          if (signal?.aborted) abort();
+          else signal?.addEventListener('abort', abort);
+        });
+        return (async function* () {
+          yield { kind: 'taskState', state: 'submitted' };
+          await gate;
+        })();
+      },
+    );
+    return { requestMessageStream, disconnect: vi.fn(async () => {}) };
+  }
+
+  /** A turn that yields no task state at all until aborted (the agent never accepted it). */
+  function neverAcceptedTransport() {
+    const requestMessageStream = vi.fn(
+      async (_message: string, opts?: { signal?: AbortSignal }) => {
+        const signal = opts?.signal;
+        const gate = new Promise<void>((_, reject) => {
+          const abort = () => reject(new DOMException('aborted', 'AbortError'));
+          if (signal?.aborted) abort();
+          else signal?.addEventListener('abort', abort);
+        });
+        return (async function* () {
+          await gate;
+          yield { kind: 'taskState', state: 'completed' };
+        })();
+      },
+    );
+    return { requestMessageStream, disconnect: vi.fn(async () => {}) };
+  }
+
+  test('a canceled send reports accepted:true and keeps the turn once the agent accepted it', async () => {
+    const tt = acceptedThenGatedTransport();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return { thread, messages: useThreadMessages(thread) };
+    });
+
+    const controller = new AbortController();
+    let p!: Promise<ThreadMessage>;
+    act(() => {
+      p = result.current.messages.send('A', { signal: controller.signal });
+    });
+    // Wait until the `submitted` state is processed — the agent has accepted the turn.
+    await waitFor(() =>
+      expect(result.current.thread.internal.textAgentState).toBe('task-submitted'),
+    );
+    expect(hasText(result.current.messages.messages, 'A')).toBe(true);
+
+    const rejection = expect(p).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+      accepted: true,
+    });
+    await act(async () => {
+      controller.abort(new Error('user canceled'));
+    });
+    await rejection;
+    // Accepted → the turn is kept (consistent with the agent's own history).
+    expect(hasText(result.current.messages.messages, 'A')).toBe(true);
+  });
+
+  test('a canceled send reports accepted:false and rolls the turn back when the agent never accepted it', async () => {
+    const tt = neverAcceptedTransport();
+    const { result } = renderHook(() => {
+      const thread = useFakeThread(tt);
+      return useThreadMessages(thread);
+    });
+
+    const controller = new AbortController();
+    let p!: Promise<ThreadMessage>;
+    act(() => {
+      p = result.current.send('A', { signal: controller.signal });
+    });
+    // The optimistic user message is in the store while the turn is in flight.
+    await waitFor(() => expect(hasText(result.current.messages, 'A')).toBe(true));
+
+    const rejection = expect(p).rejects.toMatchObject({
+      name: 'ThreadMessageSendError',
+      reason: 'canceled',
+      accepted: false,
+    });
+    await act(async () => {
+      controller.abort(new Error('user canceled'));
+    });
+    await rejection;
+    // Never accepted → the turn is rolled back, leaving the transcript as it was.
+    expect(hasText(result.current.messages, 'A')).toBe(false);
+  });
+});

@@ -147,10 +147,12 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 function cancelErrorFor(
   callerSignal: AbortSignal | undefined,
   threadActionSignal: AbortSignal,
+  accepted?: boolean,
 ): ThreadMessageSendError {
   if (threadActionSignal.aborted) {
     return new ThreadMessageSendError('thread-switched', 'The thread was switched.', {
       cause: threadActionSignal.reason,
+      accepted,
     });
   }
   const reason = callerSignal?.reason;
@@ -160,7 +162,7 @@ function cancelErrorFor(
       : reason instanceof Error
         ? reason.message
         : 'The message was canceled.';
-  return new ThreadMessageSendError('canceled', message, { cause: reason });
+  return new ThreadMessageSendError('canceled', message, { cause: reason, accepted });
 }
 
 /**
@@ -236,7 +238,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     async (
       message: string,
       signal: AbortSignal | undefined,
-      cancelError: () => ThreadMessageSendError,
+      cancelError: (accepted?: boolean) => ThreadMessageSendError,
     ): Promise<ThreadMessage> => {
       const userMessage: ThreadMessage = {
         type: 'text',
@@ -269,7 +271,8 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         // completed, so the agent never accepted the turn: roll the message back, then reject.
         if (isAbortError(err, signal)) {
           removeMessages([...turnMessageIds]);
-          throw cancelError();
+          // The POST never completed, so the agent never accepted the turn.
+          throw cancelError(taskAccepted);
         }
         const reason = err instanceof Error ? err.message : 'Failed to send message.';
         setTextAgentFailureReason(reason);
@@ -371,7 +374,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         if (!taskAccepted) {
           removeMessages([...turnMessageIds]);
         }
-        throw cancelError();
+        throw cancelError(taskAccepted);
       }
       if (failureReason) {
         throw new ThreadMessageSendError('failed', failureReason, { cause: failureCause });
@@ -396,7 +399,8 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       const signal = abortSignalAny(
         [options?.signal, threadActionSignal].filter((s): s is AbortSignal => Boolean(s)),
       );
-      const cancelError = () => cancelErrorFor(options?.signal, threadActionSignal);
+      const cancelError = (accepted?: boolean) =>
+        cancelErrorFor(options?.signal, threadActionSignal, accepted);
 
       // Take the thread's send pipeline. If a send is already in progress (from this or any other
       // consumer of the thread), queue this one rather than sending it in parallel: the returned promise

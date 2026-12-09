@@ -1,6 +1,7 @@
 /**
  * Why a `useThreadMessages().send()` was rejected:
- * - `canceled`: the `signal` passed to `send` was aborted.
+ * - `canceled`: the `signal` passed to `send` was aborted. See `accepted` to tell a send stopped
+ *   before anything ran from one stopped mid-turn.
  * - `discarded`: the send was still queued when `discardQueuedSend` dropped it.
  * - `thread-switched`: the app moved to another thread before the send finished.
  * - `failed`: the send itself failed: the request or the reply's stream errored, or the agent
@@ -21,13 +22,22 @@ export type ThreadMessageSendErrorReason = 'canceled' | 'discarded' | 'thread-sw
 export class ThreadMessageSendError extends Error {
   readonly reason: ThreadMessageSendErrorReason;
 
+  /**
+   * Whether the agent had accepted the turn when the send was canceled. Only set for `canceled` /
+   * `thread-switched`. `false` means it stopped before anything ran — the turn's optimistic messages
+   * were rolled back, so nothing from it remains in `messages`. `true` means it stopped mid-turn — the
+   * steps that finished before the stop are kept in `messages`. Undefined for other reasons.
+   */
+  readonly accepted?: boolean;
+
   constructor(
     reason: ThreadMessageSendErrorReason,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; accepted?: boolean },
   ) {
     super(message, options);
     this.name = 'ThreadMessageSendError';
     this.reason = reason;
+    this.accepted = options?.accepted;
   }
 }

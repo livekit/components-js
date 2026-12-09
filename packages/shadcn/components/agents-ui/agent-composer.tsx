@@ -173,7 +173,8 @@ export interface AgentComposerProps
   /**
    * Sends the message. The composer clears right away without waiting for it, and a message that
    * fails goes back in the composer. When omitted, messages go to the session's chat, and the
-   * composer is disabled until the session connects.
+   * composer is disabled until the session connects. Without `onSend`, render the composer inside
+   * `SessionProvider`, or it throws.
    */
   onSend?: UseAgentComposerProps['onSend'];
   /**
@@ -408,6 +409,9 @@ function SessionChatComposer({
  * Use `data-disabled` to style the disabled state, `data-over-limit` for a message longer than
  * `maxLength`, `data-listening` while the microphone is on, and `data-responding` while the agent
  * replies.
+ *
+ * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
+ * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
  *
  * @extends ComponentProps<'form'>
  *

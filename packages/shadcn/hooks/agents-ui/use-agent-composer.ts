@@ -3,7 +3,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 export interface UseAgentComposerProps {
   /**
    * Sends the message. The composer clears right away and doesn't wait for it. If it rejects, the
-   * message goes back in the composer, unless something new has been typed, and `onError` is called.
+   * message goes back in the composer, after any other failed message, unless something new has
+   * been typed, and `onError` is called.
    */
   onSend: (message: string) => void | Promise<void>;
   /** The text in the composer, when controlled. */
@@ -100,6 +101,8 @@ export function useAgentComposer({
   // The latest text, so a failed send can tell whether something new has been typed since
   const valueRef = useRef(value);
   valueRef.current = value;
+  // The text failed sends put back, so another failure can add to it rather than be lost
+  const restoredRef = useRef<string | null>(null);
 
   // Drafts load after mount, so the first render matches server-rendered HTML. A new `draftKey`
   // loads that conversation's draft, or clears the field if it has none.
@@ -137,8 +140,15 @@ export function useAgentComposer({
     Promise.resolve()
       .then(() => onSend(message))
       .catch((error: unknown) => {
-        // Put it back so it isn't lost, unless something new has been typed since
-        if (valueRef.current === '') setValue(message);
+        // Put it back so it isn't lost, after any other failed message, unless something new has
+        // been typed since
+        const current = valueRef.current;
+        if (current === '' || current === restoredRef.current) {
+          const next = current === '' ? message : `${current}\n${message}`;
+          valueRef.current = next;
+          restoredRef.current = next;
+          setValue(next);
+        }
         onError?.(error);
       });
   }, [canSubmit, message, onSend, onError, setValue]);

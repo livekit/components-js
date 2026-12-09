@@ -154,6 +154,23 @@ describe('AgentComposer', () => {
     expect(getInput()).toHaveValue('Hello');
   });
 
+  it('puts back every message that fails, in order', async () => {
+    const user = userEvent.setup();
+    const first = deferred();
+    const second = deferred();
+    const onSend = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<AgentComposer onSend={onSend} />);
+
+    await user.type(getInput(), 'First{Enter}');
+    await user.type(getInput(), 'Second{Enter}');
+    await act(async () => {
+      first.reject(new Error('Network error'));
+      second.reject(new Error('Network error'));
+    });
+
+    expect(getInput()).toHaveValue('First\nSecond');
+  });
+
   it('keeps anything typed since a message that fails', async () => {
     const user = userEvent.setup();
     const pending = deferred();

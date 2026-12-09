@@ -198,7 +198,8 @@ export interface AgentComposerProps
   /** Icons the composer's buttons show. */
   icons?: Partial<AgentComposerIcons>;
   /**
-   * Render as the child element instead of a `<form>`.
+   * Render as the child element instead of a `<form>`. The child must render a form, such as your
+   * own form component, or the send button can't submit.
    * @defaultValue false
    */
   asChild?: boolean;

@@ -21,7 +21,7 @@ import {
   useTrackToggle,
 } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
-import { ArrowUpIcon, LoaderIcon, MicIcon, MicOffIcon } from 'lucide-react';
+import { LoaderIcon, MicIcon, MicOffIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -87,7 +87,7 @@ export interface AgentComposerIcons {
 }
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
-  send: <ArrowUpIcon />,
+  send: <SendHorizontal />,
   microphone: <MicIcon />,
   microphonePending: <LoaderIcon className="animate-spin" />,
   microphoneError: <MicOffIcon />,

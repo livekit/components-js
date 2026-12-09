@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { useChat } from '@livekit/components-react';
+import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import { MessageSquareTextIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
@@ -159,9 +159,8 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   saveUserChoices?: boolean;
   /**
-   * Whether the agent is connected to a session.
-   *
-   * @default false
+   * Whether the session is connected. End call is disabled while it isn't.
+   * Defaults to the connection state of the session from `SessionProvider`.
    */
   isConnected?: boolean;
   /**
@@ -188,7 +187,6 @@ export interface AgentControlBarProps extends UseInputControlsProps {
  * ```tsx
  * <AgentControlBar
  *   variant="livekit"
- *   isConnected={true}
  *   onDisconnect={() => handleDisconnect()}
  *   controls={{
  *     microphone: true,
@@ -206,7 +204,7 @@ export function AgentControlBar({
   variant = 'default',
   controls,
   isChatOpen = false,
-  isConnected = false,
+  isConnected: isConnectedProp,
   saveUserChoices = true,
   onDisconnect,
   onDeviceError,
@@ -215,6 +213,8 @@ export function AgentControlBar({
   ...props
 }: AgentControlBarProps & ComponentProps<'div'>) {
   const { send } = useChat();
+  const session = useSessionContext();
+  const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
   const {

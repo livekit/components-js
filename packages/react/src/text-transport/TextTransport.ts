@@ -20,6 +20,14 @@ export const A2A_AGENTS_EXTENSION_URI = 'https://livekit.io/a2a/ext/agents/v1';
 const A2A_CANCEL_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/reason`;
 
 /**
+ * The metadata key, on a terminal `failed` status update's message, a machine-readable failure reason
+ * code may be set under (a string, e.g. `thread-not-found`). The LiveKit agent currently reports
+ * failures as text only (no metadata code), so this is usually absent — it's forwarded as
+ * {@link TextTurnFailure.code} when present.
+ */
+const A2A_FAILURE_REASON_KEY = `${A2A_AGENTS_EXTENSION_URI}/error`;
+
+/**
  * Overrides the base URL of the A2A interface, which is otherwise built from the token (see
  * {@link agentEndpointUrl}): a URL, or a callback building one from the project id (the first DNS
  * label of the credentials' `serverUrl`). `/v1` is appended to it. Only needed to reach something
@@ -100,6 +108,7 @@ type A2aMessage = {
   contextId?: string;
   role?: string;
   parts?: Array<A2aPart>;
+  metadata?: Record<string, unknown>;
 };
 
 type A2aArtifact = {
@@ -167,16 +176,67 @@ function normalizeTaskState(state: A2aTaskState): TextTurnState {
   }
 }
 
+/** Join an A2A message's text parts into one string (dropping empty/non-text parts). */
+function joinTextParts(message: A2aMessage | undefined): string {
+  return (message?.parts ?? [])
+    .filter(
+      (part): part is A2aPart & { text: string } =>
+        typeof part.text === 'string' && part.text.length > 0,
+    )
+    .map((part) => part.text)
+    .join('');
+}
+
+/**
+ * Build the {@link TextTurnFailure} for a `failed`/`rejected` turn from the stream frame's terminal
+ * status update: the status message's text becomes `message`, and a machine-readable `code` is pulled
+ * from that message's metadata if the agent set one (see {@link A2A_FAILURE_REASON_KEY}). Returns
+ * `undefined` when there's nothing to report (so the caller falls back to a generic message).
+ */
+function extractTurnFailure(response: A2aStreamResponse): TextTurnFailure | undefined {
+  const statusMessage = response.statusUpdate?.status?.message;
+  const message = joinTextParts(statusMessage);
+  const rawCode = statusMessage?.metadata?.[A2A_FAILURE_REASON_KEY];
+  const code = typeof rawCode === 'string' && rawCode.length > 0 ? rawCode : undefined;
+  if (!message && !code) {
+    return undefined;
+  }
+  const failure: TextTurnFailure = {};
+  if (message) {
+    failure.message = message;
+  }
+  if (code) {
+    failure.code = code;
+  }
+  return failure;
+}
+
+/**
+ * Why a text turn ended in `failed`: the agent's explanation, pulled from the terminal status update's
+ * message. `message` is the human-readable text (e.g. "thread-not-found", or a sentence); `code` is a
+ * machine-readable reason, if the agent sent one in the status message's metadata (see
+ * {@link A2A_FAILURE_REASON_KEY}). The LiveKit agent currently reports failures as text only, so `code`
+ * is usually absent.
+ */
+export type TextTurnFailure = {
+  message?: string;
+  code?: string;
+};
+
 /**
  * An item yielded while consuming a text turn ({@link TextTransport.requestMessageStream}): a message
  * (a {@link ThreadMessage}, always a `text` one) to upsert, a turn-state transition (so the caller can
  * reflect input-required / failed / completed, which the plain message stream can't express), or the
  * text of a `working` status update (`taskStatus`, such as "Checking the calendar."), which says what
  * the agent is doing rather than being part of the conversation.
+ *
+ * The `taskState` item is itself discriminated on `state`: only a `failed` transition carries
+ * `failure` (the agent's reason), so the detail is present exactly when there is one.
  */
 export type TextTurnStreamItem =
   | { kind: 'message'; message: ThreadMessage }
-  | { kind: 'taskState'; state: TextTurnState }
+  | { kind: 'taskState'; state: Exclude<TextTurnState, 'failed'> }
+  | { kind: 'taskState'; state: 'failed'; failure?: TextTurnFailure }
   | { kind: 'taskStatus'; text: string };
 
 type A2aStreamResponse = {
@@ -758,7 +818,14 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
     // input-required prompt's text is upserted before the paused state is signalled).
     const taskState = response.task?.status?.state ?? response.statusUpdate?.status?.state;
     if (taskState) {
-      yield { kind: 'taskState', state: normalizeTaskState(taskState) };
+      const state = normalizeTaskState(taskState);
+      if (state === 'failed') {
+        // Carry the agent's reason (the terminal status message) so the caller can say why it failed,
+        // instead of only a generic "couldn't complete the request".
+        yield { kind: 'taskState', state, failure: extractTurnFailure(response) };
+      } else {
+        yield { kind: 'taskState', state };
+      }
     }
 
     // TODO(text-mode): data parts (delegations/chat-ctx), interruptions, and directives are still

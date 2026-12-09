@@ -280,6 +280,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       let restingState: ThreadTextAgentState = 'idle';
       let failureReason: string | null = null;
       let failureCause: unknown = undefined;
+      let failureCode: string | undefined = undefined;
       let canceled = false;
       try {
         for await (const item of stream) {
@@ -321,9 +322,15 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
                 setTextAgentState('idle');
                 restingState = 'idle';
                 break;
-              case 'failed':
-                failureReason = 'The agent was unable to complete the request.';
+              case 'failed': {
+                // The agent reported it couldn't complete the turn. Surface its reason (the terminal
+                // status message) instead of a generic message, so `send()` rejects with why it failed.
+                const failure = item.failure;
+                failureReason = failure?.message ?? 'The agent was unable to complete the request.';
+                failureCause = failure;
+                failureCode = failure?.code;
                 break;
+              }
             }
             continue;
           }
@@ -369,7 +376,10 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         throw cancelError();
       }
       if (failureReason) {
-        throw new ThreadMessageSendError('failed', failureReason, { cause: failureCause });
+        throw new ThreadMessageSendError('failed', failureReason, {
+          cause: failureCause,
+          code: failureCode,
+        });
       }
       return userMessage;
     },

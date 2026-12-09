@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import * as React from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { TokenSource } from 'livekit-client';
 import { useThread, isUseThreadReturn, type ActiveCall } from './useThread';
 import { isUseSessionReturn } from './useSession';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
@@ -83,16 +84,41 @@ describe('useThread', () => {
     expect(result.current.threadId).toBe('AT_resume');
   });
 
-  test('throws a hard error when a fixed token source names no thread', async () => {
+  test('a fixed token source that names no thread settles to status error (not a render throw)', async () => {
     const source = fixedSource(); // a fixed token with no thread baked in
     let caught: Error | undefined;
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       React.createElement(ErrorBoundary, { onError: (e) => (caught = e) }, children);
 
-    renderHook(() => useThread(source, {}), { wrapper });
+    const { result } = renderHook(() => useThread(source, {}), { wrapper });
 
-    await waitFor(() => expect(caught).toBeDefined());
-    expect(caught?.message).toMatch(/no thread id/);
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.status === 'error' && result.current.error?.message).toMatch(
+      /no thread id/,
+    );
+    // It did not blank the page via a render throw.
+    expect(caught).toBeUndefined();
+  });
+
+  test('a rejected token source settles to status error instead of throwing during render', async () => {
+    // e.g. the page server refusing a saved thread that isn't this browser's (or is gone).
+    const source = TokenSource.custom(async () => {
+      throw new Error('thread refused');
+    });
+    let caught: Error | undefined;
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(ErrorBoundary, { onError: (e) => (caught = e) }, children);
+
+    const { result } = renderHook(() => useThread(source, {}), { wrapper });
+
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.status === 'error' && result.current.error?.message).toBe(
+      'thread refused',
+    );
+    expect(caught).toBeUndefined();
+    // The hook still returns its stable surface, so the app can recover rather than crash.
+    expect(result.current.textTransport).toBeDefined();
+    expect(result.current.internal.messageStore).toBeDefined();
   });
 });
 

@@ -94,11 +94,14 @@ export type ThreadTextAgentState =
  *   - `loading`: the initial credentials are being fetched and decoded for the thread id (`useThread`
  *     always does this on mount; the token is the source of truth for which thread this is).
  *   - `ready`: ready to send and receive.
+ *   - `error`: the credentials couldn't be fetched or decoded (e.g. the token source refused the
+ *     thread, or a fixed token carries no thread id). The error is on `error`; show a recoverable
+ *     message rather than crashing. See `UseThreadReturn`'s `error` variant.
  * History loading is reported separately, by `useThreadMessages().status`. (A future `creating` state
  * may cover a thread being created.)
  * @beta
  */
-export type ThreadStatus = 'loading' | 'ready';
+export type ThreadStatus = 'loading' | 'ready' | 'error';
 
 type ThreadStateCommon = {
   /** The active conversation/thread id (A2A `contextId`), or null before one is established. */
@@ -170,7 +173,9 @@ type ThreadStateCommon = {
 
 /** @beta */
 export type UseThreadReturn =
-  ({ status: 'loading' } & ThreadStateCommon) | ({ status: 'ready' } & ThreadStateCommon);
+  | ({ status: 'loading' } & ThreadStateCommon)
+  | ({ status: 'ready' } & ThreadStateCommon)
+  | ({ status: 'error'; error: Error | null } & ThreadStateCommon);
 
 /** @internal */
 export function isUseThreadReturn(value: unknown): value is UseThreadReturn {
@@ -467,8 +472,9 @@ export function useThread(
   );
 
   const [status, setStatus] = React.useState<ThreadStatus>('loading');
-  // A hard, unrecoverable credential/thread error (e.g. a fixed token source that carries no thread).
-  // Stored here and thrown at the end of render so a React error boundary can catch it.
+  // The credential/thread error behind `status: 'error'` (e.g. the token source refused the thread, or
+  // a fixed token carries no thread). Surfaced on the return rather than thrown, so a refused thread
+  // doesn't blank the page — the app can show a recoverable message, like other `status: 'error'` hooks.
   const [tokenError, setTokenError] = React.useState<Error | null>(null);
 
   // Read the latest credential fetch without depending on it: the fetch identity changes as the thread
@@ -483,6 +489,8 @@ export function useThread(
   React.useEffect(() => {
     let cancelled = false;
     setStatus('loading');
+    // Clear any prior error so a re-decode (new token source / requested thread) can recover.
+    setTokenError(null);
     void (async () => {
       try {
         const { participantToken } = await tokenSourceFetchRef.current();
@@ -499,7 +507,8 @@ export function useThread(
           setThreadId(decodedThreadId);
         } else if (!(tokenSource instanceof TokenSourceConfigurable)) {
           // A fixed token source with no thread baked in can't resolve a thread, and — unlike a
-          // configurable source — can't create one. Fail loudly rather than silently misbehave.
+          // configurable source — can't create one. Surface it as `status: 'error'` (via the catch)
+          // rather than silently misbehaving.
           throw new Error(
             'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
               'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
@@ -509,6 +518,7 @@ export function useThread(
       } catch (err) {
         if (!cancelled) {
           setTokenError(err instanceof Error ? err : new Error(String(err)));
+          setStatus('error');
         }
       }
     })();
@@ -599,12 +609,10 @@ export function useThread(
         return { ...common, status: 'loading' };
       case 'ready':
         return { ...common, status: 'ready' };
+      case 'error':
+        return { ...common, status: 'error', error: tokenError };
     }
-  }, [status, currentThreadId, textTransport, internal]);
+  }, [status, currentThreadId, textTransport, internal, tokenError]);
 
-  // Thrown after every hook has run (so hook order stays stable) — an error boundary can catch it.
-  if (tokenError) {
-    throw tokenError;
-  }
   return result;
 }

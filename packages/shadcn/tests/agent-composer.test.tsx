@@ -516,45 +516,12 @@ describe('AgentComposer', () => {
     expect(getInput()).toHaveAttribute('placeholder', 'Connecting…');
   });
 
-  describe('stopping a reply', () => {
-    it('turns the send button into a stop button while the agent replies', async () => {
-      const user = userEvent.setup();
-      const onStop = vi.fn();
-      render(<AgentComposer onSend={vi.fn()} responding onStop={onStop} />);
-
-      await user.click(screen.getByRole('button', { name: 'Stop' }));
-      expect(onStop).toHaveBeenCalledOnce();
-
-      await user.type(getInput(), 'Wait');
-      expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-      expect(getSubmit()).toBeEnabled();
-    });
-
-    it('keeps the send button without onStop', () => {
-      render(<AgentComposer onSend={vi.fn()} responding />);
-
-      expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-    });
-  });
-
   describe('icons', () => {
     const icon = (name: string) => <svg data-testid={name} />;
 
-    it('replaces the send and stop icons', async () => {
-      const user = userEvent.setup();
-      render(
-        <AgentComposer
-          onSend={vi.fn()}
-          responding
-          onStop={vi.fn()}
-          icons={{ send: icon('send'), stop: icon('stop') }}
-        />,
-      );
+    it('replaces the send icon', () => {
+      render(<AgentComposer onSend={vi.fn()} icons={{ send: icon('send') }} />);
 
-      expect(screen.getByRole('button', { name: 'Stop' })).toContainElement(
-        screen.getByTestId('stop'),
-      );
-      await user.type(getInput(), 'Hi');
       expect(getSubmit()).toContainElement(screen.getByTestId('send'));
     });
 
@@ -673,12 +640,6 @@ describe('AgentComposer', () => {
 
     expect(getSubmit()).toBeInTheDocument();
     expect(screen.getByText('0 of 10 characters')).toBeInTheDocument();
-  });
-
-  it('disables the stop button while the composer is disabled', () => {
-    render(<AgentComposer onSend={vi.fn()} responding onStop={vi.fn()} disabled />);
-
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
   });
 
   describe('microphone permission', () => {

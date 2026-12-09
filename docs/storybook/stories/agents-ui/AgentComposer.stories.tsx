@@ -73,11 +73,6 @@ function useMockChat({
     }, replyDelay);
   };
 
-  const stop = () => {
-    clearTimeout(replyTimeout.current);
-    setResponding(false);
-  };
-
   const send = async (message: string) => {
     await wait(sendDelay);
     if (failSend) throw new Error("Couldn't send");
@@ -88,7 +83,7 @@ function useMockChat({
     reply();
   };
 
-  return { messages, send, responding, stop };
+  return { messages, send, responding };
 }
 
 /**
@@ -136,7 +131,7 @@ const COMPOSER_CLASS_NAME =
   '*:data-[slot=agent-composer-field]:rounded-lg *:data-[slot=agent-composer-field]:border *:data-[slot=agent-composer-field]:border-input *:data-[slot=agent-composer-field]:p-2 *:data-[slot=agent-composer-field]:pl-3';
 
 function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, ...props }: Args) {
-  const { messages, send, responding, stop } = useMockChat({
+  const { messages, send, responding } = useMockChat({
     sendDelay,
     failSend,
     replyDelay,
@@ -156,8 +151,6 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
         microphoneTrack={microphone.track}
         microphonePending={microphone.pending}
         microphoneError={microphone.error}
-        responding={responding}
-        onStop={stop}
         {...props}
         onSend={send}
         className={COMPOSER_CLASS_NAME}
@@ -225,16 +218,6 @@ export const MaxLength: StoryObj<Args> = {
 export const Disabled: StoryObj<Args> = {
   args: {
     disabled: true,
-  },
-};
-
-/**
- * The agent takes a few seconds to reply. While it does, the send button becomes a stop button
- * until you start typing.
- */
-export const StopReply: StoryObj<Args> = {
-  args: {
-    replyDelay: 4000,
   },
 };
 

@@ -21,7 +21,7 @@ import {
   useTrackToggle,
 } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
-import { ArrowUpIcon, LoaderIcon, MicIcon, MicOffIcon, SquareIcon } from 'lucide-react';
+import { ArrowUpIcon, LoaderIcon, MicIcon, MicOffIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -47,8 +47,6 @@ export interface AgentComposerLabels {
   connecting: string;
   /** The send button's accessible name. */
   send: string;
-  /** The stop button's accessible name. */
-  stop: string;
   /** The microphone button's accessible name. */
   listen: string;
   /** Shown when the browser or the user blocked microphone access. */
@@ -66,7 +64,6 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
-  stop: 'Stop',
   listen: 'Listen',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
@@ -81,8 +78,6 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
 export interface AgentComposerIcons {
   /** The send button. */
   send: ReactNode;
-  /** The stop button, while the agent replies. */
-  stop: ReactNode;
   /** The microphone button. */
   microphone: ReactNode;
   /** The microphone button while the microphone starts or stops. */
@@ -93,7 +88,6 @@ export interface AgentComposerIcons {
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
   send: <ArrowUpIcon />,
-  stop: <SquareIcon className="size-3 fill-current" />,
   microphone: <MicIcon />,
   microphonePending: <LoaderIcon className="animate-spin" />,
   microphoneError: <MicOffIcon />,
@@ -103,7 +97,6 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
 function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentComposerIcons {
   return {
     send: icons.send ?? defaultAgentComposerIcons.send,
-    stop: icons.stop ?? defaultAgentComposerIcons.stop,
     microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
     microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
     microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
@@ -123,7 +116,6 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     listening: labels.listening ?? defaultAgentComposerLabels.listening,
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
-    stop: labels.stop ?? defaultAgentComposerLabels.stop,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
     microphoneUnavailable:
@@ -144,8 +136,6 @@ interface AgentComposerContextValue extends UseAgentComposerReturn {
   microphoneTrack?: MicrophoneTrack;
   microphonePending?: boolean;
   microphoneError?: unknown;
-  responding?: boolean;
-  onStop?: () => void;
 }
 
 type MicrophoneTrack = ComponentProps<typeof AgentAudioVisualizerBar>['audioTrack'];
@@ -201,13 +191,6 @@ export interface AgentComposerProps
   microphoneError?: unknown;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
   onMicrophoneError?: (error: unknown) => void;
-  /**
-   * Whether the agent is replying. With `onStop`, the send button becomes a stop button while the
-   * input is empty.
-   */
-  responding?: boolean;
-  /** Stops the agent's reply, such as by interrupting it. */
-  onStop?: () => void;
   /** Placeholder text for the default layout's input. */
   placeholder?: string;
   /** Text the composer shows and announces. */
@@ -235,8 +218,6 @@ function AgentComposerRoot({
   microphoneTrack,
   microphonePending,
   microphoneError,
-  responding,
-  onStop,
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
@@ -290,8 +271,6 @@ function AgentComposerRoot({
         microphoneTrack,
         microphonePending,
         microphoneError,
-        responding,
-        onStop,
       }}
     >
       <Comp
@@ -299,7 +278,6 @@ function AgentComposerRoot({
         data-disabled={composer.disabled ? '' : undefined}
         data-over-limit={isOverLimit ? '' : undefined}
         data-listening={listening ? '' : undefined}
-        data-responding={responding ? '' : undefined}
         onSubmit={handleSubmit}
         className={cn('flex flex-col gap-1.5 text-sm', className)}
         {...props}
@@ -407,8 +385,7 @@ function SessionChatComposer({
  * `AgentComposerSubmit`.
  *
  * Use `data-disabled` to style the disabled state, `data-over-limit` for a message longer than
- * `maxLength`, `data-listening` while the microphone is on, and `data-responding` while the agent
- * replies.
+ * `maxLength`, and `data-listening` while the microphone is on.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
  * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
@@ -701,8 +678,7 @@ export type AgentComposerSubmitProps = ComponentProps<typeof Button>;
 
 /**
  * The composer's send button. Pass children, or `icons.send` to `AgentComposer`, to replace the
- * icon. While the agent is `responding` and the input is empty, it becomes a stop button that calls
- * `onStop`, showing `icons.stop`.
+ * icon.
  *
  * @extends ComponentProps<typeof Button>
  */
@@ -715,34 +691,7 @@ export function AgentComposerSubmit({
   'aria-label': ariaLabel,
   ...props
 }: AgentComposerSubmitProps) {
-  const {
-    canSubmit,
-    value,
-    responding,
-    onStop,
-    labels,
-    icons,
-    disabled: composerDisabled,
-  } = useAgentComposerContext('AgentComposerSubmit');
-
-  // `children` and `aria-label` describe sending, so Stop keeps its own icon and label
-  if (responding && onStop && value.trim().length === 0) {
-    return (
-      <Button
-        type="button"
-        data-slot="agent-composer-stop"
-        size={size}
-        disabled={disabled || composerDisabled}
-        variant={variant ?? 'default'}
-        aria-label={labels.stop}
-        onClick={onStop}
-        className={cn('self-end', className)}
-        {...props}
-      >
-        {icons.stop}
-      </Button>
-    );
-  }
+  const { canSubmit, labels, icons } = useAgentComposerContext('AgentComposerSubmit');
 
   const isDisabled = disabled || !canSubmit;
 

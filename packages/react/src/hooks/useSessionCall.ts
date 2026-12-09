@@ -143,7 +143,15 @@ export type SessionCallActions = {
 
   prepareConnection: () => Promise<void>;
 
-  /** Connect to the underlying room and dispatch any agents */
+  /**
+   * Connect to the underlying room and dispatch any agents. Resolves once the room is connected
+   * and, if the token dispatches an agent, the agent is too.
+   *
+   * Rejects if any step fails, including the agent failing to connect, and leaves the room
+   * disconnected. It also rejects if the room disconnects before then. When that's because
+   * `end()` was called, the error is a `DOMException` named `AbortError`, so a deliberate hang-up
+   * can be told apart from a failure.
+   */
   start: (options?: SessionConnectOptions) => Promise<void>;
 
   /** Disconnect from the underlying room */
@@ -560,6 +568,15 @@ export function useSessionCall(
       };
       room.once(RoomEvent.Disconnected, onDisconnected);
 
+      const waitController = new AbortController();
+      const onWaitSignalAbort = () => waitController.abort();
+      signal?.addEventListener('abort', onWaitSignalAbort);
+      let disconnectedWhileWaiting = false;
+      const onDisconnectedWhileWaiting = () => {
+        disconnectedWhileWaiting = true;
+        waitController.abort();
+      };
+
       // `start()` is atomic: it either fully connects, or leaves nothing behind. If any step below
       // fails (notably a denied microphone permission, which used to reject while the room stayed
       // joined — a half-connected session with no agent), disconnect the room before rethrowing.
@@ -602,16 +619,27 @@ export function useSessionCall(
             : Promise.resolve(),
         ]);
 
-        await waitUntilConnected(signal);
+        // These waits settle only once the room and the agent connect. If the room disconnects
+        // first (the call was ended, or the connection dropped), stop waiting so start() rejects
+        // rather than never settling.
+        room.once(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
+        await waitUntilConnected(waitController.signal);
         if (tokenDispatchesAgent) {
-          await agent.waitUntilConnected(signal);
+          await agent.waitUntilConnected(waitController.signal);
         }
       } catch (error) {
+        if (disconnectedWhileWaiting && !signal?.aborted) {
+          throw wasCallEndCalledRef.current
+            ? new DOMException('The call was ended before it connected.', 'AbortError')
+            : new Error('The room disconnected before the call connected.');
+        }
         // Tear down a partial connection so a failed start never strands a joined room. The caller's
         // own abort is already handled by `onSignalAbort`; this covers every other failure path.
         await room.disconnect().catch(() => {});
         throw error;
       } finally {
+        room.off(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
+        signal?.removeEventListener('abort', onWaitSignalAbort);
         signal?.removeEventListener('abort', onSignalAbort);
       }
     },

@@ -333,7 +333,12 @@ type AgentStateTextModeWorking = AgentStateTextModeCommon & {
 };
 
 type AgentActions = {
-  /** Returns a promise that resolves once the agent is connected and available for user input */
+  /**
+   * Returns a promise that resolves once the agent is connected and available for user input.
+   *
+   * It rejects if the agent fails while waiting (for example, it doesn't join before the connect
+   * timeout), with an error whose message is the agent's `failureReasons`, or if `signal` aborts.
+   */
   waitUntilConnected: (signal?: AbortSignal) => Promise<void>;
 
   /**
@@ -462,6 +467,7 @@ export const useAgentTimeoutIdStore = (): {
 function useAgentWaitUntilDerivedStates(
   emitter: TypedEventEmitter<AgentCallbacks>,
   state: AgentState,
+  failureReasonsRef: React.MutableRefObject<Array<string>>,
 ) {
   const stateRef = React.useRef(state);
   React.useEffect(() => {
@@ -477,6 +483,13 @@ function useAgentWaitUntilDerivedStates(
 
       return new Promise<void>((resolve, reject) => {
         const stateChangedHandler = (state: AgentState) => {
+          // A failed agent won't connect, so waiting for it would never settle. Only a change to
+          // 'failed' counts: the state this wait starts from can lag a render behind the call's.
+          if (state === 'failed') {
+            cleanup();
+            reject(new Error(failureReasonsRef.current.join(' ') || 'Agent failed to connect.'));
+            return;
+          }
           const { isConnected } = generateDerivedStateValues(state);
           if (!isConnected) {
             return;
@@ -498,7 +511,7 @@ function useAgentWaitUntilDerivedStates(
         signal?.addEventListener('abort', abortHandler);
       });
     },
-    [emitter],
+    [emitter, failureReasonsRef],
   );
 
   const waitUntilCouldBeListening = React.useCallback(
@@ -792,6 +805,13 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
     };
   }, [room.localParticipant]);
 
+  // A call "connected" (driving voice state) means it is attached and not disconnected. Note a call
+  // can be attached but disconnected (e.g. before `start()` or after `end()`); that is treated as text
+  // mode, which is why this keys on the connection state, not mere attachment.
+  const callConnected =
+    typeof activeCall !== 'undefined' &&
+    activeCall.connectionState !== ConnectionState.Disconnected;
+
   const failureReasons = React.useMemo(() => {
     const reasons = [];
     if (agentTimeoutFailureReason) {
@@ -801,19 +821,24 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       reasons.push(agentDisconnectedFailureReason);
     }
     // A failed text turn (no call connected) surfaces here too, so text and voice failures share the
-    // same `state: 'failed'` path.
-    if (textAgentFailureReason) {
+    // same `state: 'failed'` path. It stays set until the next text send, so a call connected since
+    // then ignores it: otherwise it would hide the call's own state.
+    if (textAgentFailureReason && !callConnected) {
       reasons.push(textAgentFailureReason);
     }
     return reasons;
-  }, [agentTimeoutFailureReason, agentDisconnectedFailureReason, textAgentFailureReason]);
-
-  // A call "connected" (driving voice state) means it is attached and not disconnected. Note a call
-  // can be attached but disconnected (e.g. before `start()` or after `end()`); that is treated as text
-  // mode, which is why this keys on the connection state, not mere attachment.
-  const callConnected =
-    typeof activeCall !== 'undefined' &&
-    activeCall.connectionState !== ConnectionState.Disconnected;
+  }, [
+    agentTimeoutFailureReason,
+    agentDisconnectedFailureReason,
+    textAgentFailureReason,
+    callConnected,
+  ]);
+  // Read by waitUntilConnected when the state turns 'failed'. Declared before the effect that emits
+  // `StateChanged`, so it's current by the time that event fires.
+  const failureReasonsRef = React.useRef(failureReasons);
+  React.useEffect(() => {
+    failureReasonsRef.current = failureReasons;
+  }, [failureReasons]);
 
   const state = React.useMemo((): AgentState => {
     if (failureReasons.length > 0) {
@@ -1065,7 +1090,7 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
   ]);
 
   const { waitUntilConnected, waitUntilCouldBeListening, waitUntilFinished } =
-    useAgentWaitUntilDerivedStates(emitter, state);
+    useAgentWaitUntilDerivedStates(emitter, state, failureReasonsRef);
 
   const waitUntilCamera = React.useCallback(
     (signal?: AbortSignal) => {

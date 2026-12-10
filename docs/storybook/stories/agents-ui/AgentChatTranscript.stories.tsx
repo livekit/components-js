@@ -76,6 +76,28 @@ export const Default: StoryObj<AgentChatTranscriptProps> = {
   args: {},
 };
 
+/** Your own messages keep their line breaks. Agent messages still render as Markdown. */
+export const LineBreaks: StoryObj<AgentChatTranscriptProps> = {
+  decorators: [AgentSessionProvider],
+  args: {
+    agentState: 'listening',
+    messages: [
+      {
+        id: '1',
+        timestamp: new Date().toISOString(),
+        from: { isLocal: true },
+        message: 'First line\nSecond line\n\nAfter a blank line',
+      },
+      {
+        id: '2',
+        timestamp: new Date().toISOString(),
+        from: { isLocal: false },
+        message: 'Agent messages still render **Markdown**:\n\n- one\n- two',
+      },
+    ],
+  },
+};
+
 export const InjectMessages: StoryObj<AgentChatTranscriptProps> = {
   decorators: [AgentSessionProvider],
   args: {

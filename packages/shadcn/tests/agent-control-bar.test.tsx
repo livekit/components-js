@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 import * as controlBarHooks from '@/hooks/agents-ui/use-agent-control-bar';
@@ -213,32 +213,15 @@ describe('AgentControlBar', () => {
       vi.mocked(console.error).mockRestore();
     });
 
-    it('puts the message back in the input', async () => {
+    it('keeps the message in the input', async () => {
       const user = userEvent.setup();
       render(<AgentControlBar isChatOpen />);
       const input = screen.getByPlaceholderText('Type something...');
 
       await user.type(input, 'Hello world{Enter}');
 
-      await waitFor(() => expect(input).toHaveValue('Hello world'));
-    });
-
-    it('keeps anything typed since', async () => {
-      const user = userEvent.setup();
-      let rejectSend!: (error: Error) => void;
-      sendMock.mockReset().mockReturnValueOnce(
-        new Promise((_, reject) => {
-          rejectSend = reject;
-        }),
-      );
-      render(<AgentControlBar isChatOpen />);
-      const input = screen.getByPlaceholderText('Type something...');
-
-      await user.type(input, 'First{Enter}');
-      await user.type(input, 'Second');
-      await act(async () => rejectSend(new Error('Data channel closed')));
-
-      expect(input).toHaveValue('Second');
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      expect(input).toHaveValue('Hello world');
     });
   });
 });

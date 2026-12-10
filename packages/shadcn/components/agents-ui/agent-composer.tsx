@@ -47,11 +47,6 @@ export interface AgentComposerLabels {
   connecting: string;
   /** The send button's accessible name. */
   send: string;
-  /**
-   * Read by screen readers when a message fails to send. Pass `''` to stay silent, such as when
-   * `onError` shows a toast that screen readers already read.
-   */
-  sendFailed: string;
   /** The microphone button's accessible name. */
   listen: string;
   /** Shown when the browser or the user blocked microphone access. */
@@ -69,7 +64,6 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
-  sendFailed: 'Message not sent',
   listen: 'Listen',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
@@ -84,6 +78,8 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
 export interface AgentComposerIcons {
   /** The send button. */
   send: ReactNode;
+  /** The send button while a message sends. */
+  sending: ReactNode;
   /** The microphone button. */
   microphone: ReactNode;
   /** The microphone button while the microphone starts or stops. */
@@ -94,6 +90,7 @@ export interface AgentComposerIcons {
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
   send: <SendHorizontal />,
+  sending: <LoaderIcon className="animate-spin" />,
   microphone: <MicIcon />,
   microphonePending: <LoaderIcon className="animate-spin" />,
   microphoneError: <MicOffIcon />,
@@ -103,6 +100,7 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
 function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentComposerIcons {
   return {
     send: icons.send ?? defaultAgentComposerIcons.send,
+    sending: icons.sending ?? defaultAgentComposerIcons.sending,
     microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
     microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
     microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
@@ -122,7 +120,6 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     listening: labels.listening ?? defaultAgentComposerLabels.listening,
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
-    sendFailed: labels.sendFailed ?? defaultAgentComposerLabels.sendFailed,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
     microphoneUnavailable:
@@ -168,10 +165,10 @@ export interface AgentComposerProps
     Omit<ComponentProps<'form'>, 'onError' | 'defaultValue'>,
     Partial<Omit<UseAgentComposerProps, 'onSend'>> {
   /**
-   * Sends the message. The composer clears right away without waiting for it, and a message that
-   * fails goes back in the composer. When omitted, messages go to the session's chat, and the
-   * composer is disabled until the session connects. Without `onSend`, render the composer inside
-   * `SessionProvider`, or it throws.
+   * Sends the message. The input locks until it finishes, then clears, or keeps the text if it
+   * fails. When omitted, messages go to the session's chat, and the composer is disabled until the
+   * session connects. Without `onSend`, render the composer inside `SessionProvider`, or it
+   * throws.
    */
   onSend?: UseAgentComposerProps['onSend'];
   /**
@@ -239,12 +236,6 @@ function AgentComposerRoot({
   Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const characterCountId = useId();
-  // Counts failed sends, so each one adds a new node to the live region and is read again
-  const [failedSends, setFailedSends] = useState(0);
-  const handleError = (error: unknown) => {
-    setFailedSends((count) => count + 1);
-    onError?.(error);
-  };
   const composer = useAgentComposer({
     onSend,
     value,
@@ -252,7 +243,7 @@ function AgentComposerRoot({
     onValueChange,
     disabled,
     maxLength,
-    onError: handleError,
+    onError,
     draftKey,
   });
   const labels = withDefaultLabels(labelsProp);
@@ -268,7 +259,6 @@ function AgentComposerRoot({
     if (canceled) return;
     // Keep focus in the input when the send button is clicked
     inputRef.current?.focus();
-    setFailedSends(0);
     composer.submit();
   };
 
@@ -291,6 +281,7 @@ function AgentComposerRoot({
       <Comp
         data-slot="agent-composer"
         data-disabled={composer.disabled ? '' : undefined}
+        data-sending={composer.sending ? '' : undefined}
         data-over-limit={isOverLimit ? '' : undefined}
         data-listening={listening ? '' : undefined}
         onSubmit={handleSubmit}
@@ -316,9 +307,6 @@ function AgentComposerRoot({
             </AgentComposerField>
           ))}
       </Comp>
-      <div data-slot="agent-composer-status" role="status" className="sr-only">
-        {failedSends > 0 && labels.sendFailed && <span key={failedSends}>{labels.sendFailed}</span>}
-      </div>
     </AgentComposerContext.Provider>
   );
 }
@@ -402,8 +390,9 @@ function SessionChatComposer({
  * `AgentComposerActions`, `AgentComposerCharacterCount`, `AgentComposerMicrophone`, and
  * `AgentComposerSubmit`.
  *
- * Use `data-disabled` to style the disabled state, `data-over-limit` for a message longer than
- * `maxLength`, and `data-listening` while the microphone is on.
+ * Use `data-disabled` to style the disabled state, `data-sending` while a message sends,
+ * `data-over-limit` for a message longer than `maxLength`, and `data-listening` while the
+ * microphone is on.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
  * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
@@ -499,6 +488,7 @@ export function AgentComposerInput({
   onKeyDown,
   placeholder,
   sendOnEnter,
+  readOnly,
   'aria-label': ariaLabel,
   ...props
 }: AgentComposerInputProps) {
@@ -512,6 +502,7 @@ export function AgentComposerInput({
     labels,
     connecting,
     listening,
+    sending,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerInput');
 
@@ -551,13 +542,16 @@ export function AgentComposerInput({
       aria-invalid={(remaining !== undefined && remaining < 0) || undefined}
       aria-describedby={remaining !== undefined ? characterCountId : undefined}
       disabled={disabled || composerDisabled}
+      // Locked while sending, but not disabled, so it keeps focus for the next message
+      readOnly={readOnly || sending}
+      aria-busy={sending || undefined}
       onChange={(event) => {
         onChange?.(event);
         setValue(event.target.value);
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+        'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:opacity-50',
         className,
       )}
       {...props}
@@ -695,8 +689,8 @@ export function AgentComposerMicrophone({
 export type AgentComposerSubmitProps = ComponentProps<typeof Button>;
 
 /**
- * The composer's send button. Pass children, or `icons.send` to `AgentComposer`, to replace the
- * icon.
+ * The composer's send button. It shows a spinner while a message sends. Pass children, or
+ * `icons.send` and `icons.sending` to `AgentComposer`, to replace the icons.
  *
  * @extends ComponentProps<typeof Button>
  */
@@ -709,7 +703,7 @@ export function AgentComposerSubmit({
   'aria-label': ariaLabel,
   ...props
 }: AgentComposerSubmitProps) {
-  const { canSubmit, labels, icons } = useAgentComposerContext('AgentComposerSubmit');
+  const { canSubmit, sending, labels, icons } = useAgentComposerContext('AgentComposerSubmit');
 
   const isDisabled = disabled || !canSubmit;
 
@@ -721,10 +715,11 @@ export function AgentComposerSubmit({
       disabled={isDisabled}
       variant={variant ?? (isDisabled ? 'secondary' : 'default')}
       aria-label={ariaLabel ?? labels.send}
+      aria-busy={sending || undefined}
       className={cn('self-end disabled:cursor-not-allowed', className)}
       {...props}
     >
-      {children ?? icons.send}
+      {children ?? (sending ? icons.sending : icons.send)}
     </Button>
   );
 }

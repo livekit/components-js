@@ -76,7 +76,7 @@ describe('AgentComposer', () => {
     await user.type(getInput(), '  Hello  {Enter}');
 
     expect(onSend).toHaveBeenCalledWith('Hello');
-    expect(getInput()).toHaveValue('');
+    await waitFor(() => expect(getInput()).toHaveValue(''));
   });
 
   it('calls onSubmit when sending with Enter or the send button', async () => {
@@ -126,49 +126,27 @@ describe('AgentComposer', () => {
     expect(getInput()).toHaveFocus();
   });
 
-  it('sends the next message without waiting for the previous one', async () => {
+  it('locks the input until the message sends', async () => {
     const user = userEvent.setup();
     const pending = deferred();
     const onSend = vi.fn(() => pending.promise);
     render(<AgentComposer onSend={onSend} />);
 
     await user.type(getInput(), 'First{Enter}');
-    expect(getInput()).toHaveValue('');
+    expect(getInput()).toHaveAttribute('readonly');
+    expect(getInput()).toHaveFocus();
+    expect(getSubmit()).toBeDisabled();
+    expect(getSubmit()).toHaveAttribute('aria-busy', 'true');
     await user.type(getInput(), 'Second{Enter}');
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(getInput()).toHaveValue('First');
 
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onSend).toHaveBeenLastCalledWith('Second');
-    expect(getInput()).not.toBeDisabled();
     await act(async () => pending.resolve());
+    expect(getInput()).toHaveValue('');
+    expect(getInput()).not.toHaveAttribute('readonly');
   });
 
-  it('tells screen readers when a message fails to send', async () => {
-    const user = userEvent.setup();
-    render(<AgentComposer onSend={() => Promise.reject(new Error('Network error'))} />);
-
-    await user.type(getInput(), 'Hi{Enter}');
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Message not sent');
-  });
-
-  it('stays silent about failed sends when sendFailed is empty', async () => {
-    const user = userEvent.setup();
-    const onError = vi.fn();
-    render(
-      <AgentComposer
-        onSend={() => Promise.reject(new Error('Network error'))}
-        onError={onError}
-        labels={{ sendFailed: '' }}
-      />,
-    );
-
-    await user.type(getInput(), 'Hi{Enter}');
-
-    await waitFor(() => expect(onError).toHaveBeenCalled());
-    expect(screen.getByRole('status')).toHaveTextContent('');
-  });
-
-  it('puts the message back and reports the error when sending fails', async () => {
+  it('keeps the message and reports the error when sending fails', async () => {
     const user = userEvent.setup();
     const error = new Error('Network error');
     const onError = vi.fn();
@@ -177,52 +155,27 @@ describe('AgentComposer', () => {
     await user.type(getInput(), 'Hello{Enter}');
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+    await waitFor(() => expect(getInput()).not.toHaveAttribute('readonly'));
     expect(getInput()).toHaveValue('Hello');
   });
 
-  it('puts back every message that fails, in order', async () => {
-    const user = userEvent.setup();
-    const first = deferred();
-    const second = deferred();
-    const onSend = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    render(<AgentComposer onSend={onSend} />);
-
-    await user.type(getInput(), 'First{Enter}');
-    await user.type(getInput(), 'Second{Enter}');
-    await act(async () => {
-      first.reject(new Error('Network error'));
-      second.reject(new Error('Network error'));
-    });
-
-    expect(getInput()).toHaveValue('First\nSecond');
-  });
-
-  it('keeps anything typed since a message that fails', async () => {
-    const user = userEvent.setup();
-    const pending = deferred();
-    render(<AgentComposer onSend={() => pending.promise} />);
-
-    await user.type(getInput(), 'First{Enter}');
-    await user.type(getInput(), 'Second');
-    await act(async () => pending.reject(new Error('Network error')));
-
-    expect(getInput()).toHaveValue('Second');
-  });
-
-  it('puts a failed message back through onValueChange when controlled', async () => {
+  it('leaves a controlled value alone when sending fails', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
+    const onError = vi.fn();
     render(
       <AgentComposer
         value="Hello"
         onValueChange={onValueChange}
         onSend={() => Promise.reject(new Error('Network error'))}
+        onError={onError}
       />,
     );
 
     await user.type(getInput(), '{Enter}');
 
-    await waitFor(() => expect(onValueChange.mock.calls).toEqual([[''], ['Hello']]));
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it('reports errors that onSend throws synchronously', async () => {
@@ -620,7 +573,7 @@ describe('AgentComposer', () => {
       expect(getInput()).toHaveValue('Half a thought');
 
       await user.type(getInput(), '{Enter}');
-      expect(window.sessionStorage.getItem('thread-1')).toBeNull();
+      await waitFor(() => expect(window.sessionStorage.getItem('thread-1')).toBeNull());
     });
 
     it('keeps drafts separate by key', async () => {

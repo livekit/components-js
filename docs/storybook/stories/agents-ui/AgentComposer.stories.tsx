@@ -198,7 +198,7 @@ export default {
 export const Default: StoryObj<Args> = {};
 
 /**
- * Every send fails. The message goes back in the composer, and `onError` logs to the Actions panel,
+ * Every send fails. The message stays in the composer, and `onError` logs to the Actions panel,
  * where an app would show a toast.
  */
 export const SendFails: StoryObj<Args> = {

@@ -2,9 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 export interface UseAgentComposerProps {
   /**
-   * Sends the message. The composer clears right away and doesn't wait for it. If it rejects, the
-   * message goes back in the composer, after any other failed message, unless something new has
-   * been typed, and `onError` is called.
+   * Sends the message. The text stays in the composer, which can't send again until this finishes.
+   * It clears when this resolves and stays when it rejects, and `onError` is called.
    */
   onSend: (message: string) => void | Promise<void>;
   /** The text in the composer, when controlled. */
@@ -33,10 +32,12 @@ export interface UseAgentComposerProps {
 export interface UseAgentComposerReturn {
   value: string;
   setValue: (value: string) => void;
-  /** Sends the current text, if `canSubmit` is true, and clears it. */
+  /** Sends the current text, if `canSubmit` is true, and clears it once it's sent. */
   submit: () => void;
   /** Whether the current text can be sent. */
   canSubmit: boolean;
+  /** Whether a message is sending. Nothing else can be sent until it finishes. */
+  sending: boolean;
   disabled: boolean;
   maxLength?: number;
   /** Characters left before `maxLength`, negative when over it. Undefined without `maxLength`. */
@@ -75,9 +76,8 @@ function countCharacters(text: string) {
 }
 
 /**
- * Headless state for a message composer. Sending clears the text right away, without waiting for
- * the send to finish, so you can send the next message immediately. A message that fails to send
- * goes back in the composer, unless something new has been typed.
+ * Headless state for a message composer. While a message sends, `sending` is true and `canSubmit`
+ * is false. The text clears once the message is sent, and stays if it fails, so nothing is lost.
  *
  * @example
  * ```tsx
@@ -98,11 +98,7 @@ export function useAgentComposer({
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue);
   const isControlled = valueProp !== undefined;
   const value = isControlled ? valueProp : uncontrolledValue;
-  // The latest text, so a failed send can tell whether something new has been typed since
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  // The text failed sends put back, so another failure can add to it rather than be lost
-  const restoredRef = useRef<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   // Drafts load after mount, so the first render matches server-rendered HTML. A new `draftKey`
   // loads that conversation's draft, or clears the field if it has none.
@@ -130,28 +126,21 @@ export function useAgentComposer({
 
   const message = value.trim();
   const remaining = maxLength === undefined ? undefined : maxLength - countCharacters(message);
-  const canSubmit = !disabled && message.length > 0 && (remaining === undefined || remaining >= 0);
+  const canSubmit =
+    !disabled && !sending && message.length > 0 && (remaining === undefined || remaining >= 0);
 
   const submit = useCallback(() => {
     if (!canSubmit) return;
 
-    setValue('');
-    valueRef.current = '';
+    setSending(true);
     Promise.resolve()
       .then(() => onSend(message))
-      .catch((error: unknown) => {
-        // Put it back so it isn't lost, after any other failed message, unless something new has
-        // been typed since
-        const current = valueRef.current;
-        if (current === '' || current === restoredRef.current) {
-          const next = current === '' ? message : `${current}\n${message}`;
-          valueRef.current = next;
-          restoredRef.current = next;
-          setValue(next);
-        }
-        onError?.(error);
-      });
+      .then(
+        () => setValue(''),
+        (error: unknown) => onError?.(error),
+      )
+      .finally(() => setSending(false));
   }, [canSubmit, message, onSend, onError, setValue]);
 
-  return { value, setValue, submit, canSubmit, disabled, maxLength, remaining };
+  return { value, setValue, submit, canSubmit, sending, disabled, maxLength, remaining };
 }

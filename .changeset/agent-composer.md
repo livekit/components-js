@@ -12,7 +12,8 @@ Add `AgentComposer`, a text input for sending messages to an agent, with `AgentC
   connects, it's disabled and says so.
 - Enter sends and Shift+Enter adds a new line; on touch screens, Return adds a new line. Enter
   doesn't send while an input method editor is composing.
-- Pass `labels` to reword or translate its text, and `icons` to replace the send and sending icons.
+- `AgentComposer` takes a `labels` prop, so you can reword or translate its built-in text.
+- `icons.send` and `icons.sending` replace the send button's icons.
 - Calling `preventDefault` in `onSubmit` cancels the send.
 
 `AgentControlBar` uses `AgentComposer` for its chat input:

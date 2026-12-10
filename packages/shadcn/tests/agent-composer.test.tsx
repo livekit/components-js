@@ -135,8 +135,9 @@ describe('AgentComposer', () => {
     await user.type(getInput(), 'First{Enter}');
     expect(getInput()).toHaveAttribute('readonly');
     expect(getInput()).toHaveFocus();
-    expect(getSubmit()).toBeDisabled();
-    expect(getSubmit()).toHaveAttribute('aria-busy', 'true');
+    const sendingButton = screen.getByRole('button', { name: 'Sending…' });
+    expect(sendingButton).toBeDisabled();
+    expect(sendingButton).toHaveAttribute('aria-busy', 'true');
     await user.type(getInput(), 'Second{Enter}');
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(getInput()).toHaveValue('First');

@@ -47,6 +47,8 @@ export interface AgentComposerLabels {
   connecting: string;
   /** The send button's accessible name. */
   send: string;
+  /** The send button's accessible name while a message sends. */
+  sending: string;
   /** The microphone button's accessible name. */
   listen: string;
   /** Shown when the browser or the user blocked microphone access. */
@@ -64,6 +66,7 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
+  sending: 'Sending…',
   listen: 'Listen',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
@@ -120,6 +123,7 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     listening: labels.listening ?? defaultAgentComposerLabels.listening,
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
+    sending: labels.sending ?? defaultAgentComposerLabels.sending,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
     microphoneUnavailable:
@@ -714,7 +718,7 @@ export function AgentComposerSubmit({
       size={size}
       disabled={isDisabled}
       variant={variant ?? (isDisabled ? 'secondary' : 'default')}
-      aria-label={ariaLabel ?? labels.send}
+      aria-label={ariaLabel ?? (sending ? labels.sending : labels.send)}
       aria-busy={sending || undefined}
       className={cn('self-end disabled:cursor-not-allowed', className)}
       {...props}

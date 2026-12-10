@@ -12,6 +12,7 @@ import {
   AgentChatTranscript,
   AgentComposer,
   AgentComposerActions,
+  AgentComposerCharacterCount,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerSubmit,
@@ -111,6 +112,7 @@ export default {
     AgentComposerInput,
     AgentComposerActions,
     AgentComposerSubmit,
+    AgentComposerCharacterCount,
   },
   render: (args: Args) => <MockChat {...args} />,
   args: {
@@ -126,6 +128,7 @@ export default {
     failSend: { control: 'boolean' },
     replyDelay: { control: { type: 'number', min: 0, step: 500 } },
     disabled: { control: 'boolean' },
+    maxLength: { control: 'number' },
     onError: { action: 'onError' },
   },
   parameters: {
@@ -148,14 +151,31 @@ export const SendFails: StoryObj<Args> = {
   },
 };
 
+/** Typing past the limit is allowed. The count turns red and sending is off until you trim it. */
+export const MaxLength: StoryObj<Args> = {
+  args: {
+    maxLength: 20,
+  },
+};
+
 export const Disabled: StoryObj<Args> = {
   args: {
     disabled: true,
   },
 };
 
-/** Custom parts: a slot for your own actions on the left of the lower row, with send on the right. */
+/** Unsent text is kept per `draftKey`, so it survives a reload. Type something, then reload. */
+export const Draft: StoryObj<Args> = {
+  args: {
+    draftKey: 'storybook-agent-composer-draft',
+  },
+};
+
+/** Custom parts: a slot for your own actions on the left of the lower row, with the count and send on the right. */
 export const WithActions: StoryObj<Args> = {
+  args: {
+    maxLength: 200,
+  },
   render: (args: Args) => (
     <MockChat {...args}>
       <AgentComposerField className="border-input flex-col items-stretch gap-1 rounded-lg border p-2">
@@ -167,7 +187,10 @@ export const WithActions: StoryObj<Args> = {
               Your actions
             </div>
           </AgentComposerActions>
-          <AgentComposerSubmit />
+          <AgentComposerActions className="gap-2">
+            <AgentComposerCharacterCount />
+            <AgentComposerSubmit />
+          </AgentComposerActions>
         </div>
       </AgentComposerField>
     </MockChat>

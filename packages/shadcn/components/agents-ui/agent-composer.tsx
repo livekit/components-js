@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useId,
   useRef,
   type ComponentProps,
   type KeyboardEvent,
@@ -38,6 +39,10 @@ export interface AgentComposerLabels {
   send: string;
   /** The send button's tooltip and accessible name while a message sends. */
   sending: string;
+  /** Read by screen readers for the character count. */
+  characterCount: (length: number, maxLength: number) => string;
+  /** Read by screen readers for the character count past `maxLength`. */
+  overLimit: (over: number, maxLength: number) => string;
 }
 
 export const defaultAgentComposerLabels: AgentComposerLabels = {
@@ -46,6 +51,8 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
+  characterCount: (length, maxLength) => `${length} of ${maxLength} characters`,
+  overLimit: (over, maxLength) => `${over} characters over the ${maxLength} limit`,
 };
 
 /**
@@ -82,6 +89,8 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
     sending: labels.sending ?? defaultAgentComposerLabels.sending,
+    characterCount: labels.characterCount ?? defaultAgentComposerLabels.characterCount,
+    overLimit: labels.overLimit ?? defaultAgentComposerLabels.overLimit,
   };
 }
 
@@ -95,6 +104,7 @@ const DEFAULT_FIELD_CLASS_NAME = cn(
 
 interface AgentComposerContextValue extends UseAgentComposerReturn {
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  characterCountId: string;
   labels: AgentComposerLabels;
   icons: AgentComposerIcons;
   connecting: boolean;
@@ -147,7 +157,9 @@ function AgentComposerRoot({
   defaultValue,
   onValueChange,
   disabled,
+  maxLength,
   onError,
+  draftKey,
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
@@ -159,17 +171,21 @@ function AgentComposerRoot({
   ...props
 }: AgentComposerProps & Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const characterCountId = useId();
   const composer = useAgentComposer({
     onSend,
     value,
     defaultValue,
     onValueChange,
     disabled,
+    maxLength,
     onError,
+    draftKey,
   });
   const labels = withDefaultLabels(labelsProp);
   const icons = withDefaultIcons(iconsProp);
   const Comp = asChild ? Slot.Root : 'form';
+  const isOverLimit = composer.remaining !== undefined && composer.remaining < 0;
 
   const handleSubmit = (event: FormSubmitEvent) => {
     onSubmit?.(event);
@@ -187,6 +203,7 @@ function AgentComposerRoot({
       value={{
         ...composer,
         inputRef,
+        characterCountId,
         labels,
         icons,
         connecting,
@@ -196,16 +213,29 @@ function AgentComposerRoot({
         data-slot="agent-composer"
         data-disabled={composer.disabled ? '' : undefined}
         data-sending={composer.sending ? '' : undefined}
+        data-over-limit={isOverLimit ? '' : undefined}
         onSubmit={handleSubmit}
         className={cn('flex flex-col gap-1.5 text-sm', className)}
         {...props}
       >
-        {children ?? (
-          <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
-            <AgentComposerInput placeholder={placeholder} />
-            <AgentComposerSubmit />
-          </AgentComposerField>
-        )}
+        {children ??
+          (maxLength === undefined ? (
+            <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
+              <AgentComposerInput placeholder={placeholder} />
+              <AgentComposerSubmit />
+            </AgentComposerField>
+          ) : (
+            // Two rows, so the count has room beside the buttons
+            <AgentComposerField
+              className={cn(DEFAULT_FIELD_CLASS_NAME, 'flex-col items-stretch gap-1')}
+            >
+              <AgentComposerInput placeholder={placeholder} />
+              <div className="flex items-center justify-end gap-2">
+                <AgentComposerCharacterCount />
+                <AgentComposerSubmit />
+              </div>
+            </AgentComposerField>
+          ))}
       </Comp>
     </AgentComposerContext.Provider>
   );
@@ -234,12 +264,14 @@ function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
 }
 
 /**
- * A text input for sending messages to an agent, with a send button. Enter sends and Shift+Enter
- * adds a new line; on touch screens, Return adds a new line and the button sends. Pass parts as
+ * A text input for sending messages to an agent, with a send button. Enter sends and
+ * Shift+Enter adds a new line; on touch screens, Return adds a new line and the button sends. With
+ * `maxLength`, the buttons and a character count move to a row below the input. Pass parts as
  * children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
- * `AgentComposerActions`, and `AgentComposerSubmit`.
+ * `AgentComposerActions`, `AgentComposerCharacterCount`, and `AgentComposerSubmit`.
  *
- * Use `data-disabled` to style the disabled state and `data-sending` while a message sends.
+ * Use `data-disabled` to style the disabled state, `data-sending` while a message sends, and
+ * `data-over-limit` for a message longer than `maxLength`.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
  * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
@@ -250,12 +282,15 @@ function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
  * ```tsx
  * <AgentComposer />
  *
- * <AgentComposer onSend={handleSend}>
+ * <AgentComposer onSend={handleSend} maxLength={500}>
  *   <AgentComposerField className="flex-col items-stretch rounded-lg border p-2">
  *     <AgentComposerInput placeholder="Ask anything" />
  *     <div className="flex items-center justify-between">
  *       <AgentComposerActions>{actions}</AgentComposerActions>
- *       <AgentComposerSubmit />
+ *       <AgentComposerActions>
+ *         <AgentComposerCharacterCount />
+ *         <AgentComposerSubmit />
+ *       </AgentComposerActions>
  *     </div>
  *   </AgentComposerField>
  * </AgentComposer>
@@ -305,7 +340,7 @@ export function AgentComposerField({
  */
 export interface AgentComposerInputProps extends Omit<
   ComponentProps<'textarea'>,
-  'value' | 'defaultValue'
+  'value' | 'defaultValue' | 'maxLength'
 > {
   /**
    * Whether Enter sends. When unset, Enter sends unless the device has a touch screen and no
@@ -340,7 +375,9 @@ export function AgentComposerInput({
     value,
     setValue,
     submit,
+    remaining,
     inputRef,
+    characterCountId,
     labels,
     connecting,
     sending,
@@ -380,6 +417,8 @@ export function AgentComposerInput({
       value={value}
       placeholder={connecting ? labels.connecting : (placeholder ?? labels.placeholder)}
       aria-label={ariaLabel ?? labels.message}
+      aria-invalid={(remaining !== undefined && remaining < 0) || undefined}
+      aria-describedby={remaining !== undefined ? characterCountId : undefined}
       disabled={disabled || composerDisabled}
       // Locked while sending, but not disabled, so it keeps focus for the next message
       readOnly={readOnly || sending}
@@ -474,5 +513,50 @@ export function AgentComposerSubmit({
     >
       {children ?? (sending ? icons.sending : icons.send)}
     </Button>
+  );
+}
+
+/**
+ * Props for the AgentComposerCharacterCount component.
+ */
+export type AgentComposerCharacterCountProps = ComponentProps<'div'>;
+
+/**
+ * Shows the message's length against `maxLength`, like "12/200", usually beside the buttons. It
+ * turns red past the limit. Renders nothing without `maxLength`.
+ *
+ * @extends ComponentProps<'div'>
+ */
+export function AgentComposerCharacterCount({
+  className,
+  ...props
+}: AgentComposerCharacterCountProps) {
+  const { remaining, maxLength, characterCountId, labels } = useAgentComposerContext(
+    'AgentComposerCharacterCount',
+  );
+  if (remaining === undefined || maxLength === undefined) return null;
+  const isOverLimit = remaining < 0;
+  const length = maxLength - remaining;
+
+  return (
+    <div
+      id={characterCountId}
+      data-slot="agent-composer-character-count"
+      data-over-limit={isOverLimit ? '' : undefined}
+      className={cn(
+        'text-muted-foreground data-over-limit:text-destructive flex items-center gap-2 text-xs',
+        className,
+      )}
+      {...props}
+    >
+      <span className="tabular-nums" aria-hidden>
+        {length}/{maxLength}
+      </span>
+      <span className="sr-only">
+        {isOverLimit
+          ? labels.overLimit(-remaining, maxLength)
+          : labels.characterCount(length, maxLength)}
+      </span>
+    </div>
   );
 }

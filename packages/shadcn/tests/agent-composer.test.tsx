@@ -36,6 +36,7 @@ describe('AgentComposer', () => {
   beforeEach(() => {
     sendMock.mockReset();
     connectionState = ConnectionState.Connected;
+    window.sessionStorage.clear();
   });
 
   it('renders a labeled input and send button by default', () => {
@@ -173,6 +174,55 @@ describe('AgentComposer', () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
   });
 
+  it('does not send messages longer than maxLength', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<AgentComposer onSend={onSend} value="Too long" maxLength={3} />);
+
+    await user.type(getInput(), '{Enter}');
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(getSubmit()).toBeDisabled();
+  });
+
+  it('counts toward maxLength and past it without cutting off typing', async () => {
+    const user = userEvent.setup();
+    render(<AgentComposer onSend={vi.fn()} maxLength={5} />);
+
+    expect(getInput()).toHaveAccessibleDescription('0 of 5 characters');
+    expect(screen.getByText('0/5')).toBeInTheDocument();
+
+    await user.type(getInput(), 'Hello');
+    expect(getInput()).toHaveAccessibleDescription('5 of 5 characters');
+    expect(getSubmit()).toBeEnabled();
+
+    await user.type(getInput(), ' there');
+    expect(getInput()).toHaveValue('Hello there');
+    expect(screen.getByText('11/5')).toBeInTheDocument();
+    expect(getInput()).toHaveAccessibleDescription('6 characters over the 5 limit');
+    expect(getInput()).toBeInvalid();
+    expect(getSubmit()).toBeDisabled();
+
+    await user.type(getInput(), '{Backspace>6/}');
+    expect(getInput()).toHaveAccessibleDescription('5 of 5 characters');
+    expect(getInput()).toBeValid();
+    expect(getSubmit()).toBeEnabled();
+  });
+
+  it('puts the character count inside the field with the buttons', () => {
+    render(<AgentComposer onSend={vi.fn()} maxLength={5} />);
+
+    const field = getInput().closest('[data-slot="agent-composer-field"]');
+    expect(field).toContainElement(screen.getByText('0/5'));
+    expect(field).toContainElement(getSubmit());
+  });
+
+  it('shows no character count without maxLength', () => {
+    render(<AgentComposer onSend={vi.fn()} />);
+
+    expect(screen.queryByText(/characters/)).not.toBeInTheDocument();
+  });
+
   it('supports a controlled value', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
@@ -287,14 +337,17 @@ describe('AgentComposer', () => {
     render(
       <AgentComposer
         onSend={vi.fn()}
+        maxLength={10}
         labels={{
           message: 'Mensaje',
           send: 'Enviar',
+          characterCount: (length, max) => `${length} de ${max}`,
         }}
       />,
     );
 
-    expect(screen.getByRole('textbox', { name: 'Mensaje' })).toBeInTheDocument();
+    const input = screen.getByRole('textbox', { name: 'Mensaje' });
+    expect(input).toHaveAccessibleDescription('0 de 10');
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeInTheDocument();
   });
 
@@ -319,6 +372,40 @@ describe('AgentComposer', () => {
 
       expect(getSubmit().querySelector('svg')).toBeInTheDocument();
     });
+  });
+
+  describe('drafts', () => {
+    it('keeps unsent text across remounts and clears it after sending', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(<AgentComposer onSend={vi.fn()} draftKey="thread-1" />);
+      await user.type(getInput(), 'Half a thought');
+      unmount();
+
+      render(<AgentComposer onSend={vi.fn()} draftKey="thread-1" />);
+      expect(getInput()).toHaveValue('Half a thought');
+
+      await user.type(getInput(), '{Enter}');
+      await waitFor(() => expect(window.sessionStorage.getItem('thread-1')).toBeNull());
+    });
+
+    it('keeps drafts separate by key', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(<AgentComposer onSend={vi.fn()} draftKey="thread-1" />);
+      await user.type(getInput(), 'For thread one');
+      unmount();
+
+      render(<AgentComposer onSend={vi.fn()} draftKey="thread-2" />);
+      expect(getInput()).toHaveValue('');
+    });
+  });
+
+  it('counts an emoji as one character', async () => {
+    const user = userEvent.setup();
+    render(<AgentComposer onSend={vi.fn()} maxLength={10} />);
+
+    await user.type(getInput(), 'Hi 👋🏽 é');
+
+    expect(screen.getByText('6/10')).toBeInTheDocument();
   });
 
   it('lets onSubmit cancel the send', async () => {
@@ -351,8 +438,28 @@ describe('AgentComposer', () => {
   });
 
   it('uses the default for a label passed as undefined', () => {
-    render(<AgentComposer onSend={vi.fn()} labels={{ send: undefined }} />);
+    render(
+      <AgentComposer
+        onSend={vi.fn()}
+        maxLength={10}
+        labels={{ send: undefined, characterCount: undefined }}
+      />,
+    );
 
     expect(getSubmit()).toBeInTheDocument();
+    expect(screen.getByText('0 of 10 characters')).toBeInTheDocument();
+  });
+
+  it('loads the draft for a new draftKey', async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem('thread-2', 'For thread two');
+    const { rerender } = render(<AgentComposer onSend={vi.fn()} draftKey="thread-1" />);
+    await user.type(getInput(), 'For thread one');
+
+    rerender(<AgentComposer onSend={vi.fn()} draftKey="thread-2" />);
+    expect(getInput()).toHaveValue('For thread two');
+
+    rerender(<AgentComposer onSend={vi.fn()} draftKey="thread-3" />);
+    expect(getInput()).toHaveValue('');
   });
 });

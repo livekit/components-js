@@ -125,10 +125,6 @@ function useMockMicrophone(initialError?: unknown) {
   return { listening, onListeningChange: handleListeningChange, track, pending, error };
 }
 
-// Styles the default layout's field from outside, since the stories don't pass their own parts
-const COMPOSER_CLASS_NAME =
-  '*:data-[slot=agent-composer-field]:rounded-lg *:data-[slot=agent-composer-field]:border *:data-[slot=agent-composer-field]:border-input *:data-[slot=agent-composer-field]:p-2 *:data-[slot=agent-composer-field]:pl-3';
-
 function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, ...props }: Args) {
   const { messages, send, responding } = useMockChat({
     sendDelay,
@@ -152,7 +148,6 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
         microphoneError={microphone.error}
         {...props}
         onSend={send}
-        className={COMPOSER_CLASS_NAME}
       >
         {children}
       </AgentComposer>
@@ -244,7 +239,7 @@ export const WithActions: StoryObj<Args> = {
   },
   render: (args: Args) => (
     <MockChat {...args}>
-      <AgentComposerField className="flex-col items-stretch gap-1 !pl-2">
+      <AgentComposerField className="border-input flex-col items-stretch gap-1 rounded-lg border p-2">
         <AgentComposerInput placeholder={args.placeholder} className="px-1" />
         <div className="flex items-center justify-between gap-2">
           <AgentComposerActions>
@@ -272,10 +267,7 @@ function LiveAgentChat() {
   return (
     <div className="flex h-[480px] w-96 flex-col gap-2">
       <AgentChatTranscript messages={messages} agentState={agentState} className="flex-1" />
-      <AgentComposer
-        placeholder="Type something..."
-        className={`data-[disabled]:opacity-60 ${COMPOSER_CLASS_NAME}`}
-      />
+      <AgentComposer placeholder="Type something..." />
     </div>
   );
 }

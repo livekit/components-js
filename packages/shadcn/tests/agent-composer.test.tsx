@@ -269,6 +269,12 @@ describe('AgentComposer', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it('shows a placeholder by default', () => {
+    render(<AgentComposer onSend={vi.fn()} />);
+
+    expect(getInput()).toHaveAttribute('placeholder', 'Message');
+  });
+
   it('renders custom parts and actions', () => {
     render(
       <AgentComposer onSend={vi.fn()}>

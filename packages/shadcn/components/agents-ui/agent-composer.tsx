@@ -41,13 +41,15 @@ import {
 export interface AgentComposerLabels {
   /** The input's accessible name. */
   message: string;
+  /** The input's placeholder. */
+  placeholder: string;
   /** The input's placeholder while the microphone is on. */
   listening: string;
   /** The input's placeholder while the session connects. */
   connecting: string;
-  /** The send button's accessible name. */
+  /** The send button's tooltip and accessible name. */
   send: string;
-  /** The send button's accessible name while a message sends. */
+  /** The send button's tooltip and accessible name while a message sends. */
   sending: string;
   /** The microphone button's accessible name. */
   listen: string;
@@ -63,6 +65,7 @@ export interface AgentComposerLabels {
 
 export const defaultAgentComposerLabels: AgentComposerLabels = {
   message: 'Message',
+  placeholder: 'Message',
   listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
@@ -93,9 +96,13 @@ export interface AgentComposerIcons {
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
   send: <SendHorizontal />,
-  sending: <LoaderIcon className="animate-spin" />,
+  sending: (
+    <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
+  ),
   microphone: <MicIcon />,
-  microphonePending: <LoaderIcon className="animate-spin" />,
+  microphonePending: (
+    <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
+  ),
   microphoneError: <MicOffIcon />,
 };
 
@@ -120,6 +127,7 @@ const MICROPHONE_SOURCE = 2;
 function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComposerLabels {
   return {
     message: labels.message ?? defaultAgentComposerLabels.message,
+    placeholder: labels.placeholder ?? defaultAgentComposerLabels.placeholder,
     listening: labels.listening ?? defaultAgentComposerLabels.listening,
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
@@ -132,6 +140,14 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     overLimit: labels.overLimit ?? defaultAgentComposerLabels.overLimit,
   };
 }
+
+/** The default layout's field: a bordered box with a focus ring around the input. */
+const DEFAULT_FIELD_CLASS_NAME = cn(
+  'border-input rounded-lg border p-2 pl-3 transition-[color,box-shadow]',
+  'has-[[data-slot=agent-composer-input]:focus-visible]:border-ring',
+  'has-[[data-slot=agent-composer-input]:focus-visible]:ring-ring/50',
+  'has-[[data-slot=agent-composer-input]:focus-visible]:ring-[3px]',
+);
 
 interface AgentComposerContextValue extends UseAgentComposerReturn {
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -199,7 +215,7 @@ export interface AgentComposerProps
   microphoneError?: unknown;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
   onMicrophoneError?: (error: unknown) => void;
-  /** Placeholder text for the default layout's input. */
+  /** Placeholder text for the default layout's input. Defaults to `labels.placeholder`. */
   placeholder?: string;
   /** Text the composer shows and announces. */
   labels?: Partial<AgentComposerLabels>;
@@ -294,14 +310,16 @@ function AgentComposerRoot({
       >
         {children ??
           (maxLength === undefined ? (
-            <AgentComposerField>
+            <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
               <AgentComposerInput placeholder={placeholder} />
               <AgentComposerMicrophone />
               <AgentComposerSubmit />
             </AgentComposerField>
           ) : (
             // Two rows, so the count has room beside the buttons
-            <AgentComposerField className="flex-col items-stretch gap-1">
+            <AgentComposerField
+              className={cn(DEFAULT_FIELD_CLASS_NAME, 'flex-col items-stretch gap-1')}
+            >
               <AgentComposerInput placeholder={placeholder} />
               <div className="flex items-center justify-end gap-2">
                 <AgentComposerCharacterCount />
@@ -541,7 +559,13 @@ export function AgentComposerInput({
       data-slot="agent-composer-input"
       rows={1}
       value={value}
-      placeholder={connecting ? labels.connecting : listening ? labels.listening : placeholder}
+      placeholder={
+        connecting
+          ? labels.connecting
+          : listening
+            ? labels.listening
+            : (placeholder ?? labels.placeholder)
+      }
       aria-label={ariaLabel ?? labels.message}
       aria-invalid={(remaining !== undefined && remaining < 0) || undefined}
       aria-describedby={remaining !== undefined ? characterCountId : undefined}
@@ -555,7 +579,7 @@ export function AgentComposerInput({
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:opacity-50',
+        'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 text-base [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
         className,
       )}
       {...props}
@@ -653,7 +677,8 @@ export function AgentComposerMicrophone({
       aria-label={ariaLabel ?? errorLabel ?? labels.listen}
       title={errorLabel}
       className={cn(
-        'text-muted-foreground hover:bg-accent hover:text-foreground h-9 min-w-9 cursor-pointer self-end',
+        // A 44px hit area around the 36px button
+        "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
         'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
         'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
         'data-error:text-destructive data-error:hover:text-destructive',
@@ -704,12 +729,14 @@ export function AgentComposerSubmit({
   size = 'icon',
   className,
   children,
+  title,
   'aria-label': ariaLabel,
   ...props
 }: AgentComposerSubmitProps) {
   const { canSubmit, sending, labels, icons } = useAgentComposerContext('AgentComposerSubmit');
 
   const isDisabled = disabled || !canSubmit;
+  const label = sending ? labels.sending : labels.send;
 
   return (
     <Button
@@ -718,9 +745,14 @@ export function AgentComposerSubmit({
       size={size}
       disabled={isDisabled}
       variant={variant ?? (isDisabled ? 'secondary' : 'default')}
-      aria-label={ariaLabel ?? (sending ? labels.sending : labels.send)}
+      aria-label={ariaLabel ?? label}
       aria-busy={sending || undefined}
-      className={cn('self-end disabled:cursor-not-allowed', className)}
+      title={title ?? label}
+      className={cn(
+        // A 44px hit area around the 36px button
+        "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
+        className,
+      )}
       {...props}
     >
       {children ?? (sending ? icons.sending : icons.send)}

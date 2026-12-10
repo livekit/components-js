@@ -235,8 +235,9 @@ function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
 
 /**
  * A text input for sending messages to an agent, with a send button. Enter sends and Shift+Enter
- * adds a new line. Pass parts as children to change the layout: `AgentComposerField` holds
- * `AgentComposerInput`, `AgentComposerActions`, and `AgentComposerSubmit`.
+ * adds a new line; on touch screens, Return adds a new line and the button sends. Pass parts as
+ * children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
+ * `AgentComposerActions`, and `AgentComposerSubmit`.
  *
  * Use `data-disabled` to style the disabled state and `data-sending` while a message sends.
  *
@@ -302,7 +303,20 @@ export function AgentComposerField({
 /**
  * Props for the AgentComposerInput component.
  */
-export type AgentComposerInputProps = Omit<ComponentProps<'textarea'>, 'value' | 'defaultValue'>;
+export interface AgentComposerInputProps extends Omit<
+  ComponentProps<'textarea'>,
+  'value' | 'defaultValue'
+> {
+  /**
+   * Whether Enter sends. When unset, Enter sends unless the device has a touch screen and no
+   * mouse, where Return adds a new line like other messaging apps.
+   */
+  sendOnEnter?: boolean;
+}
+
+function prefersNewLineOnEnter() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
 
 /**
  * The composer's text field. It grows with its content and takes all textarea props. Its
@@ -317,6 +331,7 @@ export function AgentComposerInput({
   onChange,
   onKeyDown,
   placeholder,
+  sendOnEnter,
   readOnly,
   'aria-label': ariaLabel,
   ...props
@@ -348,6 +363,7 @@ export function AgentComposerInput({
     // Safari reports those keypresses with keyCode 229 rather than `isComposing`.
     const isComposing = event.nativeEvent.isComposing || event.keyCode === 229;
     if (event.key !== 'Enter' || event.shiftKey || isComposing) return;
+    if (!(sendOnEnter ?? !prefersNewLineOnEnter())) return;
     event.preventDefault();
     // Go through the form so Enter and the send button share one path, including `onSubmit`
     const form = event.currentTarget.form;

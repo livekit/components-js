@@ -242,6 +242,47 @@ describe('AgentComposer', () => {
     });
   });
 
+  describe('Enter on touch screens', () => {
+    const originalMatchMedia = window.matchMedia;
+    const useCoarsePointer = () => {
+      window.matchMedia = vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+      })) as unknown as typeof window.matchMedia;
+    };
+
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia;
+    });
+
+    it('adds a new line instead of sending', async () => {
+      useCoarsePointer();
+      const user = userEvent.setup();
+      const onSend = vi.fn();
+      render(<AgentComposer onSend={onSend} />);
+
+      await user.type(getInput(), 'One{Enter}Two');
+
+      expect(onSend).not.toHaveBeenCalled();
+      expect(getInput()).toHaveValue('One\nTwo');
+    });
+
+    it('sends when sendOnEnter is set', async () => {
+      useCoarsePointer();
+      const user = userEvent.setup();
+      const onSend = vi.fn();
+      render(
+        <AgentComposer onSend={onSend}>
+          <AgentComposerInput sendOnEnter />
+        </AgentComposer>,
+      );
+
+      await user.type(getInput(), 'Hello{Enter}');
+
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('Hello'));
+    });
+  });
+
   it('uses custom labels', () => {
     render(
       <AgentComposer

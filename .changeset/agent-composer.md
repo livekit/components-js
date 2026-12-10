@@ -22,4 +22,4 @@ Add `AgentComposer`, a text input for sending messages to an agent, with `AgentC
   sent. It still locks and shows a spinner while sending, and keeps a message that fails.
 - On touch screens, Return adds a new line instead of sending.
 - Enter doesn't send while an input method editor is composing.
-- The send button's accessible name is "Send message", in place of its "Send" tooltip.
+- The send button uses `aria-label="Send message"` in place of `title="Send"`.

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 export interface UseAgentComposerProps {
   /**
@@ -14,8 +14,19 @@ export interface UseAgentComposerProps {
   onValueChange?: (value: string) => void;
   /** Prevents sending. */
   disabled?: boolean;
+  /**
+   * The maximum number of characters in a message, counted as people see them, so an emoji counts
+   * once. Leading and trailing spaces don't count, since they aren't sent. Typing past it is allowed,
+   * but sending isn't until the message is short enough.
+   */
+  maxLength?: number;
   /** Called when `onSend` rejects, such as to show a toast. */
   onError?: (error: unknown) => void;
+  /**
+   * Keeps unsent text in session storage under this key, so it survives the composer closing or
+   * the page reloading. Use a key per conversation. Only for uncontrolled composers.
+   */
+  draftKey?: string;
 }
 
 export interface UseAgentComposerReturn {
@@ -28,6 +39,40 @@ export interface UseAgentComposerReturn {
   /** Whether a message is sending. Nothing else can be sent until it finishes. */
   sending: boolean;
   disabled: boolean;
+  maxLength?: number;
+  /** Characters left before `maxLength`, negative when over it. Undefined without `maxLength`. */
+  remaining?: number;
+}
+
+function readDraft(key: string) {
+  try {
+    return window.sessionStorage.getItem(key) ?? undefined;
+  } catch {
+    // Storage can be unavailable, such as in private windows or during server rendering
+    return undefined;
+  }
+}
+
+function writeDraft(key: string, value: string) {
+  try {
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // Drafts are a convenience, so a failed write is fine to skip
+  }
+}
+
+const graphemes =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : undefined;
+
+/**
+ * Counts characters as people see them, so an emoji or an accented letter counts once, not as the
+ * two or more code units JavaScript's `length` gives.
+ */
+function countCharacters(text: string) {
+  return graphemes ? Array.from(graphemes.segment(text)).length : Array.from(text).length;
 }
 
 /**
@@ -46,23 +91,43 @@ export function useAgentComposer({
   defaultValue = '',
   onValueChange,
   disabled = false,
+  maxLength,
   onError,
+  draftKey,
 }: UseAgentComposerProps): UseAgentComposerReturn {
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue);
   const isControlled = valueProp !== undefined;
   const value = isControlled ? valueProp : uncontrolledValue;
   const [sending, setSending] = useState(false);
 
+  // Drafts load after mount, so the first render matches server-rendered HTML. A new `draftKey`
+  // loads that conversation's draft, or clears the field if it has none.
+  const loadedDraftKeyRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!draftKey || isControlled || loadedDraftKeyRef.current === draftKey) return;
+
+    const isFirstLoad = loadedDraftKeyRef.current === undefined;
+    loadedDraftKeyRef.current = draftKey;
+    const draft = readDraft(draftKey);
+    if (draft !== undefined) setUncontrolledValue(draft);
+    else if (!isFirstLoad) setUncontrolledValue('');
+  }, [draftKey, isControlled]);
+
   const setValue = useCallback(
     (next: string) => {
-      if (!isControlled) setUncontrolledValue(next);
+      if (!isControlled) {
+        setUncontrolledValue(next);
+        if (draftKey) writeDraft(draftKey, next);
+      }
       onValueChange?.(next);
     },
-    [isControlled, onValueChange],
+    [isControlled, draftKey, onValueChange],
   );
 
   const message = value.trim();
-  const canSubmit = !disabled && !sending && message.length > 0;
+  const remaining = maxLength === undefined ? undefined : maxLength - countCharacters(message);
+  const canSubmit =
+    !disabled && !sending && message.length > 0 && (remaining === undefined || remaining >= 0);
 
   const submit = useCallback(() => {
     if (!canSubmit) return;
@@ -77,5 +142,5 @@ export function useAgentComposer({
       .finally(() => setSending(false));
   }, [canSubmit, message, onSend, onError, setValue]);
 
-  return { value, setValue, submit, canSubmit, sending, disabled };
+  return { value, setValue, submit, canSubmit, sending, disabled, maxLength, remaining };
 }

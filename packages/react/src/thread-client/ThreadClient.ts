@@ -290,6 +290,198 @@ export class ThreadClientError extends Error {
     this.reasonName = ThreadClientErrorReason[reason];
   }
 }
+
+const DEFAULT_REQUEST_TIMEOUT_MILLISECONDS = 10_000;
+const STAGING_PUBLIC_API_URL = 'https://beta-api.staging.livekit.cloud';
+const PRODUCTION_PUBLIC_API_URL = 'https://beta-api.livekit.cloud';
+
+/** The project id that names the project of the request's token. */
+const PROJECT = 'p_';
+
+/**
+ * The Public API base URL for a LiveKit server URL: LiveKit Cloud projects use the Cloud Public API,
+ * any other (self-hosted) host serves it itself.
+ * @beta
+ */
+export function publicApiUrlFromServerUrl(serverUrl: string): string {
+  const httpUrl = serverUrl.replace(/^ws(s?):\/\//, 'http$1://');
+  let hostname: string | null = null;
+  try {
+    hostname = new URL(httpUrl).hostname;
+  } catch {
+    // Not a URL; fall through to using it as-is.
+  }
+  if (hostname?.endsWith('.staging.livekit.cloud')) {
+    return STAGING_PUBLIC_API_URL;
+  }
+  if (hostname?.endsWith('.livekit.cloud')) {
+    return PRODUCTION_PUBLIC_API_URL;
+  }
+  return httpUrl.replace(/\/+$/, '');
+}
+
+/** Protojson encodes a duration as decimal seconds with an `s` suffix. */
+function durationFromSeconds(seconds: number): string {
+  return `${seconds}s`;
+}
+
+/**
+ * A client for a LiveKit project's agent threads (the LiveKit Cloud Public API thread service): list,
+ * create, inspect, update and delete threads, and read a thread's chat items and tasks.
+ *
+ * It authenticates with a LiveKit access token carrying an `agentThread` grant, so it can run in the
+ * browser with a token minted by the application's token server — never an API key and secret.
+ *
+ * Like `A2ATransport`, this is deliberately React-free.
+ * @beta
+ */
+export class ThreadClient {
+  private readonly baseUrl?: string;
+  /** The server url and token of each request, fetched before it (so a refreshed token is used). */
+  private readonly credentials: () => Promise<TokenSourceResponseObject>;
+  private readonly requestTimeoutMilliseconds: number;
+
+  /**
+   * A client whose token comes from a configurable token source, fetched with the token options in
+   * `options` (such as `participantIdentity`). The Public API and the default scope come from it.
+   */
+  constructor(tokenSource: TokenSourceConfigurable, options?: ThreadClientConfigurableOptions);
+  /** A client whose token comes from a fixed token source. */
+  constructor(tokenSource: TokenSourceFixed, options?: ThreadClientOptions);
+  /** A client for a server url and a token (or a function returning the current one). */
+  constructor(serverUrl: string, token: ThreadClientToken, options?: ThreadClientOptions);
+  constructor(
+    tokenSourceOrServerUrl: TokenSourceConfigurable | TokenSourceFixed | string,
+    tokenOrOptions?: ThreadClientToken | ThreadClientConfigurableOptions,
+    serverUrlOptions?: ThreadClientOptions,
+  ) {
+    let options: ThreadClientOptions;
+    if (typeof tokenSourceOrServerUrl === 'string') {
+      const token = tokenOrOptions as ThreadClientToken;
+      options = serverUrlOptions ?? {};
+      this.credentials = async () => ({
+        serverUrl: tokenSourceOrServerUrl,
+        participantToken: typeof token === 'function' ? await token() : token,
+      });
+    } else {
+      // The client's own options are not token options: a token source refuses unknown ones.
+      const { requestTimeoutMilliseconds, baseUrl, ...fetchOptions } =
+        (tokenOrOptions as ThreadClientConfigurableOptions | undefined) ?? {};
+      options = { requestTimeoutMilliseconds, baseUrl };
+      this.credentials =
+        tokenSourceOrServerUrl instanceof TokenSourceConfigurable
+          ? () => tokenSourceOrServerUrl.fetch(fetchOptions)
+          : () => tokenSourceOrServerUrl.fetch();
+    }
+    this.baseUrl = options.baseUrl?.replace(/\/+$/, '');
+    this.requestTimeoutMilliseconds =
+      options.requestTimeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS;
+  }
+
+  /** The scope a thread is created or listed in when none is given: the token's. */
+  private async defaultScope(): Promise<string | undefined> {
+    const { participantToken } = await this.credentials();
+    const payload = decodeTokenPayload(participantToken) as ReturnType<
+      typeof decodeTokenPayload
+    > & { agentThread?: { scope?: string } };
+    return payload.agentThread?.scope || payload.sub || undefined;
+  }
+
+  private requireThread(thread: AgentThread | undefined): AgentThread {
+    if (!thread) {
+      throw new ThreadClientError(
+        0,
+        ThreadClientErrorReason.Internal,
+        'ThreadClient: response did not include a thread',
+      );
+    }
+    return thread;
+  }
+
+  private async *paginate<T>(
+    fetchPage: (pageToken: string | undefined) => Promise<ThreadClientPage<T>>,
+  ): AsyncGenerator<T> {
+    let pageToken: string | undefined;
+    do {
+      const page = await fetchPage(pageToken);
+      yield* page.results;
+      pageToken = page.nextPageToken ?? undefined;
+    } while (pageToken);
+  }
+
+  private async request<T>(
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    options: {
+      query?: Record<string, string | undefined>;
+      body?: unknown;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<T> {
+    const { serverUrl, participantToken: token } = await this.credentials();
+    const baseUrl = this.baseUrl ?? publicApiUrlFromServerUrl(serverUrl);
+    const url = new URL(`${baseUrl}/v0/projects/${PROJECT}${path}`);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (typeof value !== 'undefined' && value !== '') {
+        url.searchParams.set(key, value);
+      }
+    }
+
+    // Abort on either the per-request timeout or the caller's signal.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMilliseconds);
+    const onExternalAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onExternalAbort);
+
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (typeof options.body !== 'undefined') {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        method,
+        headers,
+        body: typeof options.body !== 'undefined' ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted && !options.signal?.aborted) {
+        throw new ThreadClientError(
+          0,
+          ThreadClientErrorReason.DeadlineExceeded,
+          `ThreadClient: ${method} ${path} timed out after ${this.requestTimeoutMilliseconds}ms`,
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
+      options.signal?.removeEventListener('abort', onExternalAbort);
+    }
+
+    const text = await response.text();
+    if (!response.ok) {
+      throw errorFromResponse(response.status, text);
+    }
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+}
+
+type PageInfo = { nextCursor?: string; hasMore?: boolean };
+
+function pageQuery(options: ThreadClientPageOptions): Record<string, string | undefined> {
+  return {
+    'page.cursor': options.pageToken,
+    'page.pageSize':
+      typeof options.limit !== 'undefined' && options.limit > 0 ? String(options.limit) : undefined,
+  };
+}
+
+function nextPageToken(pageInfo: PageInfo | undefined): string | null {
+  return pageInfo?.nextCursor ? pageInfo.nextCursor : null;
+}
+
 /** Map an error response (`{ code, message }`, where `code` is a gRPC code number or name). */
 function errorFromResponse(status: number, text: string): ThreadClientError {
   let reason: ThreadClientErrorReason | null = null;

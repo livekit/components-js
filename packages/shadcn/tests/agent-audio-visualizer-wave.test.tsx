@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AgentAudioVisualizerWave } from '@/components/agents-ui/agent-audio-visualizer-wave';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
 
@@ -86,6 +86,20 @@ describe('AgentAudioVisualizerWave', () => {
     expect(screen.getByTestId('wave-viz')).toHaveStyle({ color: '#123456' });
     expect(shaderProps.uniforms?.uColor?.value).toEqual([0.1, 0.2, 0.3]);
     expect(shaderProps.uniforms?.uColorShift?.value).toBe(0.25);
+  });
+
+  it('shows the shader a frame after mount, in the color the theme has reached by then', async () => {
+    mockProbeColor('color(srgb 0.1 0.2 0.3)');
+    render(<AgentAudioVisualizerWave />);
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBe('hidden');
+
+    mockProbeColor('color(srgb 0.4 0.5 0.6)');
+    await waitFor(() =>
+      expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBeUndefined(),
+    );
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].uniforms.uColor.value).toEqual([
+      0.4, 0.5, 0.6,
+    ]);
   });
 
   it('forwards volume to the underlying hook', () => {

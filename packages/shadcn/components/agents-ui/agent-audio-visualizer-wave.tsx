@@ -191,11 +191,13 @@ const COLOR_PROBE_STYLE = {
 
 /**
  * Reads the text color from a probe rendered inside the component, as the 0–1 RGB a shader uniform
- * needs, and reads it again when it changes.
+ * needs, and reads it again when it changes. `settled` turns true a frame after mount, once a theme
+ * that the app applies in an effect, such as next-themes without a server render, has taken hold.
  */
 function useCurrentColorRgb() {
   const probeRef = useRef<HTMLSpanElement>(null);
   const [rgb, setRgb] = useState(DEFAULT_RGB);
+  const [settled, setSettled] = useState(false);
 
   useLayoutEffect(() => {
     const probe = probeRef.current;
@@ -203,7 +205,8 @@ function useCurrentColorRgb() {
 
     // Fires `transitionend` whenever the color changes, such as with the theme. Important, so it
     // outlasts the `transition: none !important` that theme switchers such as next-themes add
-    probe.style.setProperty('transition', 'color 1ms', 'important');
+    const transitionOn = () => probe.style.setProperty('transition', 'color 1ms', 'important');
+    transitionOn();
 
     const read = () => {
       const channels = getComputedStyle(probe)
@@ -223,10 +226,23 @@ function useCurrentColorRgb() {
 
     read();
     probe.addEventListener('transitionend', onTransitionEnd);
-    return () => probe.removeEventListener('transitionend', onTransitionEnd);
+
+    // Reads the color the theme has reached by the first frame, with the transition off so the
+    // read gets the new color instead of the start of a transition to it
+    const frame = requestAnimationFrame(() => {
+      probe.style.setProperty('transition', 'none', 'important');
+      read();
+      transitionOn();
+      setSettled(true);
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      probe.removeEventListener('transitionend', onTransitionEnd);
+    };
   }, []);
 
-  return { probeRef, rgb };
+  return { probeRef, rgb, settled };
 }
 
 function WaveShader({
@@ -244,7 +260,7 @@ function WaveShader({
   style,
   ...props
 }: WaveShaderProps & ComponentProps<'div'>) {
-  const { probeRef, rgb: rgbColor } = useCurrentColorRgb();
+  const { probeRef, rgb: rgbColor, settled } = useCurrentColorRgb();
   const [isUnsupported, setIsUnsupported] = useState(false);
   const rootClassName = cn('text-[#1FD5F9]', className);
   const rootStyle = color === undefined ? style : { ...style, color };
@@ -291,7 +307,8 @@ function WaveShader({
         onWarning={(warning) => {
           console.warn('Shader warning:', warning);
         }}
-        style={{ width: '100%', height: '100%' }}
+        // Hidden until the color has settled, so it never shows the color from before the theme
+        style={{ width: '100%', height: '100%', visibility: settled ? undefined : 'hidden' }}
       />
     </div>
   );

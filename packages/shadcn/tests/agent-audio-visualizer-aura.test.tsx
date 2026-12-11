@@ -155,6 +155,18 @@ describe('AgentAudioVisualizerAura', () => {
       fireEvent(container.querySelector('span[aria-hidden]')!, new Event('transitionend'));
       expect(lastUniform('uColor')).toEqual([0.4, 0.5, 0.6]);
     });
+
+    it('shows the shader a frame after mount, in the color the theme has reached by then', async () => {
+      mockProbeColor('color(srgb 0.1 0.2 0.3)');
+      render(<AgentAudioVisualizerAura />);
+      expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBe('hidden');
+
+      probeColor = 'color(srgb 0.4 0.5 0.6)';
+      await waitFor(() =>
+        expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBeUndefined(),
+      );
+      expect(lastUniform('uColor')).toEqual([0.4, 0.5, 0.6]);
+    });
   });
 
   describe('theme mode', () => {

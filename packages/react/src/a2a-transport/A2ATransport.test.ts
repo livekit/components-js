@@ -1,0 +1,583 @@
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { TokenSource } from 'livekit-client';
+
+import {
+  agentEndpointUrl,
+  A2ATransport,
+  A2ATransportError,
+  A2ATransportErrorReason,
+} from './A2ATransport';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Stub global fetch with one JSON response, recording the requested urls. */
+function mockFetch(body: unknown) {
+  const urls: Array<URL> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: URL | string) => {
+      urls.push(new URL(input.toString()));
+      return new Response(JSON.stringify(body), { status: 200 });
+    }),
+  );
+  return urls;
+}
+
+describe('A2ATransport.loadThreadMessagesPage', () => {
+  test('returns an empty page without a request when there is no thread yet', async () => {
+    const urls = mockFetch({});
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+    );
+
+    expect(await transport.loadThreadMessagesPage({ pageSize: 10 })).toEqual({
+      messages: [],
+      olderCursor: null,
+    });
+    expect(urls).toHaveLength(0);
+  });
+
+  test('reads the latest items page newest-first and returns it oldest-first', async () => {
+    const urls = mockFetch({
+      // Newest first, as sortOrder=desc returns them.
+      items: [
+        { item: { message: { id: 'b', role: 'ASSISTANT', content: [{ text: 'hello' }] } } },
+        { item: { functionCall: { id: 'call', callId: 'c', name: 'lookup', arguments: '{}' } } },
+        { item: { message: { id: 'a', role: 'USER', content: [{ text: 'hi' }] } } },
+      ],
+      pageInfo: { nextCursor: 'older', hasMore: true },
+    });
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        threadId: 'AT_1',
+      },
+    );
+
+    const page = await transport.loadThreadMessagesPage({ pageSize: 3, agent: 'dentist' });
+
+    expect(page.messages.map((m) => m.id)).toEqual(['a', 'call', 'b']);
+    expect(page.olderCursor).toBe('older');
+    expect(urls[0].origin).toBe('https://beta-api.livekit.cloud');
+    expect(urls[0].pathname).toBe('/v0/projects/p_/threads/AT_1/items');
+    expect(Object.fromEntries(urls[0].searchParams)).toEqual({
+      sortOrder: 'SORT_ORDER_DESC',
+      'page.pageSize': '3',
+      agent: 'dentist',
+    });
+  });
+
+  test('passes the cursor through and honours a publicApiUrl override', async () => {
+    const urls = mockFetch({ items: [], pageInfo: { nextCursor: '' } });
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        threadId: 'AT_1',
+        publicApiUrl: 'http://localhost:8787',
+      },
+    );
+
+    const page = await transport.loadThreadMessagesPage({ pageSize: 5, cursor: 'older' });
+
+    expect(page).toEqual({ messages: [], olderCursor: null });
+    expect(urls[0].origin).toBe('http://localhost:8787');
+    expect(urls[0].searchParams.get('page.cursor')).toBe('older');
+  });
+});
+
+/** Stub global fetch with an SSE body streaming each frame as its own `data:` event. Each frame is
+ * wrapped in the JSON-RPC envelope the transport unwraps (`{ jsonrpc, id, result }`). */
+function mockSseStream(frames: Array<unknown>) {
+  const encoder = new TextEncoder();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const frame of frames) {
+            const envelope = { jsonrpc: '2.0', id: 1, result: frame };
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(envelope)}\n\n`));
+          }
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }),
+  );
+}
+
+/** Drain a text turn into its emitted items. */
+async function collectTurn(stream: AsyncGenerator<import('./A2ATransport').TextTurnStreamItem>) {
+  const messages: Array<{ id: string; message: string }> = [];
+  const states: Array<string> = [];
+  const taskStatuses: Array<string> = [];
+  for await (const item of stream) {
+    if (item.kind === 'message') {
+      messages.push({
+        id: item.message.id,
+        message: item.message.type === 'text' ? item.message.text : '',
+      });
+    } else if (item.kind === 'taskStatus') {
+      taskStatuses.push(item.text);
+    } else {
+      states.push(item.state);
+    }
+  }
+  return { messages, states, taskStatuses };
+}
+
+describe('A2ATransport.requestMessageStream', () => {
+  test('collapses the streamed artifact and the terminal status echo into one bubble', async () => {
+    // The LiveKit agent streams the answer as artifact chunks, then repeats the identical text once
+    // more as the completed turn's status message (same taskId, a new messageId). That echo must not
+    // appear as a second copy.
+    mockSseStream([
+      { artifactUpdate: artifact('AST_T', 'We', { append: true }) },
+      { artifactUpdate: artifact('AST_T', "'re open.", { append: true, lastChunk: true }) },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: {
+            state: 'TASK_STATE_COMPLETED',
+            message: {
+              messageId: 'msg_T3',
+              taskId: 'AST_T',
+              role: 'ROLE_AGENT',
+              parts: [{ text: "We're open." }],
+            },
+          },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const { messages, states } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    // Every message delta is the same, growing bubble — one id, no `msg_T3` echo.
+    expect(new Set(messages.map((m) => m.id))).toEqual(new Set(['artifact:AST_T']));
+    expect(messages.at(-1)).toEqual({ id: 'artifact:AST_T', message: "We're open." });
+    expect(states).toContain('completed');
+  });
+
+  test('an answer sent only as a status message (no artifact) is still emitted', async () => {
+    mockSseStream([
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: {
+            state: 'TASK_STATE_COMPLETED',
+            message: {
+              messageId: 'msg_X',
+              role: 'ROLE_AGENT',
+              parts: [{ text: 'Only via status.' }],
+            },
+          },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const { messages } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    expect(messages).toEqual([{ id: 'msg_X', message: 'Only via status.' }]);
+  });
+
+  test('surfaces the raw task states (SUBMITTED distinct from WORKING)', async () => {
+    mockSseStream([
+      { task: { contextId: 'AT_1', id: 'AST_T', status: { state: 'TASK_STATE_SUBMITTED' } } },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: { state: 'TASK_STATE_WORKING' },
+        },
+      },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: { state: 'TASK_STATE_COMPLETED' },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const { states } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    expect(states).toEqual(['submitted', 'working', 'completed']);
+  });
+
+  test("a working status update's text is the task status, not a message", async () => {
+    const status = (state: string, messageId: string, text: string) => ({
+      statusUpdate: {
+        taskId: 'AST_T',
+        contextId: 'AT_1',
+        status: {
+          state,
+          message: {
+            messageId,
+            role: 'ROLE_AGENT',
+            parts: [{ text }],
+            metadata: { 'https://livekit.io/a2a/ext/agents/v1/progress': true },
+          },
+        },
+      },
+    });
+    mockSseStream([
+      status('TASK_STATE_WORKING', 'msg_1', 'Checking the calendar.'),
+      { artifactUpdate: artifact('AST_T', 'Nothing tomorrow.', { lastChunk: true }) },
+      status('TASK_STATE_INPUT_REQUIRED', 'msg_2', 'Would Friday work?'),
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const { messages, states, taskStatuses } = await collectTurn(
+      await transport.requestMessageStream('hi'),
+    );
+
+    expect(taskStatuses).toEqual(['Checking the calendar.']);
+    // The answer and the agent's question are messages; the progress isn't.
+    expect(messages).toEqual([
+      { id: 'artifact:AST_T', message: 'Nothing tomorrow.' },
+      { id: 'msg_2', message: 'Would Friday work?' },
+    ]);
+    expect(states).toEqual(['working', 'input-required']);
+  });
+
+  test('a failed turn carries the agent reason (status message text) as the failure', async () => {
+    mockSseStream([
+      { task: { contextId: 'AT_1', id: 'AST_T', status: { state: 'TASK_STATE_SUBMITTED' } } },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: {
+            state: 'TASK_STATE_FAILED',
+            message: {
+              messageId: 'msg_err',
+              role: 'ROLE_AGENT',
+              parts: [{ text: 'thread-not-found' }],
+            },
+          },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const items: Array<import('./A2ATransport').TextTurnStreamItem> = [];
+    for await (const item of await transport.requestMessageStream('hi')) {
+      items.push(item);
+    }
+    const failed = items.find((i) => i.kind === 'taskState' && i.state === 'failed');
+    expect(failed).toEqual({
+      kind: 'taskState',
+      state: 'failed',
+      failure: { message: 'thread-not-found' },
+    });
+  });
+
+  test('a non-failed task state carries no failure field', async () => {
+    mockSseStream([
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: { state: 'TASK_STATE_COMPLETED' },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+        threadId: 'AT_1',
+      },
+    );
+
+    const items: Array<import('./A2ATransport').TextTurnStreamItem> = [];
+    for await (const item of await transport.requestMessageStream('hi')) {
+      items.push(item);
+    }
+    expect(items).toEqual([{ kind: 'taskState', state: 'completed' }]);
+  });
+});
+
+/** Build an artifactUpdate frame's `artifact` payload for the given task. */
+function artifact(
+  taskId: string,
+  text: string,
+  opts: { append?: boolean; lastChunk?: boolean } = {},
+) {
+  return {
+    taskId,
+    contextId: 'AT_1',
+    artifact: { artifactId: 'art_1', name: 'answer', parts: [{ text }] },
+    append: opts.append ?? false,
+    lastChunk: opts.lastChunk ?? false,
+  };
+}
+
+describe('A2ATransport.requestMessageStream cancellation', () => {
+  test('aborting the signal cancels the A2A task via tasks/cancel, with the reason', async () => {
+    const encoder = new TextEncoder();
+    const bodies: Array<Record<string, any>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(init.body as string) : {};
+        bodies.push(body);
+        if (body.method === 'message/stream') {
+          // One SUBMITTED frame carrying a task id, then the stream stays open (turn in flight).
+          const frame = {
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              task: { id: 'TASK_1', contextId: 'AT_1', status: { state: 'TASK_STATE_SUBMITTED' } },
+            },
+          };
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+              // deliberately left open, so the turn is still streaming when we abort
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), { status: 200 });
+      }),
+    );
+
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+      },
+    );
+    const controller = new AbortController();
+    const stream = await transport.requestMessageStream('hi', { signal: controller.signal });
+
+    // Read the first frame so the transport captures the task id.
+    const iterator = stream[Symbol.asyncIterator]();
+    const first = await iterator.next();
+    expect(first.value).toEqual({ kind: 'taskState', state: 'submitted' });
+
+    // Abort → a fire-and-forget tasks/cancel targeting the task, carrying the (string) reason.
+    controller.abort('user stopped it');
+    await vi.waitFor(() => expect(bodies.some((b) => b.method === 'tasks/cancel')).toBe(true));
+
+    const cancel = bodies.find((b) => b.method === 'tasks/cancel')!;
+    expect(cancel.params.id).toBe('TASK_1');
+    // The task methods need the thread's contextId beside the id; it comes from the turn's frames.
+    expect(cancel.params.contextId).toBe('AT_1');
+    expect(cancel.params.metadata['https://livekit.io/a2a/ext/agents/v1/reason']).toBe(
+      'user stopped it',
+    );
+  });
+
+  test('aborting before any task id is known does not send a cancel', async () => {
+    const bodies: Array<Record<string, any>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        bodies.push(init?.body ? JSON.parse(init.body as string) : {});
+        // A stream that never emits a frame, so no task id is ever captured.
+        const stream = new ReadableStream<Uint8Array>({ start() {} });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }),
+    );
+
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+      {
+        baseUrl: 'http://mock/agent',
+      },
+    );
+    const controller = new AbortController();
+    await transport.requestMessageStream('hi', { signal: controller.signal });
+
+    controller.abort();
+    // Give any (incorrect) cancel a chance to fire.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(bodies.some((b) => b.method === 'tasks/cancel')).toBe(false);
+  });
+});
+
+describe('A2ATransport.requestMessageStream', () => {
+  test('stops waiting for credentials when its signal aborts', async () => {
+    // The token never arrives, as for a thread the user switched away from mid-fetch.
+    const transport = new A2ATransport(
+      TokenSource.custom(() => new Promise(() => {})),
+      {
+        baseUrl: 'https://p.livekit.cloud/agents/a/dev/chat',
+      },
+    );
+    const controller = new AbortController();
+    const request = transport.requestMessageStream('hi', { signal: controller.signal });
+    const rejection = expect(request).rejects.toMatchObject({
+      name: 'A2ATransportError',
+      reason: A2ATransportErrorReason.Aborted,
+    });
+    controller.abort('The thread was switched.');
+    await rejection;
+  });
+
+  test('rejects an aborted request with an A2ATransportError, not a DOMException', async () => {
+    const transport = new A2ATransport(
+      TokenSource.custom(() => new Promise(() => {})),
+      {
+        baseUrl: 'https://p.livekit.cloud/agents/a/dev/chat',
+      },
+    );
+    const controller = new AbortController();
+    const request = transport.requestMessageStream('hi', { signal: controller.signal });
+    controller.abort();
+    await expect(request).rejects.toBeInstanceOf(A2ATransportError);
+  });
+});
+
+/** An unsigned JWT carrying `claims`; the transport only decodes it. */
+function jwt(claims: Record<string, unknown>): string {
+  const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '');
+  return `${part({ alg: 'none' })}.${part(claims)}.sig`;
+}
+
+describe('agentEndpointUrl', () => {
+  const server = 'wss://my-app.livekit.cloud';
+
+  test("builds the URL from the token's agent dispatch", () => {
+    const token = jwt({ roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] } });
+    expect(agentEndpointUrl(server, token, 'chat')).toBe(
+      'https://my-app.livekit.cloud/agents/my-agent/dev/chat',
+    );
+  });
+
+  test('prefers the agentEndpoint grant to the dispatch', () => {
+    const token = jwt({
+      agentEndpoint: { call: true, agentName: 'dentist', deployment: 'default' },
+      roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] },
+    });
+    expect(agentEndpointUrl(server, token, 'frontend')).toBe(
+      'https://my-app.livekit.cloud/agents/dentist/default/frontend',
+    );
+  });
+
+  test('a token with no deployment reaches the deployed agent, under `_`', () => {
+    const token = jwt({ agentEndpoint: { call: true, agentName: 'my-agent' } });
+    expect(agentEndpointUrl(server, token, 'chat')).toBe(
+      'https://my-app.livekit.cloud/agents/my-agent/_/chat',
+    );
+  });
+
+  test('a token that names no agent is an error', () => {
+    expect(() => agentEndpointUrl(server, jwt({ sub: 'u' }), 'chat')).toThrow(
+      /no agent dispatch metadata/,
+    );
+  });
+});
+
+describe('A2ATransport endpoint', () => {
+  test('sends to the endpoint under the agent and deployment its token names', async () => {
+    const urls = mockFetch({});
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.staging.livekit.cloud',
+        participantToken: jwt({
+          roomConfig: { agents: [{ agentName: 'my-agent', deployment: 'dev' }] },
+        }),
+      }),
+      {
+        endpoint: 'chat',
+      },
+    );
+    const stream = await transport.requestMessageStream('hi');
+    await collectTurn(stream);
+    expect(urls[0].toString()).toBe(
+      'https://my-app.staging.livekit.cloud/agents/my-agent/dev/chat/v1',
+    );
+  });
+
+  test('without an endpoint, sending is an error', async () => {
+    const transport = new A2ATransport(
+      TokenSource.literal({
+        serverUrl: 'wss://my-app.livekit.cloud',
+        participantToken: 'tok',
+      }),
+    );
+    await expect(transport.requestMessageStream('hi')).rejects.toThrow(/textEndpoint/);
+  });
+});

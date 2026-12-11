@@ -9,7 +9,11 @@ import {
 import { EventEmitter } from 'events';
 import type TypedEmitter from 'typed-emitter';
 
-import { ThreadClient, threadItemToThreadMessage } from '../thread-client/ThreadClient';
+import {
+  ThreadClient,
+  threadItemToThreadMessage,
+  applyCorsProxy,
+} from '../thread-client/ThreadClient';
 import type { ThreadMessage } from '../thread-client/thread-message';
 
 /**
@@ -79,6 +83,13 @@ export type A2ATransportOptions = {
    * credentials' `serverUrl` (e.g. to point at a local mock).
    */
   publicApiUrl?: string;
+
+  /**
+   * TEMPORARY: route this transport's browser requests (the A2A endpoint and the Public API history,
+   * via its ThreadClient) through a cors-anywhere-style proxy — `${corsProxy}/<original url>` — so they
+   * work from a browser before those endpoints send CORS headers. Remove once CORS lands server-side.
+   */
+  corsProxy?: string;
 };
 
 /**
@@ -411,6 +422,8 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   private _threadId: string | undefined;
 
   private publicApiUrl?: string;
+  // TEMPORARY: see A2ATransportOptions.corsProxy. Remove once the endpoints send CORS headers.
+  private corsProxy?: string;
   // Reads thread history from the Public API. Built on first use, because its base url comes from the
   // credentials' server url.
   private threadClient: ThreadClient | null = null;
@@ -429,12 +442,13 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     super();
     this.tokenSource = tokenSource;
     // The transport's own options are not token options: a token source refuses unknown ones.
-    const { endpoint, baseUrl, threadId, publicApiUrl, ...tokenFetchOptions } =
+    const { endpoint, baseUrl, threadId, publicApiUrl, corsProxy, ...tokenFetchOptions } =
       options ?? {};
     this.endpoint = endpoint;
     this.baseUrl = baseUrl;
     this._threadId = threadId;
     this.publicApiUrl = publicApiUrl;
+    this.corsProxy = corsProxy;
     this.tokenFetchOptions = tokenFetchOptions;
   }
 
@@ -446,7 +460,7 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
 
   private async getThreadClient(): Promise<ThreadClient> {
     if (!this.threadClient) {
-      const options = { baseUrl: this.publicApiUrl };
+      const options = { baseUrl: this.publicApiUrl, corsProxy: this.corsProxy };
       this.threadClient =
         this.tokenSource instanceof TokenSourceConfigurable
           ? new ThreadClient(this.tokenSource, { ...this.tokenFetchOptions, ...options })
@@ -593,7 +607,7 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
 
     let response: Response;
     try {
-      response = await fetch(`${baseUrl}/v1`, {
+      response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -656,7 +670,7 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
       params.metadata = { [A2A_CANCEL_REASON_KEY]: options.reason };
     }
 
-    const response = await fetch(`${baseUrl}/v1`, {
+    const response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

@@ -184,6 +184,11 @@ export type ThreadClientOptions = {
    * such as a local mock.
    */
   baseUrl?: string;
+  /**
+   * TEMPORARY: route every request through a cors-anywhere-style proxy (`${corsProxy}/<original url>`),
+   * so the Public API works from a browser before it sends CORS headers. Remove once CORS lands.
+   */
+  corsProxy?: string;
 };
 
 /**
@@ -326,6 +331,19 @@ function durationFromSeconds(seconds: number): string {
 }
 
 /**
+ * TEMPORARY: route a request url through a cors-anywhere-style CORS proxy, so the Public API and the
+ * A2A endpoint work from a browser before they send CORS headers themselves. The proxied url is
+ * `${corsProxy}/<the full original url>`, matching how cors-anywhere forwards. Returns the url
+ * unchanged when no proxy is set. Remove this (and the `corsProxy` options) once CORS lands server-side.
+ */
+export function applyCorsProxy(url: string, corsProxy: string | undefined): string {
+  if (!corsProxy) {
+    return url;
+  }
+  return `${corsProxy.replace(/\/+$/, '')}/${url}`;
+}
+
+/**
  * A client for a LiveKit project's agent threads (the LiveKit Cloud Public API thread service): list,
  * create, inspect, update and delete threads, and read a thread's chat items and tasks.
  *
@@ -340,6 +358,8 @@ export class ThreadClient {
   /** The server url and token of each request, fetched before it (so a refreshed token is used). */
   private readonly credentials: () => Promise<TokenSourceResponseObject>;
   private readonly requestTimeoutMilliseconds: number;
+  // TEMPORARY: see ThreadClientOptions.corsProxy. Remove once the Public API sends CORS headers.
+  private readonly corsProxy?: string;
 
   /**
    * A client whose token comes from a configurable token source, fetched with the token options in
@@ -365,9 +385,9 @@ export class ThreadClient {
       });
     } else {
       // The client's own options are not token options: a token source refuses unknown ones.
-      const { requestTimeoutMilliseconds, baseUrl, ...fetchOptions } =
+      const { requestTimeoutMilliseconds, baseUrl, corsProxy, ...fetchOptions } =
         (tokenOrOptions as ThreadClientConfigurableOptions | undefined) ?? {};
-      options = { requestTimeoutMilliseconds, baseUrl };
+      options = { requestTimeoutMilliseconds, baseUrl, corsProxy };
       this.credentials =
         tokenSourceOrServerUrl instanceof TokenSourceConfigurable
           ? () => tokenSourceOrServerUrl.fetch(fetchOptions)
@@ -376,6 +396,7 @@ export class ThreadClient {
     this.baseUrl = options.baseUrl?.replace(/\/+$/, '');
     this.requestTimeoutMilliseconds =
       options.requestTimeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS;
+    this.corsProxy = options.corsProxy;
   }
 
   /** The scope a thread is created or listed in when none is given: the token's. */
@@ -572,7 +593,7 @@ export class ThreadClient {
 
     let response: Response;
     try {
-      response = await fetch(url.toString(), {
+      response = await fetch(applyCorsProxy(url.toString(), this.corsProxy), {
         method,
         headers,
         body: typeof options.body !== 'undefined' ? JSON.stringify(options.body) : undefined,

@@ -200,3 +200,119 @@ export type ThreadClientToken = string | (() => string | Promise<string>);
  */
 export type ThreadClientConfigurableOptions = TokenSourceFetchOptions & ThreadClientOptions;
 
+/** gRPC status names on the wire (snake_case), indexed by code — used to parse a string `code`. */
+const GRPC_CODE_NAMES = [
+  'ok',
+  'canceled',
+  'unknown',
+  'invalid_argument',
+  'deadline_exceeded',
+  'not_found',
+  'already_exists',
+  'permission_denied',
+  'resource_exhausted',
+  'failed_precondition',
+  'aborted',
+  'out_of_range',
+  'unimplemented',
+  'internal',
+  'unavailable',
+  'data_loss',
+  'unauthenticated',
+] as const;
+
+/**
+ * gRPC status codes by their canonical numeric value. A {@link ThreadClientError}'s `reason`; its
+ * `reasonName` is the matching key (e.g. `PermissionDenied`), following livekit-client's
+ * reasoned-error convention.
+ */
+export enum ThreadClientErrorReason {
+  Ok = 0,
+  Canceled = 1,
+  Unknown = 2,
+  InvalidArgument = 3,
+  DeadlineExceeded = 4,
+  NotFound = 5,
+  AlreadyExists = 6,
+  PermissionDenied = 7,
+  ResourceExhausted = 8,
+  FailedPrecondition = 9,
+  Aborted = 10,
+  OutOfRange = 11,
+  Unimplemented = 12,
+  Internal = 13,
+  Unavailable = 14,
+  DataLoss = 15,
+  Unauthenticated = 16,
+}
+
+/** The error code to fall back on when the response body doesn't name one. */
+function codeFromHttpStatus(status: number): ThreadClientErrorReason {
+  switch (status) {
+    case 400:
+      return ThreadClientErrorReason.InvalidArgument;
+    case 401:
+      return ThreadClientErrorReason.Unauthenticated;
+    case 403:
+      return ThreadClientErrorReason.PermissionDenied;
+    case 404:
+      return ThreadClientErrorReason.NotFound;
+    case 409:
+      return ThreadClientErrorReason.AlreadyExists;
+    case 429:
+      return ThreadClientErrorReason.ResourceExhausted;
+    case 501:
+      return ThreadClientErrorReason.Unimplemented;
+    case 503:
+      return ThreadClientErrorReason.Unavailable;
+    case 504:
+      return ThreadClientErrorReason.DeadlineExceeded;
+    default:
+      return status >= 500 ? ThreadClientErrorReason.Internal : ThreadClientErrorReason.Unknown;
+  }
+}
+
+/**
+ * An error returned by the Public API (or a failed request). `code` is a gRPC-style status name
+ * (`not_found`, `permission_denied`, …); `status` is the HTTP status, or 0 when no response arrived.
+ * @beta
+ */
+export class ThreadClientError extends Error {
+  readonly status: number;
+  readonly reason: ThreadClientErrorReason;
+  readonly reasonName: string;
+
+  constructor(status: number, reason: ThreadClientErrorReason, message: string) {
+    super(message);
+    this.name = 'ThreadClientError';
+    this.status = status;
+    this.reason = reason;
+    this.reasonName = ThreadClientErrorReason[reason];
+  }
+}
+/** Map an error response (`{ code, message }`, where `code` is a gRPC code number or name). */
+function errorFromResponse(status: number, text: string): ThreadClientError {
+  let reason: ThreadClientErrorReason | null = null;
+  let message = text;
+  let body: { code?: unknown; message?: unknown } | undefined;
+  try {
+    body = JSON.parse(text) as { code?: unknown; message?: unknown };
+  } catch {
+    // Not JSON; keep the raw text as the message.
+  }
+  if (body) {
+    if (typeof body.code === 'number' && typeof ThreadClientErrorReason[body.code] === 'string') {
+      reason = body.code as ThreadClientErrorReason;
+    } else if (typeof body.code === 'string' && body.code.length > 0) {
+      const idx = GRPC_CODE_NAMES.indexOf(body.code as (typeof GRPC_CODE_NAMES)[number]);
+      if (idx >= 0) {
+        reason = idx as ThreadClientErrorReason;
+      }
+    }
+    if (typeof body.message === 'string' && body.message.length > 0) {
+      message = body.message;
+    }
+  }
+  return new ThreadClientError(status, reason ?? codeFromHttpStatus(status), message);
+}
+

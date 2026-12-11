@@ -13,7 +13,7 @@ catalogs:
       specifier: ^10.0.0
       version: 10.15.0
     livekit-client:
-      specifier: ^2.20.1
+      specifier: ^2.26.3
       version: 2.26.3
     prettier:
       specifier: ^3.8.1

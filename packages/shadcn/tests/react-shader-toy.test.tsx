@@ -73,14 +73,18 @@ describe('ReactShaderToy', () => {
 
   it('draws once per frame when the IntersectionObserver reports the canvas as visible', () => {
     // Queue animation frames so each test frame runs every pending callback exactly once.
-    let frameQueue: FrameRequestCallback[] = [];
+    let frameQueue = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 0;
     (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
-      frameQueue.push(cb);
-      return frameQueue.length;
+      frameQueue.set(++nextFrameId, cb);
+      return nextFrameId;
+    };
+    (globalThis as any).cancelAnimationFrame = (id: number) => {
+      frameQueue.delete(id);
     };
     const runFrame = () => {
-      const callbacks = frameQueue;
-      frameQueue = [];
+      const callbacks = [...frameQueue.values()];
+      frameQueue = new Map();
       for (const cb of callbacks) cb(performance.now());
     };
 
@@ -139,6 +143,18 @@ describe('ReactShaderToy', () => {
     for (let i = 0; i < frameCount; i++) runFrame();
 
     expect(drawArrays).toHaveBeenCalledTimes(frameCount);
+  });
+
+  it('calls onUnsupported when the browser has no WebGL', async () => {
+    const onUnsupported = vi.fn();
+    render(
+      <ReactShaderToy
+        fs="void mainImage(out vec4 fragColor, in vec2 fragCoord){ fragColor = vec4(1.0); }"
+        onUnsupported={onUnsupported}
+      />,
+    );
+
+    await waitFor(() => expect(onUnsupported).toHaveBeenCalledTimes(1));
   });
 
   it('applies custom inline styles', () => {

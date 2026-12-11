@@ -384,3 +384,146 @@ function normalizeRole(roleRaw: string | undefined): 'assistant' | 'user' {
     : 'user';
 }
 
+type A2ATransportCallbacks = {
+  threadStarted: (threadId: string) => void;
+};
+
+/**
+ * A framework-agnostic transport that speaks the agents-2.0 A2A protocol (JSON-RPC over HTTP+SSE,
+ * plus the LiveKit agents extension). It owns all protocol knowledge — auth, conversation id, JSON-RPC
+ * framing, SSE parsing, and mapping A2A messages onto `ReceivedChatMessage` — so that consumers
+ * (e.g. `useSessionMessages`) stay protocol-agnostic.
+ *
+ * This is deliberately React-free. The intent is for it to eventually move into client-sdk-js and
+ * be usable outside of React.
+ */
+export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATransportCallbacks>) {
+  private endpoint?: string;
+  private baseUrl?: A2ATransportBaseUrl;
+  private tokenSource: TokenSourceConfigurable | TokenSourceFixed;
+  private tokenFetchOptions?: TokenSourceFetchOptions;
+  private cachedToken: string | null = null;
+  private resolvedBaseUrl: string | null = null;
+  private activeControllers = new Set<AbortController>();
+  private nextRequestId = 1;
+
+  // The conversation id. Undefined until the agent assigns one on the first message; reused after.
+  private _threadId: string | undefined;
+
+  private publicApiUrl?: string;
+  // Reads thread history from the Public API. Built on first use, because its base url comes from the
+  // credentials' server url.
+  private threadClient: ThreadClient | null = null;
+
+  /**
+   * A transport whose token comes from a configurable token source, fetched with the token options in
+   * `options` (such as `participantIdentity`), alongside the transport's own options.
+   */
+  constructor(tokenSource: TokenSourceConfigurable, options?: A2ATransportConfigurableOptions);
+  /** A transport whose token comes from a fixed token source. */
+  constructor(tokenSource: TokenSourceFixed, options?: A2ATransportOptions);
+  constructor(
+    tokenSource: TokenSourceConfigurable | TokenSourceFixed,
+    options?: A2ATransportConfigurableOptions,
+  ) {
+    super();
+    this.tokenSource = tokenSource;
+    // The transport's own options are not token options: a token source refuses unknown ones.
+    const { endpoint, baseUrl, threadId, publicApiUrl, ...tokenFetchOptions } =
+      options ?? {};
+    this.endpoint = endpoint;
+    this.baseUrl = baseUrl;
+    this._threadId = threadId;
+    this.publicApiUrl = publicApiUrl;
+    this.tokenFetchOptions = tokenFetchOptions;
+  }
+
+  private getCredentials(): Promise<TokenSourceResponseObject> {
+    return this.tokenSource instanceof TokenSourceConfigurable
+      ? this.tokenSource.fetch(this.tokenFetchOptions ?? {})
+      : this.tokenSource.fetch();
+  }
+
+  private async getThreadClient(): Promise<ThreadClient> {
+    if (!this.threadClient) {
+      const options = { baseUrl: this.publicApiUrl };
+      this.threadClient =
+        this.tokenSource instanceof TokenSourceConfigurable
+          ? new ThreadClient(this.tokenSource, { ...this.tokenFetchOptions, ...options })
+          : new ThreadClient(this.tokenSource, options);
+    }
+    return this.threadClient;
+  }
+
+  /**
+   * Load one page of the current thread's history (its chat items, via the Public API), newest page
+   * first: omit `cursor` for the latest page, then pass each page's `olderCursor` to page back. Every
+   * item kind is returned (text, tool calls, handoffs, …), oldest first within the page. Returns an
+   * empty page when there is no thread yet.
+   */
+  async loadThreadMessagesPage(
+    options: LoadThreadMessagesPageOptions,
+  ): Promise<ThreadMessagesPage> {
+    if (!this._threadId) {
+      return { messages: [], olderCursor: null };
+    }
+    const threadClient = await this.getThreadClient();
+    const page = await threadClient.items(
+      this._threadId,
+      {
+        sortOrder: 'desc',
+        limit: options.pageSize,
+        pageToken: options.cursor,
+        agent: options.agent,
+      },
+      { signal: options.signal },
+    );
+
+    const messages: Array<ThreadMessage> = [];
+    // The page arrives newest first; return it oldest first.
+    for (const item of [...page.results].reverse()) {
+      const message = threadItemToThreadMessage(item);
+      if (message) {
+        messages.push(message);
+      }
+    }
+    return { messages, olderCursor: page.nextPageToken };
+  }
+
+  /** The thread id, once the agent has assigned one. */
+  get threadId(): string | undefined {
+    return this._threadId;
+  }
+
+  /** Prime the transport by fetching credentials and resolving the base URL. "Connecting" in text mode. */
+  async connect() {
+    const { baseUrl, endpoint } = this;
+    if (typeof baseUrl === 'undefined' && typeof endpoint === 'undefined') {
+      throw new A2ATransportError(
+        A2ATransportErrorReason.NoTextEndpoint,
+        'A2ATransport: no text endpoint configured. Set `textEndpoint` on useThread to send text messages.',
+      );
+    }
+    const { serverUrl, participantToken } = await this.getCredentials();
+    this.cachedToken = participantToken;
+    let raw: string;
+    if (typeof baseUrl === 'function') {
+      raw = baseUrl(projectIdFromServerUrl(serverUrl));
+    } else if (typeof baseUrl === 'string') {
+      raw = baseUrl;
+    } else {
+      raw = agentEndpointUrl(serverUrl, participantToken, endpoint!);
+    }
+    this.resolvedBaseUrl = raw.replace(/\/$/, '');
+  }
+
+  /** Abort any in-flight requests and drop the cached credentials. */
+  async disconnect() {
+    for (const controller of this.activeControllers) {
+      controller.abort();
+    }
+    this.activeControllers.clear();
+    this.cachedToken = null;
+    this.resolvedBaseUrl = null;
+  }
+

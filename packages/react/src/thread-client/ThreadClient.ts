@@ -387,6 +387,138 @@ export class ThreadClient {
     return payload.agentThread?.scope || payload.sub || undefined;
   }
 
+  /** Creates a thread (and its database). */
+  async create(
+    createOptions: ThreadClientCreateOptions = {},
+    options?: ThreadClientRequestOptions,
+  ): Promise<AgentThread> {
+    const body: Record<string, unknown> = {};
+    const scope = createOptions.scope ?? (await this.defaultScope());
+    if (scope) {
+      body.scope = scope;
+    }
+    if (createOptions.attributes) {
+      body.attributes = createOptions.attributes;
+    }
+    if (typeof createOptions.idleTtlSeconds !== 'undefined') {
+      body.idleTtl = durationFromSeconds(createOptions.idleTtlSeconds);
+    }
+    const res = await this.request<{ thread?: AgentThread }>('POST', '/threads', {
+      body,
+      signal: options?.signal,
+    });
+    return this.requireThread(res.thread);
+  }
+
+  async get(threadId: string, options?: ThreadClientRequestOptions): Promise<AgentThread> {
+    const res = await this.request<{ thread?: AgentThread }>(
+      'GET',
+      `/threads/${encodeURIComponent(threadId)}`,
+      { signal: options?.signal },
+    );
+    return this.requireThread(res.thread);
+  }
+
+  /** One page of a scope's threads, newest first. */
+  async list(
+    listOptions: ThreadClientListOptions = {},
+    options?: ThreadClientRequestOptions,
+  ): Promise<ThreadClientPage<AgentThread>> {
+    const scope = listOptions.scope ?? (await this.defaultScope());
+    const res = await this.request<{ items?: Array<AgentThread>; pageInfo?: PageInfo }>(
+      'GET',
+      '/threads',
+      { query: { scope, ...pageQuery(listOptions) }, signal: options?.signal },
+    );
+    return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
+  }
+
+  /** Every thread of a scope, newest first, following the pagination cursor. */
+  async *listAll(
+    listOptions: Omit<ThreadClientListOptions, 'pageToken'> = {},
+    options?: ThreadClientRequestOptions,
+  ): AsyncGenerator<AgentThread> {
+    yield* this.paginate((pageToken) => this.list({ ...listOptions, pageToken }, options));
+  }
+
+  /** Merges attributes (an empty value deletes the key) and sets the idle TTL. */
+  async update(
+    threadId: string,
+    updateOptions: ThreadClientUpdateOptions,
+    options?: ThreadClientRequestOptions,
+  ): Promise<AgentThread> {
+    const body: Record<string, unknown> = {};
+    if (updateOptions.attributes) {
+      body.attributes = updateOptions.attributes;
+    }
+    if (typeof updateOptions.idleTtlSeconds !== 'undefined') {
+      body.idleTtl = durationFromSeconds(updateOptions.idleTtlSeconds);
+    }
+    const res = await this.request<{ thread?: AgentThread }>(
+      'PATCH',
+      `/threads/${encodeURIComponent(threadId)}`,
+      { body, signal: options?.signal },
+    );
+    return this.requireThread(res.thread);
+  }
+
+  /** Deletes the thread and its database. */
+  async delete(threadId: string, options?: ThreadClientRequestOptions): Promise<void> {
+    await this.request('DELETE', `/threads/${encodeURIComponent(threadId)}`, {
+      signal: options?.signal,
+    });
+  }
+
+  /** One page of a thread's chat items, oldest first unless `sortOrder` says otherwise. */
+  async items(
+    threadId: string,
+    itemsOptions: ThreadClientItemsOptions = {},
+    options?: ThreadClientRequestOptions,
+  ): Promise<ThreadClientPage<AgentThreadItem>> {
+    const query: Record<string, string | undefined> = { ...pageQuery(itemsOptions) };
+    if (itemsOptions.agent) {
+      query.agent = itemsOptions.agent;
+    }
+    if (itemsOptions.sortOrder) {
+      query.sortOrder = itemsOptions.sortOrder === 'desc' ? 'SORT_ORDER_DESC' : 'SORT_ORDER_ASC';
+    }
+    const res = await this.request<{ items?: Array<AgentThreadItem>; pageInfo?: PageInfo }>(
+      'GET',
+      `/threads/${encodeURIComponent(threadId)}/items`,
+      { query, signal: options?.signal },
+    );
+    return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
+  }
+
+  /** Every chat item of a thread, following the pagination cursor. */
+  async *itemsAll(
+    threadId: string,
+    itemsOptions: Omit<ThreadClientItemsOptions, 'pageToken'> = {},
+    options?: ThreadClientRequestOptions,
+  ): AsyncGenerator<AgentThreadItem> {
+    yield* this.paginate((pageToken) =>
+      this.items(threadId, { ...itemsOptions, pageToken }, options),
+    );
+  }
+
+  /** One page of a thread's background tasks, oldest first. */
+  async tasks(
+    threadId: string,
+    tasksOptions: ThreadClientTasksOptions = {},
+    options?: ThreadClientRequestOptions,
+  ): Promise<ThreadClientPage<AgentTask>> {
+    const query: Record<string, string | undefined> = { ...pageQuery(tasksOptions) };
+    if (tasksOptions.status) {
+      query.status = tasksOptions.status;
+    }
+    const res = await this.request<{ items?: Array<AgentTask>; pageInfo?: PageInfo }>(
+      'GET',
+      `/threads/${encodeURIComponent(threadId)}/tasks`,
+      { query, signal: options?.signal },
+    );
+    return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
+  }
+
   private requireThread(thread: AgentThread | undefined): AgentThread {
     if (!thread) {
       throw new ThreadClientError(

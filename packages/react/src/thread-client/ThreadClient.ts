@@ -640,3 +640,116 @@ function errorFromResponse(status: number, text: string): ThreadClientError {
   return new ThreadClientError(status, reason ?? codeFromHttpStatus(status), message);
 }
 
+/** An RFC3339 timestamp as epoch ms, or 0 when absent or unparseable. */
+function epochMilliseconds(timestamp: string | undefined): number {
+  const parsed = timestamp ? Date.parse(timestamp) : NaN;
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/** The {@link ThreadMessageRole} for an A2A chat role (unknown roles fall back to the agent). */
+function roleFromChatRole(role: AgentChatRole | undefined): ThreadMessageRole {
+  switch (role) {
+    case 'USER':
+      return 'user';
+    case 'SYSTEM':
+      return 'system';
+    case 'DEVELOPER':
+      return 'developer';
+    case 'ASSISTANT':
+    default:
+      return 'assistant';
+  }
+}
+
+/**
+ * Map a thread chat item onto a {@link ThreadMessage}: text messages (from any role, including system
+ * and developer instructions) become `text` messages, and every other item kind maps to its own
+ * variant. Returns null only for an item that carries no known kind.
+ * @beta
+ */
+export function threadItemToThreadMessage(item: AgentThreadItem): ThreadMessage | null {
+  const chatItem = item.item;
+  // Items without an inner id fall back to their position in the partition's history.
+  const fallbackId = `${item.messageId ?? ''}-${item.seq ?? ''}`;
+  // Fields shared by every variant: the history position and the partition it was written in.
+  const common: { seq?: number | string; partition?: string } = {};
+  if (typeof item.seq !== 'undefined') {
+    common.seq = item.seq;
+  }
+  if (item.agent) {
+    common.partition = item.agent;
+  }
+
+  if (chatItem?.message) {
+    const message = chatItem.message;
+    return {
+      type: 'text',
+      id: message.id || fallbackId,
+      ...common,
+      timestamp: epochMilliseconds(message.createdAt),
+      role: roleFromChatRole(message.role),
+      text: (message.content ?? []).map((content) => content.text ?? '').join(''),
+      modality: 'text',
+      status: 'complete',
+      ...(message.extra ? { metadata: message.extra } : {}),
+    };
+  }
+
+  if (chatItem?.functionCall) {
+    const call = chatItem.functionCall;
+    return {
+      type: 'toolCall',
+      id: call.id || fallbackId,
+      ...common,
+      timestamp: epochMilliseconds(call.createdAt),
+      role: 'assistant',
+      callId: call.callId ?? '',
+      name: call.name ?? '',
+      arguments: call.arguments ?? '',
+    };
+  }
+
+  if (chatItem?.functionCallOutput) {
+    const output = chatItem.functionCallOutput;
+    return {
+      type: 'toolOutput',
+      id: output.id || fallbackId,
+      ...common,
+      timestamp: epochMilliseconds(output.createdAt),
+      role: 'assistant',
+      callId: output.callId ?? '',
+      name: output.name ?? '',
+      output: output.output ?? '',
+      isError: output.isError ?? false,
+    };
+  }
+
+  if (chatItem?.agentHandoff) {
+    const handoff = chatItem.agentHandoff;
+    return {
+      type: 'handoff',
+      id: handoff.id || fallbackId,
+      ...common,
+      timestamp: epochMilliseconds(handoff.createdAt),
+      role: 'assistant',
+      fromAgentId: handoff.oldAgentId ?? null,
+      toAgentId: handoff.newAgentId ?? '',
+    };
+  }
+
+  if (chatItem?.agentConfigUpdate) {
+    const update = chatItem.agentConfigUpdate;
+    return {
+      type: 'configUpdate',
+      id: update.id || fallbackId,
+      ...common,
+      timestamp: epochMilliseconds(update.createdAt),
+      role: 'assistant',
+      instructions: update.instructions ?? null,
+      toolsAdded: update.toolsAdded ?? [],
+      toolsRemoved: update.toolsRemoved ?? [],
+    };
+  }
+
+  return null;
+}

@@ -19,6 +19,7 @@ Located in `components/agents-ui/`, these are the primary components for buildin
 | `AgentDisconnectButton`      | Button to end the agent session                                                         |
 | `AgentChatTranscript`        | Displays the conversation transcript including voice transcriptions                     |
 | `AgentChatIndicator`         | Visual indicator for agent thinking/processing state                                    |
+| `AgentConversationEnded`     | Notice that a conversation can't go on, with what to do next                            |
 | `AgentAudioVisualizerBar`    | Audio visualizer with horizontal set of animated bars                                   |
 | `AgentAudioVisualizerRadial` | Audio visualizer with a radial set of animated bars                                     |
 | `AgentAudioVisualizerWave`   | Audio visualizer with an animated wave                                                  |

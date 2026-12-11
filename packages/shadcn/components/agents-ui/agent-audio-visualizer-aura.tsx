@@ -1,16 +1,23 @@
 'use client';
 
-import React, { useMemo, useSyncExternalStore, type ComponentProps } from 'react';
+import React, {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+} from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type LocalAudioTrack, type RemoteAudioTrack } from 'livekit-client';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
-import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 
-const DEFAULT_COLOR = '#1FD5F9';
+// #1FD5F9, the default color, which the root's `text-[#1FD5F9]` class sets
+const DEFAULT_RGB = [0x1f / 255, 0xd5 / 255, 0xf9 / 255];
 
 /**
  * Upper bound for the pixel ratio the Aura shader renders at.
@@ -22,25 +29,6 @@ const DEFAULT_COLOR = '#1FD5F9';
  * little visual gain on a continuously animated effect.
  */
 const MAX_SHADER_PIXEL_RATIO = 2;
-
-function hexToRgb(hexColor: string) {
-  try {
-    const rgbColor = hexColor.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
-
-    if (rgbColor) {
-      const [, r, g, b] = rgbColor;
-      const color = [r, g, b].map((c = '00') => parseInt(c, 16) / 255);
-
-      return color;
-    }
-  } catch (error) {
-    console.error(
-      `Invalid hex color '${hexColor}'.\nFalling back to default color '${DEFAULT_COLOR}'.`,
-    );
-  }
-
-  return hexToRgb(DEFAULT_COLOR);
-}
 
 const shaderSource = `
 const float TAU = 6.283185;
@@ -225,6 +213,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 interface AuraShaderProps {
   /**
+   * Draws only when a value changes instead of every frame, for when the visualizer is still.
+   * @default false
+   */
+  paused?: boolean;
+  /**
    * Aurora wave speed
    * @default 1.0
    */
@@ -261,10 +254,10 @@ interface AuraShaderProps {
   blur?: number;
 
   /**
-   * Color of the aura in hexidecimal format.
-   * @default '#1FD5F9'
+   * Color of the aura. Any CSS color, including theme variables such as `var(--primary)`. When
+   * omitted, uses the text color set on the component, such as a `text-primary` class.
    */
-  color?: `#${string}`;
+  color?: string;
 
   /**
    * Color variation across layers (0-1)
@@ -314,6 +307,68 @@ function useDocumentThemeMode() {
   return useSyncExternalStore(subscribeToDocumentTheme, getDocumentThemeMode, getServerThemeMode);
 }
 
+const COLOR_PROBE_STYLE = {
+  // Browsers report a color mixed in sRGB as `color(srgb r g b)`, with 0–1 channels, whatever
+  // format the color itself is in
+  color: 'color-mix(in srgb, currentColor 100%, transparent)',
+};
+
+/**
+ * Reads the text color from a probe rendered inside the component, as the 0–1 RGB a shader uniform
+ * needs, and reads it again when it changes. `settled` turns true a frame after mount, once a theme
+ * that the app applies in an effect, such as next-themes without a server render, has taken hold.
+ */
+function useCurrentColorRgb() {
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const [rgb, setRgb] = useState(DEFAULT_RGB);
+  const [settled, setSettled] = useState(false);
+
+  useLayoutEffect(() => {
+    const probe = probeRef.current;
+    if (!probe) return;
+
+    // Fires `transitionend` whenever the color changes, such as with the theme. Important, so it
+    // outlasts the `transition: none !important` that theme switchers such as next-themes add
+    const transitionOn = () => probe.style.setProperty('transition', 'color 1ms', 'important');
+    transitionOn();
+
+    const read = () => {
+      const channels = getComputedStyle(probe)
+        .color.match(/^color\(srgb ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)/)
+        ?.slice(1)
+        // Colors outside sRGB, such as a vivid `oklch()`, have channels outside 0–1
+        .map((channel) => Math.min(Math.max(Number(channel), 0), 1));
+      if (!channels) return;
+      setRgb((prev) => (prev.every((channel, idx) => channel === channels[idx]) ? prev : channels));
+    };
+
+    // Keeps the probe's transition from reaching `onTransitionEnd` handlers around the component
+    const onTransitionEnd = (event: TransitionEvent) => {
+      event.stopPropagation();
+      read();
+    };
+
+    read();
+    probe.addEventListener('transitionend', onTransitionEnd);
+
+    // Reads the color the theme has reached by the first frame, with the transition off so the
+    // read gets the new color instead of the start of a transition to it
+    const frame = requestAnimationFrame(() => {
+      probe.style.setProperty('transition', 'none', 'important');
+      read();
+      transitionOn();
+      setSettled(true);
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      probe.removeEventListener('transitionend', onTransitionEnd);
+    };
+  }, []);
+
+  return { probeRef, rgb, settled };
+}
+
 function AuraShader({
   shape = 1.0,
   speed = 1.0,
@@ -321,23 +376,53 @@ function AuraShader({
   frequency = 0.5,
   scale = 0.2,
   blur = 1.0,
-  color = DEFAULT_COLOR,
+  color,
   colorShift = 1.0,
   brightness = 1.0,
   themeMode: themeModeProp,
+  paused = false,
   ref,
   className,
+  style,
   ...props
 }: AuraShaderProps & ComponentProps<'div'>) {
   const documentThemeMode = useDocumentThemeMode();
   const themeMode = themeModeProp ?? documentThemeMode;
-  const rgbColor = useMemo(() => hexToRgb(color), [color]);
+  const { probeRef, rgb: rgbColor, settled } = useCurrentColorRgb();
+  const [isUnsupported, setIsUnsupported] = useState(false);
   const devicePixelRatio = Math.min(globalThis.devicePixelRatio ?? 1, MAX_SHADER_PIXEL_RATIO);
+  const rootClassName = cn('text-[#1FD5F9]', className);
+  const rootStyle = color === undefined ? style : { ...style, color };
+
+  if (isUnsupported) {
+    return (
+      <div
+        ref={ref}
+        className={cn('flex items-center justify-center', rootClassName)}
+        style={rootStyle}
+        {...props}
+      >
+        {/* Without WebGL, a still glow that grows and brightens with the same values */}
+        <div
+          data-slot="aura-fallback"
+          className="aspect-square rounded-full"
+          style={{
+            width: `${Math.min(scale * 250, 100)}%`,
+            background: 'radial-gradient(closest-side, currentColor, transparent)',
+            opacity: Math.min(brightness / 1.5, 1),
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div ref={ref} className={className} {...props}>
+    <div ref={ref} className={rootClassName} style={rootStyle} {...props}>
+      <span ref={probeRef} aria-hidden="true" className="absolute" style={COLOR_PROBE_STYLE} />
       <ReactShaderToy
+        onUnsupported={() => setIsUnsupported(true)}
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={devicePixelRatio}
         uniforms={{
           // Aurora wave speed
@@ -367,7 +452,7 @@ function AuraShader({
           // Display mode: 0=dark background, 1=light background
           uMode: { type: '1f', value: themeMode === 'light' ? 1.0 : 0.0 },
           // Color
-          uColor: { type: '3fv', value: rgbColor ?? [0, 0.7, 1] },
+          uColor: { type: '3fv', value: rgbColor },
         }}
         onError={(error) => {
           console.error('Shader error:', error);
@@ -375,7 +460,8 @@ function AuraShader({
         onWarning={(warning) => {
           console.warn('Shader warning:', warning);
         }}
-        style={{ width: '100%', height: '100%' }}
+        // Hidden until the color has settled, so it never shows the color from before the theme
+        style={{ width: '100%', height: '100%', visibility: settled ? undefined : 'hidden' }}
       />
     </div>
   );
@@ -410,10 +496,12 @@ export interface AgentAudioVisualizerAuraProps {
    */
   state?: AgentState;
   /**
-   * The color of the aura in hexidecimal format.
+   * The color of the aura. Any CSS color, including theme variables such as `var(--primary)`,
+   * which follow the page's light and dark mode. You can also set it with a text color class, such
+   * as `text-primary`. Alpha is ignored; set `opacity` on the visualizer instead.
    * @defaultValue '#1FD5F9'
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The color shift of the aura.
    * @defaultValue 0.05
@@ -459,7 +547,7 @@ export interface AgentAudioVisualizerAuraProps {
 export function AgentAudioVisualizerAura({
   size = 'lg',
   state = 'connecting',
-  color = DEFAULT_COLOR,
+  color,
   colorShift = 0.05,
   audioTrack,
   volume,
@@ -477,10 +565,13 @@ export function AgentAudioVisualizerAura({
     volume,
     motion,
   );
+  // Still frames don't change, so the shader only draws when a value does
+  const paused = useAgentMotion(motion) === 'still';
 
   return (
     <AuraShader
       ref={ref}
+      paused={paused}
       data-lk-state={state}
       blur={0.2}
       color={color}

@@ -213,6 +213,19 @@
       "registryDependencies": ["utils"]
     },
     {
+      "name": "agent-conversation-ended",
+      "type": "registry:component",
+      "title": "Agent Conversation Ended",
+      "description": "A notice that a conversation can't go on (ended, expired or unavailable), with an action for what to do next.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-conversation-ended.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "registryDependencies": ["button", "utils"]
+    },
+    {
       "name": "agent-chat-transcript",
       "type": "registry:component",
       "title": "Agent Chat Transcript",

@@ -117,3 +117,270 @@ export type CancelTaskOptions = {
   reason?: string;
 };
 
+// A minimal, permissive view of the A2A ProtoJSON frame shapes this prototype consumes.
+type A2aPart = {
+  text?: string;
+  data?: unknown;
+  metadata?: Record<string, unknown>;
+};
+
+type A2aMessage = {
+  messageId?: string;
+  contextId?: string;
+  role?: string;
+  parts?: Array<A2aPart>;
+};
+
+type A2aArtifact = {
+  artifactId: string;
+  name: string;
+  parts?: Array<A2aPart>;
+};
+
+enum A2aTaskState {
+  /** reserved (0); the codec treats it as working */
+  Unspecified = 'TASK_STATE_UNSPECIFIED',
+  /** Achnowledgement of task by agent */
+  Submitted = 'TASK_STATE_SUBMITTED',
+  /* Task is in progress (non terminal state) */
+  Working = 'TASK_STATE_WORKING',
+  /** The task is paused, awaiting user input (stream closes) */
+  InputRequired = 'TASK_STATE_INPUT_REQUIRED',
+  /** Pauses the task, awaiting auth */
+  AuthRequired = 'TASK_STATE_AUTH_REQUIRED',
+  /** Task is completed (terminal state) */
+  Completed = 'TASK_STATE_COMPLETED',
+  /** Task has failed (terminal state) */
+  Failed = 'TASK_STATE_FAILED',
+  /** Task is cancelled (terminal state) */
+  Cancelled = 'TASK_STATE_CANCELED',
+  /** Task is rejected (terminal state) */
+  Rejected = 'TASK_STATE_REJECTED',
+}
+
+/**
+ * A normalized text-turn lifecycle state (an {@link A2aTaskState}, without the wire spelling). Surfaced
+ * to consumers so they don't have to speak the raw A2A enum. The terminal states are
+ * `completed`/`failed`/`canceled`, and `input-required`/`auth-required` are the paused states (the
+ * stream closes awaiting more input).
+ */
+export type TextTurnState =
+  | 'submitted'
+  | 'working'
+  | 'input-required'
+  | 'auth-required'
+  | 'completed'
+  | 'failed'
+  | 'canceled';
+
+/** Map a raw A2A task state onto the normalized {@link TextTurnState}. */
+function normalizeTaskState(state: A2aTaskState): TextTurnState {
+  switch (state) {
+    case A2aTaskState.Submitted:
+      return 'submitted';
+    case A2aTaskState.InputRequired:
+      return 'input-required';
+    case A2aTaskState.AuthRequired:
+      return 'auth-required';
+    case A2aTaskState.Completed:
+      return 'completed';
+    case A2aTaskState.Failed:
+    case A2aTaskState.Rejected:
+      return 'failed';
+    case A2aTaskState.Cancelled:
+      return 'canceled';
+    case A2aTaskState.Working:
+    case A2aTaskState.Unspecified:
+    default:
+      return 'working';
+  }
+}
+
+/** Join an A2A message's text parts into one string (dropping empty/non-text parts). */
+function joinTextParts(message: A2aMessage | undefined): string {
+  return (message?.parts ?? [])
+    .filter(
+      (part): part is A2aPart & { text: string } =>
+        typeof part.text === 'string' && part.text.length > 0,
+    )
+    .map((part) => part.text)
+    .join('');
+}
+
+/**
+ * Build the {@link TextTurnFailure} for a `failed`/`rejected` turn from the stream frame's terminal
+ * status update: the status message's text becomes `message`. Returns `undefined` when there's nothing
+ * to report (so the caller falls back to a generic message).
+ */
+function extractTurnFailure(response: A2aStreamResponse): TextTurnFailure | undefined {
+  const message = joinTextParts(response.statusUpdate?.status?.message);
+  return message ? { message } : undefined;
+}
+
+/**
+ * Why a text turn ended in `failed`: the agent's explanation, pulled from the terminal status update's
+ * message text (e.g. "thread-not-found", or a sentence).
+ */
+export type TextTurnFailure = {
+  message?: string;
+};
+
+/**
+ * An item yielded while consuming a text turn ({@link A2ATransport.requestMessageStream}): a message
+ * (a {@link ThreadMessage}, always a `text` one) to upsert, a turn-state transition (so the caller can
+ * reflect input-required / failed / completed, which the plain message stream can't express), or the
+ * text of a `working` status update (`taskStatus`, such as "Checking the calendar."), which says what
+ * the agent is doing rather than being part of the conversation.
+ *
+ * The `taskState` item is itself discriminated on `state`: only a `failed` transition carries
+ * `failure` (the agent's reason), so the detail is present exactly when there is one.
+ */
+export type TextTurnStreamItem =
+  | { kind: 'message'; message: ThreadMessage }
+  | { kind: 'taskState'; state: Exclude<TextTurnState, 'failed'> }
+  | { kind: 'taskState'; state: 'failed'; failure?: TextTurnFailure }
+  | { kind: 'taskStatus'; text: string };
+
+type A2aStreamResponse = {
+  /**
+   * A bare, self-contained agent message with no task lifecycle. The LiveKit agent never emits this
+   * (it always wraps a turn in a task); it is the generic A2A "direct reply" profile, used by agents
+   * that don't speak the LiveKit a2a extension. Treat it as a complete message, not a delta.
+   */
+  message?: A2aMessage;
+  task?: {
+    contextId: string;
+    id: string;
+    status: {
+      state: A2aTaskState;
+      timestamp?: string;
+    };
+  };
+  statusUpdate?: {
+    taskId: string;
+    contextId: string;
+    status: {
+      state: A2aTaskState;
+      timestamp?: string;
+      message?: A2aMessage;
+    };
+  };
+  artifactUpdate?: {
+    taskId: string;
+    contextId: string;
+    artifact: A2aArtifact;
+    /** Should the given data in `artifact` append or overwrite the artifact contents? */
+    append?: boolean;
+    /** Is this the final chunk in the artifact? */
+    lastChunk?: boolean;
+  };
+};
+
+const A2aStreamResponse = {
+  getContextId(response: A2aStreamResponse) {
+    return (
+      response.task?.contextId ??
+      response.statusUpdate?.contextId ??
+      response.artifactUpdate?.contextId ??
+      response.statusUpdate?.status?.message?.contextId ??
+      response.message?.contextId
+    );
+  },
+  getTaskId(response: A2aStreamResponse) {
+    return response.task?.id ?? response.statusUpdate?.taskId ?? response.artifactUpdate?.taskId;
+  },
+};
+
+// Each SSE `data:` frame is a JSON-RPC envelope wrapping a StreamResponse in `result`.
+type JsonRpcStreamFrame = {
+  id: number;
+  jsonrpc: '2.0';
+  result: A2aStreamResponse;
+};
+
+type StreamFrame = JsonRpcStreamFrame | A2aStreamResponse;
+
+const StreamFrame = {
+  /* Each SSE frame is a JSON-RPC envelope: unwrap `result` (fall back to a bare frame). **/
+  extractA2AStreamResponse(frame: StreamFrame): A2aStreamResponse {
+    return 'result' in frame ? frame.result : frame;
+  },
+};
+
+/** Per-request parsing state, reset for each turn. */
+type TurnState = {
+  /** Accumulated artifact (answer) text, keyed by taskId. */
+  artifactText: Map<string /* task id */, string>;
+  /** The A2A task id for this turn, captured from the first frame that carries one. Used to cancel the
+   * task (`tasks/cancel`) when the request is aborted. */
+  taskId?: string;
+};
+
+/**
+ * Settles as `promise` does, or rejects as soon as `signal` aborts — with an {@link A2ATransportError}
+ * (reason {@link A2ATransportErrorReason.Aborted}) rather than a native `DOMException`, so callers detect
+ * an abort the same way as every other transport failure.
+ */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/**
+ * The URL of an agent's text endpoint, everything before `/v1`:
+ * `https://<project host>/agents/<agent>/<deployment>/<endpoint>`. The project host comes from
+ * `serverUrl`; the agent and deployment from the token, read from its `agentEndpoint` grant or else
+ * its agent dispatch. A token with no deployment reaches the agent `lk agent deploy` deployed, served
+ * under `_`.
+ * @beta
+ */
+export function agentEndpointUrl(
+  serverUrl: string,
+  participantToken: string,
+  endpoint: string,
+): string {
+  const payload = decodeTokenPayload(participantToken) as ReturnType<typeof decodeTokenPayload> & {
+    agentEndpoint?: { agentName?: string; deployment?: string };
+  };
+  const dispatch = payload.roomConfig?.agents?.find((agent) => Boolean(agent.agentName));
+  const agentName = payload.agentEndpoint?.agentName || dispatch?.agentName;
+  if (!agentName) {
+    throw new A2ATransportError(
+      A2ATransportErrorReason.NoAgentDispatch,
+      'A2ATransport: cannot generate the agent endpoint URL — the token contains no agent dispatch ' +
+        'metadata. Mint it with an agent dispatch (or an agentEndpoint grant) that names the agent.',
+    );
+  }
+  const deployment = payload.agentEndpoint?.deployment || dispatch?.deployment || '_';
+  const host = serverUrl.replace(/^ws/, 'http').replace(/\/+$/, '');
+  return `${host}/agents/${encodeURIComponent(agentName)}/${encodeURIComponent(deployment)}/${encodeURIComponent(endpoint)}`;
+}
+
+/** Derive the project id (first DNS label) from a LiveKit server URL. */
+function projectIdFromServerUrl(serverUrl: string): string {
+  try {
+    // wss:// -> https://, ws:// -> http://
+    const host = new URL(serverUrl.replace(/^ws/, 'http')).hostname;
+    return host.split('.')[0] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function normalizeRole(roleRaw: string | undefined): 'assistant' | 'user' {
+  return roleRaw === 'ROLE_AGENT' || roleRaw === 'agent' || roleRaw === 'assistant'
+    ? 'assistant'
+    : 'user';
+}
+

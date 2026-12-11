@@ -5,6 +5,7 @@ import { BotIcon, PhoneOffIcon, XIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import type { AgentPopupError } from './agent-popup-block';
 
 export interface TriggerProps extends ComponentProps<'button'> {
@@ -41,6 +42,7 @@ export function Trigger({
   const isConnecting = isPressed && !isError && !isActive;
   const isDestructive = isError || isActive;
   const [logoFailed, setLogoFailed] = useState(false);
+  const motion = useAgentMotion();
 
   useEffect(() => {
     setLogoFailed(false);
@@ -64,7 +66,7 @@ export function Trigger({
       <div
         className={cn(
           'absolute inset-0 rounded-full bg-current transition-colors',
-          isConnecting && 'animate-spin',
+          isConnecting && motion === 'full' && 'animate-spin',
           isConnecting &&
             'bg-current/30 bg-conic from-transparent from-30% via-current via-50% to-transparent to-70%',
           isDestructive && 'bg-transparent',

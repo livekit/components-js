@@ -207,6 +207,10 @@
         {
           "path": "components/agents-ui/agent-chat-indicator.tsx",
           "type": "registry:component"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": ["motion", "class-variance-authority"],
@@ -370,6 +374,10 @@
         {
           "path": "components/agents-ui/blocks/agent-popup-01/index.ts",
           "type": "registry:item"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
         }
       ],
       "registryDependencies": [

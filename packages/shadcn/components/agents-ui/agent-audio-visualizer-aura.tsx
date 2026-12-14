@@ -313,11 +313,34 @@ function AuraShader({
   style,
   ...props
 }: AuraShaderProps & ComponentProps<'div'>) {
+  const [isUnsupported, setIsUnsupported] = React.useState(false);
   const documentThemeMode = useDocumentThemeMode();
   const themeMode = themeModeProp ?? documentThemeMode;
   const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
   const devicePixelRatio = Math.min(globalThis.devicePixelRatio ?? 1, MAX_SHADER_PIXEL_RATIO);
   const rootStyle = color === undefined ? style : { ...style, color };
+
+  if (isUnsupported) {
+    return (
+      <div
+        ref={ref}
+        className={cn('flex items-center justify-center text-[#1FD5F9]', className)}
+        {...props}
+      >
+        {/* Without WebGL, a still glow that grows and brightens with the same values */}
+        <div
+          data-slot="aura-fallback"
+          className="aspect-square rounded-full"
+          style={{
+            color,
+            width: `${Math.min(scale * 250, 100)}%`,
+            background: 'radial-gradient(closest-side, currentColor, transparent)',
+            opacity: Math.min(brightness / 1.5, 1),
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div ref={ref} className={className} style={rootStyle} {...props}>
@@ -325,6 +348,7 @@ function AuraShader({
       <ReactShaderToy
         fs={shaderSource}
         devicePixelRatio={devicePixelRatio}
+        onUnsupported={() => setIsUnsupported(true)}
         uniforms={{
           // Aurora wave speed
           uSpeed: { type: '1f', value: speed },

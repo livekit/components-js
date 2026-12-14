@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AgentAudioVisualizerWave } from '@/components/agents-ui/agent-audio-visualizer-wave';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
+import { act } from 'react';
 
 const mockReactShaderToy = vi.fn();
 
@@ -108,5 +109,21 @@ describe('AgentAudioVisualizerWave', () => {
     expect(useAgentAudioVisualizerWave).toHaveBeenCalledWith(
       expect.objectContaining({ volume: 0.6 }),
     );
+  });
+
+  it('shows a flat line in the wave color without WebGL', () => {
+    const { container } = render(
+      <AgentAudioVisualizerWave color="#123456" lineWidth={3} data-testid="wave-viz" />,
+    );
+    const { onUnsupported } = mockReactShaderToy.mock.calls.at(-1)?.[0] as {
+      onUnsupported: () => void;
+    };
+    act(() => onUnsupported());
+
+    expect(screen.queryByTestId('shader-toy')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wave-viz')).toBeInTheDocument();
+    const line = container.querySelector('[data-slot="wave-fallback"]');
+    expect(line).toHaveClass('bg-current');
+    expect(line).toHaveStyle({ color: '#123456', height: '3px', opacity: '1' });
   });
 });

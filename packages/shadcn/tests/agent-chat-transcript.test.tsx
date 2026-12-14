@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import type { ReceivedMessage } from '@livekit/components-react';
 import {
   AgentChatTranscript,
@@ -249,5 +249,350 @@ describe('AgentChatTranscript scroll anchors', () => {
     const indicator = screen.getByRole('status').closest('[data-slot="message-scroller-item"]');
     expect(indicator).toHaveAttribute('data-scroll-anchor', 'false');
     expect(indicator).not.toHaveAttribute('data-message-id');
+  });
+});
+
+describe('AgentChatTranscript message text', () => {
+  it('keeps line breaks in user messages', () => {
+    render(
+      <AgentChatTranscript
+        messages={[{ id: 'user', timestamp: 1, from: { isLocal: true } as any, message: 'a\nb' }]}
+      />,
+    );
+
+    const text = screen.getByTestId('message-response').firstElementChild;
+    expect(text?.textContent).toBe('a\nb');
+    expect(text).toHaveClass('whitespace-pre-wrap');
+  });
+});
+
+describe('AgentChatTranscript labels', () => {
+  it('uses a custom thinking label', () => {
+    render(<AgentChatTranscript agentState="thinking" labels={{ thinking: 'Pensando...' }} />);
+
+    expect(screen.getByText('Pensando...')).toBeInTheDocument();
+  });
+});
+
+describe('AgentChatTranscript new message announcements', () => {
+  const agent = { isLocal: false } as any;
+  const user = { isLocal: true } as any;
+  const agentMessage = (id: string, message: string): ReceivedMessage => ({
+    id,
+    timestamp: 1,
+    type: 'agentTranscript',
+    from: agent,
+    message,
+  });
+  // The latest announcement, or the empty region when there's none
+  const region = (container: HTMLElement) => {
+    const liveRegion = container.querySelector('[aria-live="polite"]');
+    return liveRegion?.lastElementChild ?? liveRegion;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renders the announcement region inside the transcript', () => {
+    const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hello')]} />);
+
+    expect(container.children).toHaveLength(1);
+    expect(container.firstElementChild).toContainElement(region(container) as HTMLElement);
+  });
+
+  it('adds each announcement as its own node, even when the text repeats', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+    const first = agentMessage('a', 'Same reply');
+    const second = agentMessage('b', 'Same reply');
+
+    rerender(<AgentChatTranscript messages={[first]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(<AgentChatTranscript messages={[first, second]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    const announcements = container.querySelectorAll('[aria-live="polite"] > *');
+    expect([...announcements].map((node) => node.textContent)).toEqual([
+      'Agent: Same reply',
+      'Agent: Same reply',
+    ]);
+  });
+
+  it('removes announcements after a few seconds', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Agent: Hi');
+
+    act(() => vi.advanceTimersByTime(7000));
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("turns off the message list's own announcements", () => {
+    const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} />);
+
+    expect(container.querySelector('[data-slot="message-scroller-content"]')).toHaveAttribute(
+      'aria-live',
+      'off',
+    );
+  });
+
+  it("doesn't announce messages already on screen", () => {
+    const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hello')]} />);
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it('announces a new agent message once it stops changing', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hello')]} />);
+    act(() => vi.advanceTimersByTime(500));
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hello, how can I help?')]} />);
+    act(() => vi.advanceTimersByTime(500));
+    expect(region(container)).toBeEmptyDOMElement();
+
+    act(() => vi.advanceTimersByTime(500));
+    expect(region(container)).toHaveTextContent('Agent: Hello, how can I help?');
+  });
+
+  it('announces only the new text when a message keeps going after a pause', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'First sentence.')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(
+      <AgentChatTranscript messages={[agentMessage('a', 'First sentence. Second sentence.')]} />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Second sentence\.$/);
+  });
+
+  it("doesn't announce your own messages", () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript messages={[{ id: 'u', timestamp: 1, from: user, message: 'Hi' }]} />,
+    );
+    act(() => vi.advanceTimersByTime(2000));
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it('reads Markdown as plain text', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', '**Done.** See [the docs](https://example.com) for `setup`.')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Agent: Done. See the docs for setup.');
+  });
+
+  it('uses a custom announcement label', () => {
+    const { container, rerender } = render(
+      <AgentChatTranscript messages={[]} labels={{ messageAnnouncement: (m) => `Ava: ${m}` }} />,
+    );
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', 'Hi')]}
+        labels={{ messageAnnouncement: (m) => `Ava: ${m}` }}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Ava: Hi');
+  });
+
+  it('treats transcript updates for one segment as one message', () => {
+    const segment = (id: string, message: string): ReceivedMessage => ({
+      ...agentMessage(id, message),
+      attributes: { 'lk.segment_id': 'segment-1' },
+    });
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[segment('stream-1', 'First sentence.')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(
+      <AgentChatTranscript messages={[segment('stream-2', 'First sentence. Second sentence.')]} />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Second sentence\.$/);
+  });
+
+  it('keeps text after a pause that starts like a list item', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'The total is')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(
+      <AgentChatTranscript messages={[agentMessage('a', 'The total is 42. Anything else?')]} />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^42\. Anything else\?$/);
+  });
+
+  it('keeps lone Markdown symbols', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Set user_id to 5 * 3.')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent('Agent: Set user_id to 5 * 3.');
+  });
+
+  it('names a participant who is not an agent', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript
+        messages={[
+          {
+            id: 'b',
+            timestamp: 1,
+            from: { isLocal: false, isAgent: false, name: 'Bob' } as any,
+            message: 'Hi all',
+          },
+        ]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent('Bob: Hi all');
+  });
+
+  it('names the sender of a message that was mid-stream on mount', () => {
+    const { container, rerender } = render(
+      <AgentChatTranscript messages={[agentMessage('a', 'Here are')]} />,
+    );
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Here are three options')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent('Agent: three options');
+  });
+
+  const spokenMessage = (id: string, message: string): ReceivedMessage => ({
+    ...agentMessage(id, message),
+    attributes: { 'lk.transcribed_track_id': 'TR_agent' },
+  });
+
+  it('skips transcripts of audio and announces text replies', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript
+        messages={[spokenMessage('s', 'Spoken reply'), agentMessage('t', 'Text reply')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Agent: Text reply$/);
+  });
+
+  it('uses the default announcement label when passed undefined', () => {
+    const labels = { messageAnnouncement: undefined };
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} labels={labels} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} labels={labels} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent('Agent: Hi');
+  });
+
+  it('announces a rewritten message again in full', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Meet at 5')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Meet at 6')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Agent: Meet at 6$/);
+  });
+
+  it("doesn't announce history that loads after mount", () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', 'One'), agentMessage('b', 'Two'), agentMessage('c', 'Three')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(2000));
+
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("doesn't announce earlier messages loaded above the conversation", () => {
+    const { container, rerender } = render(
+      <AgentChatTranscript messages={[agentMessage('b', 'Latest')]} />,
+    );
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', 'Earlier'), agentMessage('b', 'Latest')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(2000));
+
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("doesn't let one long reply hold back another message", () => {
+    const person: ReceivedMessage = {
+      id: 'p',
+      timestamp: 1,
+      from: { isLocal: false, isAgent: false, name: 'Bob' } as any,
+      message: 'Quick question',
+    };
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    let reply = 'Streaming';
+    rerender(<AgentChatTranscript messages={[person, agentMessage('a', reply)]} />);
+    for (let tick = 0; tick < 3; tick++) {
+      act(() => vi.advanceTimersByTime(500));
+      reply += ' more';
+      rerender(<AgentChatTranscript messages={[person, agentMessage('a', reply)]} />);
+    }
+
+    expect(region(container)).toHaveTextContent(/^Bob: Quick question$/);
+  });
+
+  it('waits for an unfinished link before announcing', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'See [the docs](https://exa')]} />);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(region(container)).toBeEmptyDOMElement();
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', 'See [the docs](https://example.com).')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent(/^Agent: See the docs\.$/);
+  });
+
+  it('announces an unfinished link after waiting a while', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Use `npm')]} />);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(region(container)).toBeEmptyDOMElement();
+
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Agent: Use `npm');
   });
 });

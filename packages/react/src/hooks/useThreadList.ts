@@ -23,6 +23,12 @@ type UseThreadListCommonOptions = {
    * credentials' server url (e.g. to point at a local mock).
    */
   publicApiUrl?: string;
+  /**
+   * TEMPORARY: route the list request through a cors-anywhere-style proxy (`${corsProxy}/<original url>`),
+   * so it works from a browser before the Public API sends CORS headers. Same semantics as `useThread`'s
+   * `corsProxy`. Remove once CORS lands server-side.
+   */
+  corsProxy?: string;
 };
 
 /**
@@ -131,6 +137,7 @@ export function useThreadList(
     scope: scopeOption,
     pageSize,
     publicApiUrl,
+    corsProxy,
     // The rest are the token fetch options (configurable source); the shared hook below keeps the fetch
     // referentially stable and fed with their latest values, so the query keys only on the primitives
     // below, not on this object's identity (which changes every render).
@@ -142,7 +149,7 @@ export function useThreadList(
   // from it: the server url once, a fresh token per request. The scope defaults inside the client (the
   // token's `agentThread` scope / `sub`).
   const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, fetchOptions);
-  const { getClient } = useThreadClient(tokenSourceFetch, { publicApiUrl });
+  const { getClient } = useThreadClient(tokenSourceFetch, { publicApiUrl, corsProxy });
 
   const [state, setStateRaw] = React.useState<ListState>({
     status: 'loading',
@@ -214,6 +221,7 @@ export function useThreadList(
     scopeOption,
     pageSize,
     publicApiUrl,
+    corsProxy,
     begin,
     fetchPage,
     setState,

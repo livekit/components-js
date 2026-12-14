@@ -8,6 +8,8 @@ type UseA2ATransportOptions = {
   endpoint?: string;
   /** Seed conversation id (A2A `contextId`) to resume. */
   threadId?: string;
+  /** TEMPORARY: route the transport's requests through a CORS proxy. Remove once CORS lands server-side. */
+  corsProxy?: string;
 };
 
 /**
@@ -25,7 +27,7 @@ type UseA2ATransportOptions = {
  */
 export function useA2ATransport(
   tokenSourceFetch: ThreadTokenSourceFetch,
-  { endpoint, threadId }: UseA2ATransportOptions,
+  { endpoint, threadId, corsProxy }: UseA2ATransportOptions,
 ): { a2aTransport: A2ATransport | null; getTransport: () => Promise<A2ATransport> } {
   const [a2aTransport, setA2aTransport] = React.useState<A2ATransport | null>(null);
   const transportRef = React.useRef<A2ATransport | null>(null);
@@ -59,7 +61,7 @@ export function useA2ATransport(
         created = new A2ATransport(
           serverUrl,
           async () => (await tokenSourceFetch()).participantToken,
-          { endpoint, threadId },
+          { endpoint, threadId, corsProxy },
         );
         transportRef.current = created;
         setA2aTransport(created);
@@ -79,7 +81,7 @@ export function useA2ATransport(
       cancelled = true;
       void created?.disconnect();
     };
-  }, [tokenSourceFetch, endpoint, threadId]);
+  }, [tokenSourceFetch, endpoint, threadId, corsProxy]);
 
   return { a2aTransport, getTransport };
 }

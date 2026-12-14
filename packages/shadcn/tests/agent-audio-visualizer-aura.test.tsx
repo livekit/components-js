@@ -217,7 +217,7 @@ describe('AgentAudioVisualizerAura', () => {
         color: '#123456',
         volumeBands: [0.4],
         motion: 'calm',
-        className: 'custom-class',
+        className: 'aspect-square custom-class',
       });
     });
 

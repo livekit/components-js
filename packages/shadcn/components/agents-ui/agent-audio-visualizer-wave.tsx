@@ -373,7 +373,8 @@ export function AgentAudioVisualizerWave({
         audioTrack={audioTrack}
         volumeBands={volume === undefined ? undefined : [volume]}
         motion={motion}
-        className={className}
+        // Same square footprint as the WebGL version, so the layout doesn't shift
+        className={cn('aspect-square', className)}
         {...props}
       />
     );

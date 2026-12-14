@@ -13,6 +13,8 @@ import {
   ThreadClient,
   threadItemToThreadMessage,
   applyCorsProxy,
+  type ThreadClientToken,
+  type ThreadClientOptions,
 } from '../thread-client/ThreadClient';
 import type { ThreadMessage } from '../thread-client/thread-message';
 
@@ -411,8 +413,10 @@ type A2ATransportCallbacks = {
 export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATransportCallbacks>) {
   private endpoint?: string;
   private baseUrl?: A2ATransportBaseUrl;
-  private tokenSource: TokenSourceConfigurable | TokenSourceFixed;
-  private tokenFetchOptions?: TokenSourceFetchOptions;
+  // How this transport resolves its server url + token, and how it builds its history client — set once
+  // in the constructor from whichever source it was given (a token source, or a server url + token).
+  private readonly credentialsFetch: () => Promise<TokenSourceResponseObject>;
+  private readonly buildThreadClient: (options: ThreadClientOptions) => ThreadClient;
   private cachedToken: string | null = null;
   private resolvedBaseUrl: string | null = null;
   private activeControllers = new Set<AbortController>();
@@ -435,36 +439,61 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   constructor(tokenSource: TokenSourceConfigurable, options?: A2ATransportConfigurableOptions);
   /** A transport whose token comes from a fixed token source. */
   constructor(tokenSource: TokenSourceFixed, options?: A2ATransportOptions);
+  /**
+   * A transport built directly from a server url and a token (or a function returning the current one),
+   * like {@link ThreadClient}. Use this when the credentials have already been resolved — e.g. a React
+   * hook that fetches them from a token source and rebuilds the transport when they change.
+   */
+  constructor(serverUrl: string, token: ThreadClientToken, options?: A2ATransportOptions);
   constructor(
-    tokenSource: TokenSourceConfigurable | TokenSourceFixed,
-    options?: A2ATransportConfigurableOptions,
+    tokenSourceOrServerUrl: TokenSourceConfigurable | TokenSourceFixed | string,
+    tokenOrOptions?: ThreadClientToken | A2ATransportConfigurableOptions,
+    serverUrlOptions?: A2ATransportOptions,
   ) {
     super();
-    this.tokenSource = tokenSource;
-    // The transport's own options are not token options: a token source refuses unknown ones.
-    const { endpoint, baseUrl, threadId, publicApiUrl, corsProxy, ...tokenFetchOptions } =
-      options ?? {};
-    this.endpoint = endpoint;
-    this.baseUrl = baseUrl;
-    this._threadId = threadId;
-    this.publicApiUrl = publicApiUrl;
-    this.corsProxy = corsProxy;
-    this.tokenFetchOptions = tokenFetchOptions;
+    let options: A2ATransportOptions;
+    if (typeof tokenSourceOrServerUrl === 'string') {
+      const serverUrl = tokenSourceOrServerUrl;
+      const token = tokenOrOptions as ThreadClientToken;
+      options = serverUrlOptions ?? {};
+      this.credentialsFetch = async () => ({
+        serverUrl,
+        participantToken: typeof token === 'function' ? await token() : token,
+      });
+      this.buildThreadClient = (clientOptions) => new ThreadClient(serverUrl, token, clientOptions);
+    } else {
+      const tokenSource = tokenSourceOrServerUrl;
+      // The transport's own options are not token options: a token source refuses unknown ones.
+      const { endpoint, baseUrl, threadId, publicApiUrl, corsProxy, ...tokenFetchOptions } =
+        (tokenOrOptions as A2ATransportConfigurableOptions | undefined) ?? {};
+      options = { endpoint, baseUrl, threadId, publicApiUrl, corsProxy };
+      this.credentialsFetch =
+        tokenSource instanceof TokenSourceConfigurable
+          ? () => tokenSource.fetch(tokenFetchOptions)
+          : () => tokenSource.fetch();
+      this.buildThreadClient =
+        tokenSource instanceof TokenSourceConfigurable
+          ? (clientOptions) =>
+              new ThreadClient(tokenSource, { ...tokenFetchOptions, ...clientOptions })
+          : (clientOptions) => new ThreadClient(tokenSource, clientOptions);
+    }
+    this.endpoint = options.endpoint;
+    this.baseUrl = options.baseUrl;
+    this._threadId = options.threadId;
+    this.publicApiUrl = options.publicApiUrl;
+    this.corsProxy = options.corsProxy;
   }
 
   private getCredentials(): Promise<TokenSourceResponseObject> {
-    return this.tokenSource instanceof TokenSourceConfigurable
-      ? this.tokenSource.fetch(this.tokenFetchOptions ?? {})
-      : this.tokenSource.fetch();
+    return this.credentialsFetch();
   }
 
   private async getThreadClient(): Promise<ThreadClient> {
     if (!this.threadClient) {
-      const options = { baseUrl: this.publicApiUrl, corsProxy: this.corsProxy };
-      this.threadClient =
-        this.tokenSource instanceof TokenSourceConfigurable
-          ? new ThreadClient(this.tokenSource, { ...this.tokenFetchOptions, ...options })
-          : new ThreadClient(this.tokenSource, options);
+      this.threadClient = this.buildThreadClient({
+        baseUrl: this.publicApiUrl,
+        corsProxy: this.corsProxy,
+      });
     }
     return this.threadClient;
   }

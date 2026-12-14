@@ -94,6 +94,19 @@ describe('A2ATransport.loadThreadMessagesPage', () => {
     expect(urls[0].origin).toBe('http://localhost:8787');
     expect(urls[0].searchParams.get('page.cursor')).toBe('older');
   });
+
+  test('can be built directly from a server url and a token function (like ThreadClient)', async () => {
+    const urls = mockFetch({ items: [], pageInfo: { nextCursor: '' } });
+    const token = vi.fn(async () => 'tok');
+    const transport = new A2ATransport('wss://my-app.livekit.cloud', token, { threadId: 'AT_1' });
+
+    const page = await transport.loadThreadMessagesPage({ pageSize: 5 });
+
+    expect(page).toEqual({ messages: [], olderCursor: null });
+    // The token function was resolved lazily for the request, and the server url was used to build it.
+    expect(token).toHaveBeenCalled();
+    expect(urls[0].pathname).toBe('/v0/projects/p_/threads/AT_1/items');
+  });
 });
 
 /** Stub global fetch with an SSE body streaming each frame as its own `data:` event. Each frame is

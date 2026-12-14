@@ -71,26 +71,32 @@ describe('ReactShaderToy', () => {
     });
   });
 
-  it('draws once per frame when the IntersectionObserver reports the canvas as visible', () => {
-    // Queue animation frames so each test frame runs every pending callback exactly once.
-    let frameQueue: FrameRequestCallback[] = [];
+  // Queues animation frames so each test frame runs every pending callback exactly once
+  function useFrameQueue() {
+    let frameQueue = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 0;
     (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
-      frameQueue.push(cb);
-      return frameQueue.length;
+      frameQueue.set(++nextFrameId, cb);
+      return nextFrameId;
     };
-    const runFrame = () => {
-      const callbacks = frameQueue;
-      frameQueue = [];
+    (globalThis as any).cancelAnimationFrame = (id: number) => {
+      frameQueue.delete(id);
+    };
+    return () => {
+      const callbacks = [...frameQueue.values()];
+      frameQueue = new Map();
       for (const cb of callbacks) cb(performance.now());
     };
+  }
 
-    // Capture the observer callback so the test decides when the canvas becomes visible.
-    let intersectionCallback: IntersectionObserverCallback | undefined;
+  // Captures the observer callback so the test decides when the canvas becomes visible
+  function useIntersectionObserver() {
+    const observer: { callback?: IntersectionObserverCallback } = {};
     vi.stubGlobal(
       'IntersectionObserver',
       class {
         constructor(callback: IntersectionObserverCallback) {
-          intersectionCallback = callback;
+          observer.callback = callback;
         }
         observe() {}
         unobserve() {}
@@ -100,8 +106,11 @@ describe('ReactShaderToy', () => {
         }
       },
     );
+    return observer;
+  }
 
-    // Fake WebGL context: every method is a no-op that returns an object, except the overrides.
+  // Fake WebGL context: every method is a no-op that returns an object, except `drawArrays`
+  function useFakeWebGL() {
     const drawArrays = vi.fn();
     const overrides: Record<string, unknown> = { drawArrays, getExtension: () => null };
     const noops = new Map<PropertyKey, () => object>();
@@ -121,15 +130,22 @@ describe('ReactShaderToy', () => {
         },
       );
     } as any);
+    return drawArrays;
+  }
 
-    render(
-      <ReactShaderToy fs="void mainImage(out vec4 fragColor, in vec2 fragCoord){ fragColor = vec4(1.0); }" />,
-    );
+  const FS = 'void mainImage(out vec4 fragColor, in vec2 fragCoord){ fragColor = vec4(1.0); }';
+
+  it('draws once per frame when the IntersectionObserver reports the canvas as visible', () => {
+    const runFrame = useFrameQueue();
+    const observer = useIntersectionObserver();
+    const drawArrays = useFakeWebGL();
+
+    render(<ReactShaderToy fs={FS} />);
 
     // The first frame runs init(), which starts the draw loop.
     runFrame();
     // The observer's first callback reports the canvas as visible while the loop is running.
-    intersectionCallback?.(
+    observer.callback?.(
       [{ isIntersecting: true } as IntersectionObserverEntry],
       {} as IntersectionObserver,
     );
@@ -139,6 +155,45 @@ describe('ReactShaderToy', () => {
     for (let i = 0; i < frameCount; i++) runFrame();
 
     expect(drawArrays).toHaveBeenCalledTimes(frameCount);
+  });
+
+  it('draws only when its uniforms change while paused', () => {
+    const runFrame = useFrameQueue();
+    useIntersectionObserver();
+    const drawArrays = useFakeWebGL();
+    const uniforms = (value: number) => ({ uValue: { type: '1f', value } });
+
+    const { rerender } = render(<ReactShaderToy fs={FS} paused uniforms={uniforms(1)} />);
+    // The first frame runs init(), and the next draws the first picture
+    runFrame();
+    runFrame();
+    drawArrays.mockClear();
+
+    for (let i = 0; i < 5; i++) runFrame();
+    expect(drawArrays).not.toHaveBeenCalled();
+
+    rerender(<ReactShaderToy fs={FS} paused uniforms={uniforms(1)} />);
+    runFrame();
+    expect(drawArrays).not.toHaveBeenCalled();
+
+    rerender(<ReactShaderToy fs={FS} paused uniforms={uniforms(2)} />);
+    for (let i = 0; i < 5; i++) runFrame();
+    expect(drawArrays).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws every frame again when it resumes', () => {
+    const runFrame = useFrameQueue();
+    useIntersectionObserver();
+    const drawArrays = useFakeWebGL();
+
+    const { rerender } = render(<ReactShaderToy fs={FS} paused />);
+    runFrame();
+    runFrame();
+
+    rerender(<ReactShaderToy fs={FS} />);
+    drawArrays.mockClear();
+    for (let i = 0; i < 5; i++) runFrame();
+    expect(drawArrays).toHaveBeenCalledTimes(5);
   });
 
   it('applies custom inline styles', () => {

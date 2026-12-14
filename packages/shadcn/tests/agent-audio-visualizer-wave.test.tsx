@@ -55,6 +55,14 @@ describe('AgentAudioVisualizerWave', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it('draws the shader only on change when motion is still', () => {
+    const { rerender } = render(<AgentAudioVisualizerWave motion="still" />);
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].paused).toBe(true);
+
+    rerender(<AgentAudioVisualizerWave motion="full" />);
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].paused).toBe(false);
+  });
+
   it('passes state to root data attribute', () => {
     render(<AgentAudioVisualizerWave state="speaking" data-testid="wave-viz" />);
     expect(screen.getByTestId('wave-viz')).toHaveAttribute('data-lk-state', 'speaking');

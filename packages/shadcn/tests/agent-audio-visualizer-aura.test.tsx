@@ -67,6 +67,14 @@ describe('AgentAudioVisualizerAura', () => {
     expect(screen.getByTestId('aura-viz')).toHaveAttribute('data-lk-state', 'listening');
   });
 
+  it('draws the shader only on change when motion is still', () => {
+    const { rerender } = render(<AgentAudioVisualizerAura motion="still" />);
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].paused).toBe(true);
+
+    rerender(<AgentAudioVisualizerAura motion="full" />);
+    expect(mockReactShaderToy.mock.calls.at(-1)?.[0].paused).toBe(false);
+  });
+
   it('forwards volume to the underlying hook', () => {
     render(<AgentAudioVisualizerAura state="speaking" volume={0.6} />);
 

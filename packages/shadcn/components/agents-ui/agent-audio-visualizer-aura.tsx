@@ -7,7 +7,7 @@ import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/comp
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
-import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_COLOR = '#1FD5F9';
@@ -225,6 +225,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 interface AuraShaderProps {
   /**
+   * Draws only when a value changes instead of every frame, for when the visualizer is still.
+   * @default false
+   */
+  paused?: boolean;
+  /**
    * Aurora wave speed
    * @default 1.0
    */
@@ -325,6 +330,7 @@ function AuraShader({
   colorShift = 1.0,
   brightness = 1.0,
   themeMode: themeModeProp,
+  paused = false,
   ref,
   className,
   ...props
@@ -338,6 +344,7 @@ function AuraShader({
     <div ref={ref} className={className} {...props}>
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={devicePixelRatio}
         uniforms={{
           // Aurora wave speed
@@ -477,10 +484,13 @@ export function AgentAudioVisualizerAura({
     volume,
     motion,
   );
+  // Still frames don't change, so the shader only draws when a value does
+  const paused = useAgentMotion(motion) === 'still';
 
   return (
     <AuraShader
       ref={ref}
+      paused={paused}
       data-lk-state={state}
       blur={0.2}
       color={color}

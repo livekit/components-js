@@ -6,7 +6,7 @@ import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/comp
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
-import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
@@ -150,6 +150,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 interface WaveShaderProps {
   /**
+   * Draws only when a value changes instead of every frame, for when the visualizer is still.
+   * @default false
+   */
+  paused?: boolean;
+  /**
    * Class name
    * @default ''
    */
@@ -205,6 +210,7 @@ function WaveShader({
   frequency = 20.0,
   lineWidth = 2.0,
   blur = 0.5,
+  paused = false,
   ref,
   className,
   ...props
@@ -215,6 +221,7 @@ function WaveShader({
     <div ref={ref} className={className} {...props}>
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
         uniforms={{
           uSpeed: { type: '1f', value: speed },
@@ -360,10 +367,13 @@ export function AgentAudioVisualizerWave({
     volume,
     motion,
   });
+  // Still frames don't change, so the shader only draws when a value does
+  const paused = useAgentMotion(motion) === 'still';
 
   return (
     <WaveShader
       ref={ref}
+      paused={paused}
       data-lk-state={state}
       speed={speed}
       color={color}

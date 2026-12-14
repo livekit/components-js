@@ -64,14 +64,6 @@ export interface AgentChatTranscriptProps
   /** Text the transcript shows and announces. */
   labels?: Partial<AgentChatTranscriptLabels>;
   /**
-   * Which new messages from others to announce to screen readers. `'unspoken'` skips transcripts
-   * of audio, such as the agent's spoken replies, since the voice already says them aloud. Text
-   * replies from an agent with its audio off are still announced. `'all'` also announces
-   * transcripts of audio, for when it may not be heard, such as muted playback.
-   * @defaultValue 'unspoken'
-   */
-  announceMessages?: 'unspoken' | 'all' | 'none';
-  /**
    * Additional CSS class names to apply to the conversation container.
    */
   className?: string;
@@ -178,6 +170,8 @@ interface TrackedMessage {
 
 /**
  * What to announce for messages from the agent and other participants once they stop changing.
+ * Transcripts of audio aren't announced, since they were heard; text replies are, including an
+ * agent's when its audio is off.
  * Each announcement has a new `key`, so rendering it as a new node announces it even if the text
  * repeats.
  *
@@ -186,16 +180,9 @@ interface TrackedMessage {
  * full. History stays quiet: what's on screen at mount, messages that arrive together, and messages
  * placed before ones already here.
  */
-function useMessageAnnouncement(
-  messages: ReceivedMessage[],
-  labels: AgentChatTranscriptLabels,
-  announceMessages: 'unspoken' | 'all' | 'none',
-) {
+function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
   const remoteMessages = messages.filter(
-    (message) =>
-      !message.from?.isLocal &&
-      announceMessages !== 'none' &&
-      (announceMessages === 'all' || !isTranscribedAudio(message)),
+    (message) => !message.from?.isLocal && !isTranscribedAudio(message),
   );
   const [tracked] = useState(
     () =>
@@ -360,14 +347,13 @@ export function AgentChatTranscript({
   agentState,
   messages = [],
   labels: labelsProp,
-  announceMessages = 'unspoken',
   className,
   ...props
 }: AgentChatTranscriptProps) {
   const labels = withDefaultLabels(labelsProp);
   const anchorsLocalMessages =
     scrollAnchor === true || scrollAnchor === 'any' || scrollAnchor === 'user';
-  const messageAnnouncement = useMessageAnnouncement(messages, labels, announceMessages);
+  const messageAnnouncement = useMessageAnnouncement(messages, labels);
 
   return (
     <MessageScrollerProvider

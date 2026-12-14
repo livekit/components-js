@@ -452,33 +452,6 @@ describe('AgentChatTranscript new message announcements', () => {
     expect(region(container)).toHaveTextContent(/^Agent: Text reply$/);
   });
 
-  it('announces transcripts of audio with announceMessages="all"', () => {
-    const { container, rerender } = render(
-      <AgentChatTranscript messages={[]} announceMessages="all" />,
-    );
-
-    rerender(
-      <AgentChatTranscript
-        messages={[spokenMessage('s', 'Spoken reply')]}
-        announceMessages="all"
-      />,
-    );
-    act(() => vi.advanceTimersByTime(1000));
-
-    expect(region(container)).toHaveTextContent(/^Agent: Spoken reply$/);
-  });
-
-  it('announces nothing with announceMessages="none"', () => {
-    const { container, rerender } = render(
-      <AgentChatTranscript messages={[]} announceMessages="none" />,
-    );
-
-    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} announceMessages="none" />);
-    act(() => vi.advanceTimersByTime(1000));
-
-    expect(region(container)).toBeEmptyDOMElement();
-  });
-
   it('uses the default announcement label when passed undefined', () => {
     const labels = { messageAnnouncement: undefined };
     const { container, rerender } = render(<AgentChatTranscript messages={[]} labels={labels} />);

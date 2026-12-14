@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
-import type { ReceivedMessage } from '@livekit/components-react';
+import type { ReceivedMessage, ThreadMessage, ThreadTextMessage } from '@livekit/components-react';
 import {
   AgentChatTranscript,
   type AgentChatTranscriptProps,
+  type AgentChatTranscriptToolCall,
 } from '@/components/agents-ui/agent-chat-transcript';
 
 vi.mock('@/components/ui/message', () => ({
@@ -594,5 +595,209 @@ describe('AgentChatTranscript new message announcements', () => {
 
     act(() => vi.advanceTimersByTime(1000));
     expect(region(container)).toHaveTextContent('Agent: Use `npm');
+  });
+});
+
+describe('AgentChatTranscript thread messages', () => {
+  const common = { timestamp: 1, role: 'assistant' as const };
+  const text = (
+    id: string,
+    value: string,
+    {
+      role = 'assistant',
+      modality = 'text',
+      streaming = false,
+    }: Pick<Partial<ThreadTextMessage>, 'role' | 'modality'> & { streaming?: boolean } = {},
+  ): ThreadMessage => ({
+    ...common,
+    id,
+    type: 'text',
+    text: value,
+    role,
+    modality,
+    status: streaming ? 'streaming' : 'complete',
+  });
+  const toolCall: ThreadMessage = {
+    ...common,
+    id: 'call',
+    type: 'toolCall',
+    callId: 'c1',
+    name: 'lookup_order',
+    arguments: '{}',
+  };
+  const toolOutput = (isError = false): ThreadMessage => ({
+    ...common,
+    id: 'output',
+    type: 'toolOutput',
+    callId: 'c1',
+    name: 'lookup_order',
+    output: '{"status":"baking"}',
+    isError,
+  });
+  const handoff: ThreadMessage = {
+    ...common,
+    id: 'handoff',
+    type: 'handoff',
+    fromAgentId: 'front-desk',
+    toAgentId: 'kitchen',
+  };
+
+  it('draws text from the user and the agent', () => {
+    render(
+      <AgentChatTranscript
+        messages={[text('1', 'Where is my order?', { role: 'user' }), text('2', 'Let me check.')]}
+      />,
+    );
+    const messages = screen.getAllByTestId('chat-message');
+    expect(messages.map((message) => message.getAttribute('data-from'))).toEqual([
+      'user',
+      'assistant',
+    ]);
+    expect(messages[1]).toHaveTextContent('Let me check.');
+  });
+
+  it("leaves out the agent's instructions and config updates", () => {
+    render(
+      <AgentChatTranscript
+        messages={[
+          text('1', 'You are a bakery assistant.', { role: 'system' }),
+          text('2', 'Use the order tools.', { role: 'developer' }),
+          {
+            ...common,
+            id: '3',
+            type: 'configUpdate',
+            instructions: null,
+            toolsAdded: ['lookup_order'],
+            toolsRemoved: [],
+          },
+          text('4', 'Hi!'),
+        ]}
+      />,
+    );
+    expect(screen.getAllByTestId('chat-message')).toHaveLength(1);
+    expect(screen.queryByText('You are a bakery assistant.')).not.toBeInTheDocument();
+  });
+
+  it('draws a tool call as running until its output arrives', () => {
+    const { rerender } = render(<AgentChatTranscript messages={[toolCall]} />);
+    expect(screen.getByText('Using lookup_order...')).toBeInTheDocument();
+
+    rerender(<AgentChatTranscript messages={[toolCall, toolOutput()]} />);
+    expect(screen.getByText('Used lookup_order')).toBeInTheDocument();
+    expect(screen.queryByText('{"status":"baking"}')).not.toBeInTheDocument();
+  });
+
+  it('draws a tool call that returned an error', () => {
+    render(<AgentChatTranscript messages={[toolCall, toolOutput(true)]} />);
+    expect(screen.getByText('lookup_order failed')).toBeInTheDocument();
+  });
+
+  it('draws a handoff', () => {
+    render(<AgentChatTranscript messages={[handoff]} />);
+    expect(screen.getByText('Now talking to kitchen')).toBeInTheDocument();
+  });
+
+  it('rewords tool calls and handoffs with labels', () => {
+    render(
+      <AgentChatTranscript
+        messages={[toolCall, handoff]}
+        labels={{
+          toolCall: (name, status) => `${name}: ${status}`,
+          handoff: ({ fromAgentId, toAgentId }) => `${fromAgentId} → ${toAgentId}`,
+        }}
+      />,
+    );
+    expect(screen.getByText('lookup_order: running')).toBeInTheDocument();
+    expect(screen.getByText('front-desk → kitchen')).toBeInTheDocument();
+  });
+
+  it('passes each tool call, with its output, to renderToolCall', () => {
+    const renderToolCall = vi.fn(
+      ({ call, output, status }: AgentChatTranscriptToolCall) =>
+        `${call.name} ${status} ${output?.output}`,
+    );
+    render(
+      <AgentChatTranscript messages={[toolCall, toolOutput()]} renderToolCall={renderToolCall} />,
+    );
+    expect(screen.getByText('lookup_order done {"status":"baking"}')).toBeInTheDocument();
+  });
+
+  it('lets render props wrap the default or hide a message', () => {
+    render(
+      <AgentChatTranscript
+        messages={[text('1', 'Hi!'), handoff]}
+        renderText={(message, defaultNode) => (
+          <>
+            {defaultNode}
+            <p>After {message.id}</p>
+          </>
+        )}
+        renderHandoff={() => null}
+      />,
+    );
+    expect(screen.getByText('Hi!')).toBeInTheDocument();
+    expect(screen.getByText('After 1')).toBeInTheDocument();
+    expect(screen.queryByText('Now talking to kitchen')).not.toBeInTheDocument();
+  });
+
+  it('draws children after the messages', () => {
+    render(
+      <AgentChatTranscript messages={[text('1', 'Hi!')]}>
+        <p>Still sending</p>
+      </AgentChatTranscript>,
+    );
+    const message = screen.getByText('Hi!');
+    const trailing = screen.getByText('Still sending');
+    expect(message.compareDocumentPosition(trailing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows the thinking indicator while a task is submitted, until the agent's reply starts", () => {
+    const question = text('1', 'Is the sourdough ready?', { role: 'user' });
+    const { rerender } = render(
+      <AgentChatTranscript agentState="task-submitted" messages={[question]} />,
+    );
+    expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
+
+    rerender(<AgentChatTranscript agentState="task-working" messages={[question, toolCall]} />);
+    expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
+
+    rerender(
+      <AgentChatTranscript
+        agentState="task-submitted"
+        messages={[question, toolCall, text('2', 'It is', { streaming: true })]}
+      />,
+    );
+    expect(screen.queryByTestId('chat-indicator')).not.toBeInTheDocument();
+  });
+
+  it("announces the agent's text, but not transcripts of speech, tool calls or handoffs", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+      rerender(<AgentChatTranscript messages={[text('1', 'Said aloud', { modality: 'voice' })]} />);
+      act(() => vi.advanceTimersByTime(1000));
+      rerender(
+        <AgentChatTranscript
+          messages={[text('1', 'Said aloud', { modality: 'voice' }), toolCall, handoff]}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(1000));
+      rerender(
+        <AgentChatTranscript
+          messages={[
+            text('1', 'Said aloud', { modality: 'voice' }),
+            toolCall,
+            handoff,
+            text('2', 'Your order is ready.'),
+          ]}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(1000));
+      const liveRegion = container.querySelector('[aria-live="polite"]');
+      expect(liveRegion).toHaveTextContent('Agent: Your order is ready.');
+      expect(liveRegion).not.toHaveTextContent('Said aloud');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

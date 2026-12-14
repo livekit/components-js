@@ -6,10 +6,21 @@ installed into users' projects.
 `AgentChatTranscript` reads new messages from the agent and other participants aloud to screen
 readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.tsx`.
 
+## Room and thread messages
+
+`messages` takes the room's messages (`useSessionMessages`) or a thread's (`useThreadMessages`).
+`useAgentChatTranscriptItems` turns either into rows: text, a tool call paired with its output by
+`callId`, or a handoff. It leaves out the agent's instructions (`system` and `developer`) and config
+updates. Everything below, including announcements, reads those rows, so it treats both kinds the
+same.
+
+A thread's state stays `task-submitted` while the reply streams, so the thinking indicator also
+stops once the agent's reply starts. Remove that once the state moves to `task-working`.
+
 ## How it works
 
-1. **Filter.** `shouldAnnounce` keeps messages that aren't your own and aren't transcripts of
-   audio.
+1. **Filter.** `toAnnounce` keeps text that isn't your own and isn't a transcript of speech.
+   Tool calls and handoffs aren't announced.
 2. **Track.** Each message is tracked by its key: the transcript segment (`lk.segment_id`), or its
    ID. Each transcript update arrives with a new ID, so the segment is what ties them together.
 3. **Wait.** A message is announced once its text has stopped changing for `ANNOUNCE_SETTLE_MS`.
@@ -27,7 +38,7 @@ readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.t
 | A message that's rewritten                                                                     | All of it again                            |
 | A text reply from an agent with its audio off                                                  | Announced                                  |
 | Your own messages                                                                              | Skipped                                    |
-| Transcripts of audio (`lk.transcribed_track_id`)                                               | Skipped, since the voice already said them |
+| Transcripts of speech (`lk.transcribed_track_id`, or a thread's `modality: 'voice'`)           | Skipped, since the voice already said them |
 | History: messages on screen at mount, three or more in one update, or placed before known ones | Skipped                                    |
 
 Markdown is read as plain text (`toSpokenText`). An unfinished link or code span waits up to

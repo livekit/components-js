@@ -1,7 +1,16 @@
 'use client';
 
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
-import { type AgentState, type ReceivedMessage } from '@livekit/components-react';
+import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type AgentState,
+  type ReceivedMessage,
+  type ThreadHandoffMessage,
+  type ThreadMessage,
+  type ThreadTextMessage,
+  type ThreadToolCallMessage,
+  type ThreadToolOutputMessage,
+} from '@livekit/components-react';
+import { ArrowRightLeftIcon, WrenchIcon } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
@@ -53,14 +62,33 @@ export interface AgentChatTranscriptProps
    */
   scrollButtonDirection?: ComponentProps<typeof MessageScrollerButton>['direction'];
   /**
-   * The current state of the agent. When 'thinking', displays a loading indicator.
+   * The current state of the agent. Shows a thinking indicator while it's `thinking`, or while a
+   * thread's task is submitted or working and the reply hasn't started.
    */
   agentState?: AgentState;
   /**
-   * Array of messages to display in the transcript.
+   * The messages to draw: the room's (`useSessionMessages`), or a thread's (`useThreadMessages`),
+   * with its tool calls and handoffs.
    * @defaultValue []
    */
-  messages?: ReceivedMessage[];
+  messages?: AgentChatTranscriptMessage[];
+  /**
+   * Draws a text message. Gets the message and the default bubble. Return something else to
+   * replace the bubble, or `null` to hide the message.
+   */
+  renderText?: (message: AgentChatTranscriptTextMessage, defaultNode: ReactNode) => ReactNode;
+  /**
+   * Draws a thread's tool call, with its output once it returns. Gets the call and the default
+   * marker. Return something else to replace the marker, or `null` to hide the call.
+   */
+  renderToolCall?: (toolCall: AgentChatTranscriptToolCall, defaultNode: ReactNode) => ReactNode;
+  /**
+   * Draws a thread's handoff from one agent to another. Gets the handoff and the default marker.
+   * Return something else to replace the marker, or `null` to hide the handoff.
+   */
+  renderHandoff?: (message: ThreadHandoffMessage, defaultNode: ReactNode) => ReactNode;
+  /** Drawn after the messages, such as messages still waiting to be sent. */
+  children?: ReactNode;
   /** Text the transcript shows and announces. */
   labels?: Partial<AgentChatTranscriptLabels>;
   /**
@@ -77,13 +105,30 @@ export interface AgentChatTranscriptLabels {
   /** Beside the indicator while the agent is thinking. */
   thinking: string;
   /** What screen readers hear for someone else's new message. Gets the text and the message. */
-  messageAnnouncement: (text: string, message: ReceivedMessage) => string;
+  messageAnnouncement: (text: string, message: AgentChatTranscriptTextMessage) => string;
+  /** A thread's tool call. Gets the tool's name and whether it's running, done or failed. */
+  toolCall: (name: string, status: AgentChatTranscriptToolCallStatus) => string;
+  /** A thread's handoff from one agent to another. */
+  handoff: (message: ThreadHandoffMessage) => string;
 }
 
 export const defaultAgentChatTranscriptLabels: AgentChatTranscriptLabels = {
   thinking: 'Thinking...',
-  messageAnnouncement: (text, { from }) =>
-    `${(from && !from.isAgent && (from.name || from.identity)) || 'Agent'}: ${text}`,
+  messageAnnouncement: (text, message) => {
+    const from = message.type === 'text' ? undefined : message.from;
+    return `${(from && !from.isAgent && (from.name || from.identity)) || 'Agent'}: ${text}`;
+  },
+  toolCall: (name, status) => {
+    switch (status) {
+      case 'running':
+        return `Using ${name}...`;
+      case 'done':
+        return `Used ${name}`;
+      case 'error':
+        return `${name} failed`;
+    }
+  },
+  handoff: ({ toAgentId }) => `Now talking to ${toAgentId}`,
 };
 
 /** Fills in defaults for any label that's missing or `undefined`, such as an untranslated one. */
@@ -94,7 +139,113 @@ function withDefaultLabels(
     thinking: labels.thinking ?? defaultAgentChatTranscriptLabels.thinking,
     messageAnnouncement:
       labels.messageAnnouncement ?? defaultAgentChatTranscriptLabels.messageAnnouncement,
+    toolCall: labels.toolCall ?? defaultAgentChatTranscriptLabels.toolCall,
+    handoff: labels.handoff ?? defaultAgentChatTranscriptLabels.handoff,
   };
+}
+
+/** A message the transcript draws: one of the room's, or one of a thread's. */
+export type AgentChatTranscriptMessage = ReceivedMessage | ThreadMessage;
+
+/** A text message: a room's chat message or transcript, or a thread's text message. */
+export type AgentChatTranscriptTextMessage = ReceivedMessage | ThreadTextMessage;
+
+/** Whether a tool call is still running, has returned, or returned an error. */
+export type AgentChatTranscriptToolCallStatus = 'running' | 'done' | 'error';
+
+/** One row of the transcript, from `useAgentChatTranscriptItems`. */
+export type AgentChatTranscriptItem =
+  | {
+      kind: 'text';
+      id: string;
+      timestamp: number;
+      text: string;
+      /** Sent by the person using this app. */
+      isLocal: boolean;
+      /** A transcript of speech, which the voice already said aloud. */
+      isSpoken: boolean;
+      message: AgentChatTranscriptTextMessage;
+    }
+  | {
+      kind: 'toolCall';
+      id: string;
+      timestamp: number;
+      call: ThreadToolCallMessage;
+      /** The call's output, once it returns. */
+      output?: ThreadToolOutputMessage;
+      status: AgentChatTranscriptToolCallStatus;
+    }
+  | { kind: 'handoff'; id: string; timestamp: number; message: ThreadHandoffMessage };
+
+/** A tool call and, once it returns, its output. */
+export type AgentChatTranscriptToolCall = Extract<AgentChatTranscriptItem, { kind: 'toolCall' }>;
+
+type TextItem = Extract<AgentChatTranscriptItem, { kind: 'text' }>;
+
+/**
+ * Turns the room's or a thread's messages into the rows the transcript draws. Pairs each tool call
+ * with its output, and leaves out instructions to the agent (`system` and `developer`) and config
+ * updates, which aren't for people.
+ */
+export function useAgentChatTranscriptItems(
+  messages: AgentChatTranscriptMessage[],
+): AgentChatTranscriptItem[] {
+  return useMemo(() => {
+    const outputs = new Map<string, ThreadToolOutputMessage>();
+    for (const message of messages) {
+      if (message.type === 'toolOutput') outputs.set(message.callId, message);
+    }
+
+    const items: AgentChatTranscriptItem[] = [];
+    for (const message of messages) {
+      switch (message.type) {
+        case 'text':
+          if (message.role === 'system' || message.role === 'developer') break;
+          items.push({
+            kind: 'text',
+            id: message.id,
+            timestamp: message.timestamp,
+            text: message.text,
+            isLocal: message.role === 'user',
+            isSpoken: message.modality === 'voice',
+            message,
+          });
+          break;
+        case 'toolCall': {
+          const output = outputs.get(message.callId);
+          items.push({
+            kind: 'toolCall',
+            id: message.id,
+            timestamp: message.timestamp,
+            call: message,
+            output,
+            status: !output ? 'running' : output.isError ? 'error' : 'done',
+          });
+          break;
+        }
+        case 'handoff':
+          items.push({ kind: 'handoff', id: message.id, timestamp: message.timestamp, message });
+          break;
+        case 'toolOutput':
+        case 'configUpdate':
+          // The output is drawn with its call, and config updates aren't for people
+          break;
+        default:
+          // The room's chat messages and transcripts
+          if (message.origin === 'system') break;
+          items.push({
+            kind: 'text',
+            id: message.id,
+            timestamp: message.timestamp,
+            text: message.message,
+            isLocal: Boolean(message.from?.isLocal),
+            isSpoken: Boolean(message.attributes?.['lk.transcribed_track_id']),
+            message,
+          });
+      }
+    }
+    return items;
+  }, [messages]);
 }
 
 /** How long a message must stop changing before it's announced, so streams aren't read piecemeal. */
@@ -126,9 +277,11 @@ function toSpokenText(markdown: string) {
     .trim();
 }
 
-/** Keys transcripts by segment, since each update arrives with a new ID. */
-function announcementKey(message: ReceivedMessage) {
-  return message.attributes?.['lk.segment_id'] ?? message.id;
+/** Keys the room's transcripts by segment, since each update arrives with a new ID. */
+function announcementKey(item: TextItem) {
+  return item.message.type === 'text'
+    ? item.id
+    : (item.message.attributes?.['lk.segment_id'] ?? item.id);
 }
 
 /** Whether Markdown stops partway through a link or code span. */
@@ -154,14 +307,15 @@ interface TrackedMessage {
 }
 
 /**
- * Which messages are announced: not your own, and not transcripts of audio
- * (`lk.transcribed_track_id`), which the voice already said aloud. Text replies from an agent with
- * its audio off have no track, so they're announced. History is skipped separately, below.
+ * Which messages are announced: text that isn't your own and isn't a transcript of speech
+ * (`lk.transcribed_track_id`, or a thread's `modality: 'voice'`), which the voice already said
+ * aloud. Text replies from an agent with its audio off are announced. Tool calls and handoffs
+ * aren't. History is skipped separately, below.
  */
-function shouldAnnounce(message: ReceivedMessage) {
-  const isOwn = message.from?.isLocal;
-  const isTranscribedAudio = Boolean(message.attributes?.['lk.transcribed_track_id']);
-  return !isOwn && !isTranscribedAudio;
+function toAnnounce(items: AgentChatTranscriptItem[]) {
+  return items.flatMap((item) =>
+    item.kind === 'text' && !item.isLocal && !item.isSpoken ? [item] : [],
+  );
 }
 
 /**
@@ -171,8 +325,11 @@ function shouldAnnounce(message: ReceivedMessage) {
  *
  * How it fits together: https://github.com/livekit/components-js/blob/main/packages/shadcn/components/agents-ui/agent-chat-transcript.md
  */
-function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
-  const remoteMessages = messages.filter(shouldAnnounce);
+function useMessageAnnouncement(
+  items: AgentChatTranscriptItem[],
+  labels: AgentChatTranscriptLabels,
+) {
+  const remoteMessages = toAnnounce(items);
   const [tracked] = useState(
     () =>
       new Map<string, TrackedMessage>(
@@ -190,7 +347,7 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
 
   // Changes only when a message arrives or its text changes, not on every render
   const changeKey = remoteMessages
-    .map((message) => `${announcementKey(message)}\u0000${message.message}`)
+    .map((message) => `${announcementKey(message)}\u0000${message.text}`)
     .join('\u0001');
 
   useEffect(() => {
@@ -202,7 +359,7 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
 
       for (const message of remoteMessages) {
         const entry = tracked.get(announcementKey(message));
-        const spoken = toSpokenText(message.message);
+        const spoken = toSpokenText(message.text);
         if (!entry || spoken === entry.announced) continue;
 
         const settlesAt = entry.changedAt + ANNOUNCE_SETTLE_MS;
@@ -210,7 +367,7 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
           nextCheckAt = Math.min(nextCheckAt, settlesAt);
           continue;
         }
-        if (hasUnfinishedMarkdown(message.message)) {
+        if (hasUnfinishedMarkdown(message.text)) {
           entry.heldSince ??= now;
           const releasesAt = entry.heldSince + ANNOUNCE_MAX_HOLD_MS;
           if (now < releasesAt) {
@@ -222,7 +379,9 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
         const continues = spoken.startsWith(entry.announced);
         const text = continues ? spoken.slice(entry.announced.length).trim() : spoken;
         if (text) {
-          parts.push(continues && entry.named ? text : labels.messageAnnouncement(text, message));
+          parts.push(
+            continues && entry.named ? text : labels.messageAnnouncement(text, message.message),
+          );
         }
         entry.announced = spoken;
         entry.named = true;
@@ -260,10 +419,10 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
           key,
           isHistory
             ? asHistory(message)
-            : { seen: message.message, changedAt: now, announced: '', named: false },
+            : { seen: message.text, changedAt: now, announced: '', named: false },
         );
-      } else if (entry.seen !== message.message) {
-        entry.seen = message.message;
+      } else if (entry.seen !== message.text) {
+        entry.seen = message.text;
         entry.changedAt = now;
       }
     });
@@ -272,7 +431,7 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
     let firstSettlesAt = Infinity;
     for (const message of remoteMessages) {
       const entry = tracked.get(announcementKey(message));
-      if (entry && toSpokenText(message.message) !== entry.announced) {
+      if (entry && toSpokenText(message.text) !== entry.announced) {
         firstSettlesAt = Math.min(firstSettlesAt, entry.changedAt + ANNOUNCE_SETTLE_MS);
       }
     }
@@ -294,19 +453,20 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
 }
 
 /** Tracks a message as already read, so it isn't announced. */
-function asHistory(message: ReceivedMessage): TrackedMessage {
+function asHistory(message: TextItem): TrackedMessage {
   return {
-    seen: message.message,
+    seen: message.text,
     changedAt: 0,
-    announced: toSpokenText(message.message),
+    announced: toSpokenText(message.text),
     named: false,
   };
 }
 
-function ScrollToEndOnLocalMessage({ messages }: { messages: ReceivedMessage[] }) {
+function ScrollToEndOnLocalMessage({ items }: { items: AgentChatTranscriptItem[] }) {
   const { scrollToEnd } = useMessageScroller();
-  const lastMessage = messages.at(-1);
-  const lastLocalMessageId = lastMessage?.from?.isLocal ? lastMessage.id : undefined;
+  const lastItem = items.at(-1);
+  const lastLocalMessageId =
+    lastItem?.kind === 'text' && lastItem.isLocal ? lastItem.id : undefined;
   // Seeded with the current message so mounting doesn't scroll; `defaultScrollPosition` covers that
   const handledMessageIdRef = useRef(lastLocalMessageId);
 
@@ -349,6 +509,10 @@ export function AgentChatTranscript({
   spacerClassName,
   agentState,
   messages = [],
+  renderText,
+  renderToolCall,
+  renderHandoff,
+  children,
   labels: labelsProp,
   className,
   ...props
@@ -356,7 +520,16 @@ export function AgentChatTranscript({
   const labels = withDefaultLabels(labelsProp);
   const anchorsLocalMessages =
     scrollAnchor === true || scrollAnchor === 'any' || scrollAnchor === 'user';
-  const announcements = useMessageAnnouncement(messages, labels);
+  const items = useAgentChatTranscriptItems(messages);
+  const announcements = useMessageAnnouncement(items, labels);
+
+  // A thread's state stays `task-submitted` while the reply streams (gap 35), so the indicator
+  // also stops once the agent starts replying
+  const lastItem = items.at(-1);
+  const replyStarted = lastItem?.kind === 'text' && !lastItem.isLocal;
+  const isThinking =
+    agentState === 'thinking' ||
+    ((agentState === 'task-submitted' || agentState === 'task-working') && !replyStarted);
 
   return (
     <MessageScrollerProvider
@@ -366,34 +539,25 @@ export function AgentChatTranscript({
       scrollEdgeThreshold={scrollEdgeThreshold}
       scrollPreviousItemPeek={scrollPreviousItemPeek}
     >
-      {autoScroll && !anchorsLocalMessages && <ScrollToEndOnLocalMessage messages={messages} />}
+      {autoScroll && !anchorsLocalMessages && <ScrollToEndOnLocalMessage items={items} />}
       <MessageScroller className={className} {...props}>
         <MessageScrollerViewport preserveScrollOnPrepend={preserveScrollOnPrepend}>
           <MessageScrollerContent
             spacerClassName={spacerClassName}
-            aria-busy={agentState === 'thinking'}
+            aria-busy={isThinking}
             // The list is a log, which announces as it grows; the region below does instead
             aria-live="off"
           >
-            {messages.map((receivedMessage) => {
-              const { id, timestamp, from, message } = receivedMessage;
-              const time = new Date(timestamp);
-              const isUser = from?.isLocal;
-              const locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
-              const title = time.toLocaleTimeString(locale, { timeStyle: 'full' });
-              let _scrollAnchor = false;
+            {items.map((item) => {
+              const isUser = item.kind === 'text' && item.isLocal;
+              let content: ReactNode;
 
-              if (
-                scrollAnchor === true ||
-                scrollAnchor === 'any' ||
-                (scrollAnchor === 'user' && isUser) ||
-                (scrollAnchor === 'other' && !isUser)
-              ) {
-                _scrollAnchor = true;
-              }
-
-              return (
-                <MessageScrollerItem key={id} messageId={id} scrollAnchor={_scrollAnchor}>
+              if (item.kind === 'text') {
+                const locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
+                const title = new Date(item.timestamp).toLocaleTimeString(locale, {
+                  timeStyle: 'full',
+                });
+                const bubble = (
                   <Message align={isUser ? 'end' : 'start'} title={title}>
                     <MessageContent>
                       <Bubble
@@ -403,20 +567,57 @@ export function AgentChatTranscript({
                         <BubbleContent>
                           {/* Typed text, not Markdown, so its line breaks stay as written */}
                           {isUser ? (
-                            <div className="whitespace-pre-wrap">{message}</div>
+                            <div className="whitespace-pre-wrap">{item.text}</div>
                           ) : (
-                            <Streamdown>{message}</Streamdown>
+                            <Streamdown>{item.text}</Streamdown>
                           )}
                         </BubbleContent>
                       </Bubble>
                     </MessageContent>
                   </Message>
+                );
+                content = renderText ? renderText(item.message, bubble) : bubble;
+              } else if (item.kind === 'toolCall') {
+                const marker = (
+                  <Marker>
+                    <MarkerIcon>
+                      <WrenchIcon />
+                    </MarkerIcon>
+                    <MarkerContent className={item.status === 'running' ? 'shimmer' : undefined}>
+                      {labels.toolCall(item.call.name, item.status)}
+                    </MarkerContent>
+                  </Marker>
+                );
+                content = renderToolCall ? renderToolCall(item, marker) : marker;
+              } else {
+                const marker = (
+                  <Marker variant="separator">
+                    <MarkerIcon>
+                      <ArrowRightLeftIcon />
+                    </MarkerIcon>
+                    <MarkerContent>{labels.handoff(item.message)}</MarkerContent>
+                  </Marker>
+                );
+                content = renderHandoff ? renderHandoff(item.message, marker) : marker;
+              }
+
+              if (content == null) return null;
+
+              const isAnchor =
+                scrollAnchor === true ||
+                scrollAnchor === 'any' ||
+                (scrollAnchor === 'user' && isUser) ||
+                (scrollAnchor === 'other' && !isUser);
+
+              return (
+                <MessageScrollerItem key={item.id} messageId={item.id} scrollAnchor={isAnchor}>
+                  {content}
                 </MessageScrollerItem>
               );
             })}
 
             {/* Agent is thinking indicator */}
-            {agentState === 'thinking' && (
+            {isThinking && (
               <MessageScrollerItem>
                 <Marker role="status">
                   <MarkerIcon>
@@ -426,6 +627,8 @@ export function AgentChatTranscript({
                 </Marker>
               </MessageScrollerItem>
             )}
+
+            {children != null && <MessageScrollerItem>{children}</MessageScrollerItem>}
           </MessageScrollerContent>
         </MessageScrollerViewport>
 

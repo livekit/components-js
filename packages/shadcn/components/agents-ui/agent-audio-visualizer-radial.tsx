@@ -70,10 +70,10 @@ export interface AgentAudioVisualizerRadialProps {
    */
   state?: AgentState;
   /**
-   * The color of the radial bars in hexidecimal format. Defaults to `text-primary`; a text color
-   * class in `className` also sets it.
+   * The color of the radial bars. Any CSS color, including theme variables such as
+   * `var(--primary)`. Defaults to `text-primary`; a text color class in `className` also sets it.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The radius (distance from center) for the radial bars.
    * If not provided, defaults based on size.

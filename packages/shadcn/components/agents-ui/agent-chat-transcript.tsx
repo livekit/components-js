@@ -64,11 +64,13 @@ export interface AgentChatTranscriptProps
   /** Text the transcript shows and announces. */
   labels?: Partial<AgentChatTranscriptLabels>;
   /**
-   * Which new messages from others to announce to screen readers. `'typed'` skips spoken
-   * transcripts, for sessions where the agent's voice already says them aloud.
-   * @defaultValue 'all'
+   * Which new messages from others to announce to screen readers. `'unspoken'` skips transcripts
+   * of audio, such as the agent's spoken replies, since the voice already says them aloud. Text
+   * replies from an agent with its audio off are still announced. `'all'` also announces
+   * transcripts of audio, for when it may not be heard, such as muted playback.
+   * @defaultValue 'unspoken'
    */
-  announceMessages?: 'all' | 'typed' | 'none';
+  announceMessages?: 'unspoken' | 'all' | 'none';
   /**
    * Additional CSS class names to apply to the conversation container.
    */
@@ -137,6 +139,14 @@ function toSpokenText(markdown: string) {
 }
 
 /**
+ * Whether a message transcribes an audio track, such as the agent's voice. Text replies from an
+ * agent with its audio off arrive as transcripts too, but without a track.
+ */
+function isTranscribedAudio(message: ReceivedMessage) {
+  return Boolean(message.attributes?.['lk.transcribed_track_id']);
+}
+
+/**
  * Transcription updates for one segment arrive as new streams with new IDs, so key them by
  * segment to see them as one growing message.
  */
@@ -179,13 +189,13 @@ interface TrackedMessage {
 function useMessageAnnouncement(
   messages: ReceivedMessage[],
   labels: AgentChatTranscriptLabels,
-  announceMessages: 'all' | 'typed' | 'none',
+  announceMessages: 'unspoken' | 'all' | 'none',
 ) {
   const remoteMessages = messages.filter(
     (message) =>
       !message.from?.isLocal &&
       announceMessages !== 'none' &&
-      (announceMessages === 'all' || message.type === undefined || message.type === 'chatMessage'),
+      (announceMessages === 'all' || !isTranscribedAudio(message)),
   );
   const [tracked] = useState(
     () =>
@@ -350,7 +360,7 @@ export function AgentChatTranscript({
   agentState,
   messages = [],
   labels: labelsProp,
-  announceMessages = 'all',
+  announceMessages = 'unspoken',
   className,
   ...props
 }: AgentChatTranscriptProps) {

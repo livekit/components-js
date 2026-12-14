@@ -434,21 +434,38 @@ describe('AgentChatTranscript new message announcements', () => {
     expect(region(container)).toHaveTextContent('Agent: three options');
   });
 
-  it("skips spoken transcripts with announceMessages='typed'", () => {
-    const typed: ReceivedMessage = { id: 't', timestamp: 2, from: agent, message: 'Typed reply' };
-    const { container, rerender } = render(
-      <AgentChatTranscript messages={[]} announceMessages="typed" />,
-    );
+  const spokenMessage = (id: string, message: string): ReceivedMessage => ({
+    ...agentMessage(id, message),
+    attributes: { 'lk.transcribed_track_id': 'TR_agent' },
+  });
+
+  it('skips transcripts of audio and announces text replies', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
 
     rerender(
       <AgentChatTranscript
-        messages={[agentMessage('a', 'Spoken reply'), typed]}
-        announceMessages="typed"
+        messages={[spokenMessage('s', 'Spoken reply'), agentMessage('t', 'Text reply')]}
       />,
     );
     act(() => vi.advanceTimersByTime(1000));
 
-    expect(region(container)).toHaveTextContent(/^Agent: Typed reply$/);
+    expect(region(container)).toHaveTextContent(/^Agent: Text reply$/);
+  });
+
+  it('announces transcripts of audio with announceMessages="all"', () => {
+    const { container, rerender } = render(
+      <AgentChatTranscript messages={[]} announceMessages="all" />,
+    );
+
+    rerender(
+      <AgentChatTranscript
+        messages={[spokenMessage('s', 'Spoken reply')]}
+        announceMessages="all"
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Agent: Spoken reply$/);
   });
 
   it('announces nothing with announceMessages="none"', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
@@ -194,13 +194,33 @@ function WaveShader({
   ...props
 }: WaveShaderProps & ComponentProps<'div'>) {
   const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
+  const [isUnsupported, setIsUnsupported] = useState(false);
   const rootClassName = cn('text-[#1FD5F9]', className);
   const rootStyle = color === undefined ? style : { ...style, color };
+
+  if (isUnsupported) {
+    return (
+      <div
+        ref={ref}
+        className={cn('flex items-center', rootClassName)}
+        style={rootStyle}
+        {...props}
+      >
+        {/* Without WebGL, a flat line at the same width and opacity */}
+        <div
+          data-slot="wave-fallback"
+          className="w-full bg-current"
+          style={{ height: lineWidth, opacity: mix }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div ref={ref} className={rootClassName} style={rootStyle} {...props}>
       <span {...probeProps} />
       <ReactShaderToy
+        onUnsupported={() => setIsUnsupported(true)}
         fs={shaderSource}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
         uniforms={{

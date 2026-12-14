@@ -17,6 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
+      - uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
         with:
           command: check

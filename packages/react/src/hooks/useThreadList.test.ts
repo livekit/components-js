@@ -200,4 +200,17 @@ describe('useThreadList', () => {
     await act(async () => {});
     expect(requests).toHaveLength(0);
   });
+
+  test('routes the list request through a CORS proxy when configured', async () => {
+    const requests = mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result } = renderHook(() =>
+      useThreadList(source, { pageSize: 2, corsProxy: 'https://cors-anywhere.herokuapp.com/' }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(requests[0].href).toMatch(
+      /^https:\/\/cors-anywhere\.herokuapp\.com\/https:\/\/beta-api\.livekit\.cloud\/v0\/projects\/p_\/threads/,
+    );
+  });
 });

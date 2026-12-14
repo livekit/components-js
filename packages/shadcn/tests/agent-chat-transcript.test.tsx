@@ -284,7 +284,11 @@ describe('AgentChatTranscript new message announcements', () => {
     from: agent,
     message,
   });
-  const region = (container: HTMLElement) => container.querySelector('[aria-live="polite"]');
+  // The latest announcement, or the empty region when there's none
+  const region = (container: HTMLElement) => {
+    const liveRegion = container.querySelector('[aria-live="polite"]');
+    return liveRegion?.lastElementChild ?? liveRegion;
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -299,6 +303,43 @@ describe('AgentChatTranscript new message announcements', () => {
 
     expect(container.children).toHaveLength(1);
     expect(container.firstElementChild).toContainElement(region(container) as HTMLElement);
+  });
+
+  it('adds each announcement as its own node, even when the text repeats', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+    const first = agentMessage('a', 'Same reply');
+    const second = agentMessage('b', 'Same reply');
+
+    rerender(<AgentChatTranscript messages={[first]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(<AgentChatTranscript messages={[first, second]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    const announcements = container.querySelectorAll('[aria-live="polite"] > *');
+    expect([...announcements].map((node) => node.textContent)).toEqual([
+      'Agent: Same reply',
+      'Agent: Same reply',
+    ]);
+  });
+
+  it('removes announcements after a few seconds', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Agent: Hi');
+
+    act(() => vi.advanceTimersByTime(7000));
+    expect(region(container)).toBeEmptyDOMElement();
+  });
+
+  it("turns off the message list's own announcements", () => {
+    const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hi')]} />);
+
+    expect(container.querySelector('[data-slot="message-scroller-content"]')).toHaveAttribute(
+      'aria-live',
+      'off',
+    );
   });
 
   it("doesn't announce messages already on screen", () => {

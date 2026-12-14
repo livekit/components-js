@@ -109,6 +109,12 @@ const ANNOUNCE_SETTLE_MS = 1000;
 /** The longest an unfinished link or code span waits to finish before it's announced anyway. */
 const ANNOUNCE_MAX_HOLD_MS = 3000;
 
+/**
+ * How long an announcement stays in the live region. Each one is a new node that's removed later,
+ * so a repeat of the same text is still an addition screen readers read.
+ */
+const ANNOUNCEMENT_LIFETIME_MS = 7000;
+
 /** This many new messages at once are loaded history, not a live conversation. */
 const HISTORY_BATCH_SIZE = 3;
 
@@ -172,8 +178,8 @@ interface TrackedMessage {
  * What to announce for messages from the agent and other participants once they stop changing.
  * Transcripts of audio aren't announced, since they were heard; text replies are, including an
  * agent's when its audio is off.
- * Each announcement has a new `key`, so rendering it as a new node announces it even if the text
- * repeats.
+ * Each announcement is added as its own node and removed a few seconds later, so the same text
+ * twice in a row is still read.
  *
  * Each message waits for its own pause, so a long reply doesn't hold back others. A message that
  * keeps going after a pause announces only what's new, and one that's rewritten announces again in
@@ -190,7 +196,9 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
         remoteMessages.map((message) => [announcementKey(message), asHistory(message)]),
       ),
   );
-  const [announcement, setAnnouncement] = useState<{ key: number; text: string }>();
+  const [announcements, setAnnouncements] = useState<{ key: number; text: string }[]>([]);
+  const nextKeyRef = useRef(0);
+  const removalTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
   const latestRef = useRef({ remoteMessages, labels });
   useEffect(() => {
     latestRef.current = { remoteMessages, labels };
@@ -239,7 +247,13 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
       }
 
       if (parts.length > 0) {
-        setAnnouncement((previous) => ({ key: (previous?.key ?? 0) + 1, text: parts.join(' ') }));
+        const key = ++nextKeyRef.current;
+        setAnnouncements((previous) => [...previous, { key, text: parts.join(' ') }]);
+        const removalTimer = setTimeout(() => {
+          removalTimersRef.current.delete(removalTimer);
+          setAnnouncements((previous) => previous.filter((item) => item.key !== key));
+        }, ANNOUNCEMENT_LIFETIME_MS);
+        removalTimersRef.current.add(removalTimer);
       }
       if (nextCheckAt !== Infinity) {
         timerRef.current = setTimeout(announceSettled, nextCheckAt - now);
@@ -285,9 +299,15 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
     }
   }, [changeKey, tracked]);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(() => {
+    const removalTimers = removalTimersRef.current;
+    return () => {
+      clearTimeout(timerRef.current);
+      removalTimers.forEach(clearTimeout);
+    };
+  }, []);
 
-  return announcement;
+  return announcements;
 }
 
 /** Tracks a message as already read, so it isn't announced. */
@@ -353,7 +373,7 @@ export function AgentChatTranscript({
   const labels = withDefaultLabels(labelsProp);
   const anchorsLocalMessages =
     scrollAnchor === true || scrollAnchor === 'any' || scrollAnchor === 'user';
-  const messageAnnouncement = useMessageAnnouncement(messages, labels);
+  const announcements = useMessageAnnouncement(messages, labels);
 
   return (
     <MessageScrollerProvider
@@ -369,6 +389,9 @@ export function AgentChatTranscript({
           <MessageScrollerContent
             spacerClassName={spacerClassName}
             aria-busy={agentState === 'thinking'}
+            // The list is a log, which screen readers announce as it grows. The region below
+            // announces instead, once messages settle and only for others' messages.
+            aria-live="off"
           >
             {messages.map((receivedMessage) => {
               const { id, timestamp, from, message } = receivedMessage;
@@ -434,10 +457,10 @@ export function AgentChatTranscript({
         />
 
         {/* Inside the scroller, so the transcript stays one element in its parent's layout */}
-        <div aria-live="polite" className="sr-only">
-          {messageAnnouncement && (
-            <span key={`message-${messageAnnouncement.key}`}>{messageAnnouncement.text}</span>
-          )}
+        <div role="log" aria-live="polite" aria-relevant="additions" className="sr-only">
+          {announcements.map(({ key, text }) => (
+            <div key={key}>{text}</div>
+          ))}
         </div>
       </MessageScroller>
     </MessageScrollerProvider>

@@ -272,7 +272,11 @@
         "@livekit/components-react@^2.0.0",
         "class-variance-authority"
       ],
-      "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
+      "registryDependencies": [
+        "utils",
+        "@agents-ui/react-shader-toy",
+        "@agents-ui/agent-audio-visualizer-bar"
+      ]
     },
     {
       "name": "agent-audio-visualizer-aura",
@@ -302,7 +306,11 @@
         "@livekit/components-react@^2.0.0",
         "class-variance-authority"
       ],
-      "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
+      "registryDependencies": [
+        "utils",
+        "@agents-ui/react-shader-toy",
+        "@agents-ui/agent-audio-visualizer-radial"
+      ]
     },
     {
       "name": "nextjs-api-token-route",

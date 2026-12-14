@@ -5,6 +5,7 @@ import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-v
 import { act } from 'react';
 
 const mockReactShaderToy = vi.fn();
+const mockBar = vi.fn();
 
 // Mock the hooks and components
 vi.mock('@/hooks/agents-ui/use-agent-audio-visualizer-wave', () => ({
@@ -14,6 +15,13 @@ vi.mock('@/hooks/agents-ui/use-agent-audio-visualizer-wave', () => ({
     speed: 1.0,
     opacity: 1.0,
   })),
+}));
+
+vi.mock('@/components/agents-ui/agent-audio-visualizer-bar', () => ({
+  AgentAudioVisualizerBar: (props: Record<string, unknown>) => {
+    mockBar(props);
+    return <div data-testid={props['data-testid'] as string} data-fallback="bar" />;
+  },
 }));
 
 vi.mock('@/components/agents-ui/react-shader-toy', () => ({
@@ -111,19 +119,49 @@ describe('AgentAudioVisualizerWave', () => {
     );
   });
 
-  it('shows a flat line in the wave color without WebGL', () => {
-    const { container } = render(
-      <AgentAudioVisualizerWave color="#123456" lineWidth={3} data-testid="wave-viz" />,
-    );
-    const { onUnsupported } = mockReactShaderToy.mock.calls.at(-1)?.[0] as {
-      onUnsupported: () => void;
-    };
-    act(() => onUnsupported());
+  describe('without WebGL', () => {
+    function reportUnsupported() {
+      const { onUnsupported } = mockReactShaderToy.mock.calls.at(-1)?.[0] as {
+        onUnsupported: () => void;
+      };
+      act(() => onUnsupported());
+    }
 
-    expect(screen.queryByTestId('shader-toy')).not.toBeInTheDocument();
-    expect(screen.getByTestId('wave-viz')).toBeInTheDocument();
-    const line = container.querySelector('[data-slot="wave-fallback"]');
-    expect(line).toHaveClass('bg-current');
-    expect(line).toHaveStyle({ color: '#123456', height: '3px', opacity: '1' });
+    it('falls back to AgentAudioVisualizerBar with the same props', () => {
+      render(
+        <AgentAudioVisualizerWave
+          size="sm"
+          state="thinking"
+          color="#123456"
+          volume={0.4}
+          motion="calm"
+          className="custom-class"
+          data-testid="wave-viz"
+        />,
+      );
+      reportUnsupported();
+
+      expect(screen.queryByTestId('shader-toy')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wave-viz')).toHaveAttribute('data-fallback', 'bar');
+      expect(mockBar.mock.calls.at(-1)?.[0]).toMatchObject({
+        size: 'sm',
+        state: 'thinking',
+        color: '#123456',
+        volumeBands: [0.4],
+        motion: 'calm',
+        className: 'custom-class',
+      });
+    });
+
+    it('shows a custom fallback, or nothing for null', () => {
+      const { rerender } = render(<AgentAudioVisualizerWave fallback={<p>Speaking</p>} />);
+      reportUnsupported();
+      expect(screen.getByText('Speaking')).toBeInTheDocument();
+      expect(mockBar).not.toHaveBeenCalled();
+
+      rerender(<AgentAudioVisualizerWave fallback={null} data-testid="wave-viz" />);
+      expect(screen.queryByTestId('wave-viz')).not.toBeInTheDocument();
+      expect(mockBar).not.toHaveBeenCalled();
+    });
   });
 });

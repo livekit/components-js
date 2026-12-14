@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useSyncExternalStore, type ComponentProps } from 'react';
+import React, { useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type LocalAudioTrack, type RemoteAudioTrack } from 'livekit-client';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
+import { AgentAudioVisualizerRadial } from '@/components/agents-ui/agent-audio-visualizer-radial';
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
@@ -207,6 +208,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }`;
 
 interface AuraShaderProps {
+  /** Called when the browser can't render the shader. */
+  onUnsupported?: () => void;
   /**
    * Aurora wave speed
    * @default 1.0
@@ -308,39 +311,17 @@ function AuraShader({
   colorShift = 1.0,
   brightness = 1.0,
   themeMode: themeModeProp,
+  onUnsupported,
   ref,
   className,
   style,
   ...props
 }: AuraShaderProps & ComponentProps<'div'>) {
-  const [isUnsupported, setIsUnsupported] = React.useState(false);
   const documentThemeMode = useDocumentThemeMode();
   const themeMode = themeModeProp ?? documentThemeMode;
   const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
   const devicePixelRatio = Math.min(globalThis.devicePixelRatio ?? 1, MAX_SHADER_PIXEL_RATIO);
   const rootStyle = color === undefined ? style : { ...style, color };
-
-  if (isUnsupported) {
-    return (
-      <div
-        ref={ref}
-        className={cn('flex items-center justify-center text-[#1FD5F9]', className)}
-        {...props}
-      >
-        {/* Without WebGL, a still glow that grows and brightens with the same values */}
-        <div
-          data-slot="aura-fallback"
-          className="aspect-square rounded-full"
-          style={{
-            color,
-            width: `${Math.min(scale * 250, 100)}%`,
-            background: 'radial-gradient(closest-side, currentColor, transparent)',
-            opacity: Math.min(brightness / 1.5, 1),
-          }}
-        />
-      </div>
-    );
-  }
 
   return (
     <div ref={ref} className={className} style={rootStyle} {...props}>
@@ -348,7 +329,7 @@ function AuraShader({
       <ReactShaderToy
         fs={shaderSource}
         devicePixelRatio={devicePixelRatio}
-        onUnsupported={() => setIsUnsupported(true)}
+        onUnsupported={onUnsupported}
         uniforms={{
           // Aurora wave speed
           uSpeed: { type: '1f', value: speed },
@@ -450,6 +431,11 @@ export interface AgentAudioVisualizerAuraProps {
    * the agent state and voice with slow, small motion; `still` stops ongoing motion.
    */
   motion?: AgentMotionPreference;
+  /**
+   * What to show when the browser can't render WebGL. Defaults to `AgentAudioVisualizerRadial`
+   * with the same size, state, color, and audio. Pass `null` to show nothing.
+   */
+  fallback?: ReactNode;
 }
 
 /**
@@ -477,6 +463,7 @@ export function AgentAudioVisualizerAura({
   volume,
   motion = 'auto',
   themeMode,
+  fallback,
   className,
   ref,
   ...props
@@ -489,9 +476,29 @@ export function AgentAudioVisualizerAura({
     volume,
     motion,
   );
+  const [isUnsupported, setIsUnsupported] = useState(false);
+
+  if (isUnsupported) {
+    if (fallback !== undefined) return <>{fallback}</>;
+    return (
+      <AgentAudioVisualizerRadial
+        ref={ref}
+        data-lk-state={state}
+        size={size}
+        state={state}
+        color={color}
+        audioTrack={audioTrack}
+        volumeBands={volume === undefined ? undefined : [volume]}
+        motion={motion}
+        className={className}
+        {...props}
+      />
+    );
+  }
 
   return (
     <AuraShader
+      onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
       data-lk-state={state}
       blur={0.2}

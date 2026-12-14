@@ -5,6 +5,14 @@ import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-v
 import { act } from 'react';
 
 const mockReactShaderToy = vi.fn();
+const mockRadial = vi.fn();
+
+vi.mock('@/components/agents-ui/agent-audio-visualizer-radial', () => ({
+  AgentAudioVisualizerRadial: (props: Record<string, unknown>) => {
+    mockRadial(props);
+    return <div data-testid={props['data-testid'] as string} data-fallback="radial" />;
+  },
+}));
 
 vi.mock('@/components/agents-ui/react-shader-toy', () => ({
   ReactShaderToy: (props: Record<string, unknown>) => {
@@ -187,19 +195,41 @@ describe('AgentAudioVisualizerAura', () => {
       act(() => onUnsupported());
     }
 
-    it('shows a still glow in the aura color', () => {
-      const { container } = render(
-        <AgentAudioVisualizerAura color="#123456" state="listening" data-testid="aura-viz" />,
+    it('falls back to AgentAudioVisualizerRadial with the same props', () => {
+      render(
+        <AgentAudioVisualizerAura
+          size="sm"
+          state="listening"
+          color="#123456"
+          volume={0.4}
+          motion="calm"
+          className="custom-class"
+          data-testid="aura-viz"
+        />,
       );
       reportUnsupported();
 
       expect(screen.queryByTestId('shader-toy')).not.toBeInTheDocument();
-      expect(screen.getByTestId('aura-viz')).toHaveAttribute('data-lk-state', 'listening');
-      const glow = container.querySelector('[data-slot="aura-fallback"]');
-      expect(glow).toHaveStyle({ color: '#123456' });
-      expect(glow?.getAttribute('style')).toContain('currentcolor');
-      // Scale 0.2 and brightness 0.8 from the mocked hook
-      expect(glow).toHaveStyle({ width: '50%', opacity: String(0.8 / 1.5) });
+      expect(screen.getByTestId('aura-viz')).toHaveAttribute('data-fallback', 'radial');
+      expect(mockRadial.mock.calls.at(-1)?.[0]).toMatchObject({
+        size: 'sm',
+        state: 'listening',
+        color: '#123456',
+        volumeBands: [0.4],
+        motion: 'calm',
+        className: 'custom-class',
+      });
+    });
+
+    it('shows a custom fallback, or nothing for null', () => {
+      const { rerender } = render(<AgentAudioVisualizerAura fallback={<p>Listening</p>} />);
+      reportUnsupported();
+      expect(screen.getByText('Listening')).toBeInTheDocument();
+      expect(mockRadial).not.toHaveBeenCalled();
+
+      rerender(<AgentAudioVisualizerAura fallback={null} data-testid="aura-viz" />);
+      expect(screen.queryByTestId('aura-viz')).not.toBeInTheDocument();
+      expect(mockRadial).not.toHaveBeenCalled();
     });
   });
 });

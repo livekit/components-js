@@ -3,7 +3,8 @@
 ---
 
 Aura and Wave have a fallback for browsers without WebGL, where they used to render nothing. Aura
-shows a glow and Wave a flat line, in the same color, growing and fading with the agent's state.
+shows `AgentAudioVisualizerRadial` and Wave shows `AgentAudioVisualizerBar`, with the same size,
+state, color, and audio. Pass `fallback` to show something else, or `null` to show nothing.
 
 `ReactShaderToy` takes `onUnsupported`, called when WebGL isn't available or the shader fails to
 compile.

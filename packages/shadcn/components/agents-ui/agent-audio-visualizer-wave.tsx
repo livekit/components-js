@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
+import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
@@ -132,6 +133,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }`;
 
 interface WaveShaderProps {
+  /** Called when the browser can't render the shader. */
+  onUnsupported?: () => void;
   /**
    * Class name
    * @default ''
@@ -188,6 +191,7 @@ function WaveShader({
   frequency = 20.0,
   lineWidth = 2.0,
   blur = 0.5,
+  onUnsupported,
   ref,
   className,
   style,
@@ -196,27 +200,13 @@ function WaveShader({
   const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
   const rootStyle = color === undefined ? style : { ...style, color };
 
-  const [isUnsupported, setIsUnsupported] = useState(false);
-  if (isUnsupported) {
-    return (
-      <div ref={ref} className={cn('flex items-center text-[#1FD5F9]', className)} {...props}>
-        {/* Without WebGL, a flat line at the same width and opacity */}
-        <div
-          data-slot="wave-fallback"
-          className="w-full bg-current"
-          style={{ color, height: lineWidth, opacity: mix }}
-        />
-      </div>
-    );
-  }
-
   return (
     <div ref={ref} className={className} style={rootStyle} {...props}>
       <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
-        onUnsupported={() => setIsUnsupported(true)}
+        onUnsupported={onUnsupported}
         uniforms={{
           uSpeed: { type: '1f', value: speed },
           uAmplitude: { type: '1f', value: amplitude },
@@ -307,6 +297,11 @@ export interface AgentAudioVisualizerWaveProps {
    * Additional CSS class names to apply to the container.
    */
   className?: string;
+  /**
+   * What to show when the browser can't render WebGL. Defaults to `AgentAudioVisualizerBar` with
+   * the same size, state, color, and audio. Pass `null` to show nothing.
+   */
+  fallback?: ReactNode;
 }
 
 /**
@@ -338,6 +333,7 @@ export function AgentAudioVisualizerWave({
   audioTrack,
   volume,
   motion = 'auto',
+  fallback,
   className,
   ref,
   ...props
@@ -363,9 +359,29 @@ export function AgentAudioVisualizerWave({
     volume,
     motion,
   });
+  const [isUnsupported, setIsUnsupported] = useState(false);
+
+  if (isUnsupported) {
+    if (fallback !== undefined) return <>{fallback}</>;
+    return (
+      <AgentAudioVisualizerBar
+        ref={ref}
+        data-lk-state={state}
+        size={size}
+        state={state}
+        color={color}
+        audioTrack={audioTrack}
+        volumeBands={volume === undefined ? undefined : [volume]}
+        motion={motion}
+        className={className}
+        {...props}
+      />
+    );
+  }
 
   return (
     <WaveShader
+      onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
       data-lk-state={state}
       speed={speed}

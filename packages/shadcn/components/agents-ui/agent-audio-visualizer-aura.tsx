@@ -245,7 +245,7 @@ interface AuraShaderProps {
 
   /**
    * Color of the aura. Any CSS color, including theme variables such as `var(--primary)`.
-   * When omitted, uses the inherited text color.
+   * When omitted, uses the text color.
    */
   color?: string;
 
@@ -370,7 +370,7 @@ function AuraShader({
 
 AuraShader.displayName = 'AuraShader';
 
-export const AgentAudioVisualizerAuraVariants = cva(['aspect-square'], {
+export const AgentAudioVisualizerAuraVariants = cva(['aspect-square text-primary'], {
   variants: {
     size: {
       icon: 'h-[24px] gap-[2px]',
@@ -398,8 +398,8 @@ export interface AgentAudioVisualizerAuraProps {
   state?: AgentState;
   /**
    * The color of the aura. Any CSS color, including theme variables such as `var(--primary)`,
-   * which follow the page's light and dark mode. When omitted, it inherits the current text color,
-   * like the other visualizers. Alpha is ignored; set `opacity` on the visualizer instead.
+   * which follow the page's light and dark mode. Defaults to `text-primary`; a text color class
+   * in `className` also sets it. Alpha is ignored; set `opacity` on the visualizer instead.
    */
   color?: string;
   /**

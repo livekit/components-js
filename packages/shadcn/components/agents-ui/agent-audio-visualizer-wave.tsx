@@ -154,7 +154,7 @@ interface WaveShaderProps {
   frequency?: number;
   /**
    * Color of the oscilloscope. Any CSS color, including theme variables such as `var(--primary)`.
-   * When omitted, uses the inherited text color.
+   * When omitted, uses the text color.
    */
   color?: string;
   /**
@@ -227,7 +227,7 @@ function WaveShader({
 
 WaveShader.displayName = 'WaveShader';
 
-export const AgentAudioVisualizerWaveVariants = cva(['aspect-square'], {
+export const AgentAudioVisualizerWaveVariants = cva(['aspect-square text-primary'], {
   variants: {
     size: {
       icon: 'h-[24px]',
@@ -255,8 +255,8 @@ export interface AgentAudioVisualizerWaveProps {
   state?: AgentState;
   /**
    * The color of the wave. Any CSS color, including theme variables such as `var(--primary)`,
-   * which follow the page's light and dark mode. When omitted, it inherits the current text color,
-   * like the other visualizers. Alpha is ignored; set `opacity` on the visualizer instead.
+   * which follow the page's light and dark mode. Defaults to `text-primary`; a text color class
+   * in `className` also sets it. Alpha is ignored; set `opacity` on the visualizer instead.
    */
   color?: string;
   /**

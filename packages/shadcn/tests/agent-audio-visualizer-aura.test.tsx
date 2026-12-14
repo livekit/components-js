@@ -101,11 +101,18 @@ describe('AgentAudioVisualizerAura', () => {
       vi.restoreAllMocks();
     });
 
-    it('inherits the text color when no color is set', () => {
+    it('uses text-primary when no color is set', () => {
       render(<AgentAudioVisualizerAura data-testid="aura-viz" />);
       const root = screen.getByTestId('aura-viz');
-      expect(root.className).not.toMatch(/(^|\s)text-/);
+      expect(root).toHaveClass('text-primary');
       expect(root.style.color).toBe('');
+    });
+
+    it('lets a text color class replace text-primary', () => {
+      render(<AgentAudioVisualizerAura className="text-muted-foreground" data-testid="aura-viz" />);
+      const root = screen.getByTestId('aura-viz');
+      expect(root).toHaveClass('text-muted-foreground');
+      expect(root).not.toHaveClass('text-primary');
     });
 
     it('sets the color prop as the text color', () => {

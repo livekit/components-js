@@ -85,7 +85,7 @@ export const AgentAudioVisualizerGridCellVariants = cva(
   },
 );
 
-export const AgentAudioVisualizerGridVariants = cva('grid', {
+export const AgentAudioVisualizerGridVariants = cva('grid text-primary', {
   variants: {
     size: {
       icon: ['gap-[2px]'],
@@ -217,7 +217,7 @@ export type AgentAudioVisualizerGridProps = GridOptions & {
   state?: AgentState;
   /**
    * The color of the grid cells. Any CSS color, including theme variables such as
-   * `var(--primary)`. Defaults to the current text color.
+   * `var(--primary)`. Defaults to `text-primary`; a text color class in `className` also sets it.
    */
   color?: string;
   /**

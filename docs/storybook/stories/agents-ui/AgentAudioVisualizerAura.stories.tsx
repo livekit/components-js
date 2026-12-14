@@ -110,8 +110,8 @@ export const OverrideVolume: StoryObj<AgentAudioVisualizerAuraProps> = {
   },
 };
 
-// No `color`, so each takes the text color of its parent.
-export const InheritedColor: StoryObj<AgentAudioVisualizerAuraProps> = {
+// No `color`: text-primary by default, or a text color class in `className`.
+export const TextColorClass: StoryObj<AgentAudioVisualizerAuraProps> = {
   args: { color: undefined, size: 'lg' },
   render: (args: AgentAudioVisualizerAuraProps) => {
     const { microphoneTrack } = useAgent();
@@ -119,13 +119,14 @@ export const InheritedColor: StoryObj<AgentAudioVisualizerAuraProps> = {
     return (
       <div className="flex gap-8">
         {[
-          ['Page text', ''],
+          ['Default (text-primary)', ''],
           ['text-muted-foreground', 'text-muted-foreground'],
           ['text-[var(--chart-1)]', 'text-[var(--chart-1)]'],
         ].map(([label, className]) => (
-          <div key={label} className={`flex flex-col items-center gap-2 ${className}`}>
+          <div key={label} className="flex flex-col items-center gap-2">
             <AgentAudioVisualizerAura
               {...args}
+              className={className}
               audioTrack={microphoneTrack}
               themeMode={resolvedTheme as 'dark' | 'light'}
             />

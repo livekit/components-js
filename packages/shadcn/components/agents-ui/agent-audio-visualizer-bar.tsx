@@ -81,20 +81,23 @@ export const AgentAudioVisualizerBarElementVariants = cva(
   },
 );
 
-export const AgentAudioVisualizerBarVariants = cva('relative flex items-center justify-center', {
-  variants: {
-    size: {
-      icon: 'h-[24px] gap-[2px]',
-      sm: 'h-[56px] gap-[4px]',
-      md: 'h-[112px] gap-[8px]',
-      lg: 'h-[224px] gap-[16px]',
-      xl: 'h-[448px] gap-[32px]',
+export const AgentAudioVisualizerBarVariants = cva(
+  'relative flex items-center justify-center text-primary',
+  {
+    variants: {
+      size: {
+        icon: 'h-[24px] gap-[2px]',
+        sm: 'h-[56px] gap-[4px]',
+        md: 'h-[112px] gap-[8px]',
+        lg: 'h-[224px] gap-[16px]',
+        xl: 'h-[448px] gap-[32px]',
+      },
+    },
+    defaultVariants: {
+      size: 'md',
     },
   },
-  defaultVariants: {
-    size: 'md',
-  },
-});
+);
 
 /**
  * Props for the AgentAudioVisualizerBar component.
@@ -112,7 +115,7 @@ export interface AgentAudioVisualizerBarProps {
   state?: AgentState;
   /**
    * The color of the bars. Any CSS color, including theme variables such as `var(--primary)`.
-   * Defaults to the current text color.
+   * Defaults to `text-primary`; a text color class in `className` also sets it.
    */
   color?: string;
   /**

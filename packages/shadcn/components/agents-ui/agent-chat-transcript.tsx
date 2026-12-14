@@ -10,7 +10,7 @@ import {
   type ThreadToolCallMessage,
   type ThreadToolOutputMessage,
 } from '@livekit/components-react';
-import { ArrowRightLeftIcon, WrenchIcon } from 'lucide-react';
+import { ArrowRightLeftIcon } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
@@ -25,6 +25,7 @@ import {
   useMessageScroller,
 } from '@/components/ui/message-scroller';
 import { AgentChatIndicator } from '@/components/agents-ui/agent-chat-indicator';
+import { AgentToolCall, type AgentToolCallStatus } from '@/components/agents-ui/agent-tool-call';
 
 /**
  * Props for the AgentChatTranscript component.
@@ -79,7 +80,8 @@ export interface AgentChatTranscriptProps
   renderText?: (message: AgentChatTranscriptTextMessage, defaultNode: ReactNode) => ReactNode;
   /**
    * Draws a thread's tool call, with its output once it returns. Gets the call and the default
-   * marker. Return something else to replace the marker, or `null` to hide the call.
+   * `AgentToolCall`. Return something else to replace it, such as an `AgentToolCall` with a
+   * friendly label or its details shown, or `null` to hide the call.
    */
   renderToolCall?: (toolCall: AgentChatTranscriptToolCall, defaultNode: ReactNode) => ReactNode;
   /**
@@ -106,8 +108,6 @@ export interface AgentChatTranscriptLabels {
   thinking: string;
   /** What screen readers hear for someone else's new message. Gets the text and the message. */
   messageAnnouncement: (text: string, message: AgentChatTranscriptTextMessage) => string;
-  /** A thread's tool call. Gets the tool's name and whether it's running, done or failed. */
-  toolCall: (name: string, status: AgentChatTranscriptToolCallStatus) => string;
   /** A thread's handoff from one agent to another. */
   handoff: (message: ThreadHandoffMessage) => string;
 }
@@ -117,16 +117,6 @@ export const defaultAgentChatTranscriptLabels: AgentChatTranscriptLabels = {
   messageAnnouncement: (text, message) => {
     const from = message.type === 'text' ? undefined : message.from;
     return `${(from && !from.isAgent && (from.name || from.identity)) || 'Agent'}: ${text}`;
-  },
-  toolCall: (name, status) => {
-    switch (status) {
-      case 'running':
-        return `Using ${name}...`;
-      case 'done':
-        return `Used ${name}`;
-      case 'error':
-        return `${name} failed`;
-    }
   },
   handoff: ({ toAgentId }) => `Now talking to ${toAgentId}`,
 };
@@ -139,7 +129,6 @@ function withDefaultLabels(
     thinking: labels.thinking ?? defaultAgentChatTranscriptLabels.thinking,
     messageAnnouncement:
       labels.messageAnnouncement ?? defaultAgentChatTranscriptLabels.messageAnnouncement,
-    toolCall: labels.toolCall ?? defaultAgentChatTranscriptLabels.toolCall,
     handoff: labels.handoff ?? defaultAgentChatTranscriptLabels.handoff,
   };
 }
@@ -149,9 +138,6 @@ export type AgentChatTranscriptMessage = ReceivedMessage | ThreadMessage;
 
 /** A text message: a room's chat message or transcript, or a thread's text message. */
 export type AgentChatTranscriptTextMessage = ReceivedMessage | ThreadTextMessage;
-
-/** Whether a tool call is still running, has returned, or returned an error. */
-export type AgentChatTranscriptToolCallStatus = 'running' | 'done' | 'error';
 
 /** One row of the transcript, from `useAgentChatTranscriptItems`. */
 export type AgentChatTranscriptItem =
@@ -173,7 +159,7 @@ export type AgentChatTranscriptItem =
       call: ThreadToolCallMessage;
       /** The call's output, once it returns. */
       output?: ThreadToolOutputMessage;
-      status: AgentChatTranscriptToolCallStatus;
+      status: AgentToolCallStatus;
     }
   | { kind: 'handoff'; id: string; timestamp: number; message: ThreadHandoffMessage };
 
@@ -527,9 +513,12 @@ export function AgentChatTranscript({
   // also stops once the agent starts replying
   const lastItem = items.at(-1);
   const replyStarted = lastItem?.kind === 'text' && !lastItem.isLocal;
-  const isThinking =
+  const isWorking =
     agentState === 'thinking' ||
     ((agentState === 'task-submitted' || agentState === 'task-working') && !replyStarted);
+  // A running tool call shows its own spinner
+  const isToolRunning = lastItem?.kind === 'toolCall' && lastItem.status === 'running';
+  const isThinking = isWorking && !isToolRunning;
 
   return (
     <MessageScrollerProvider
@@ -544,7 +533,7 @@ export function AgentChatTranscript({
         <MessageScrollerViewport preserveScrollOnPrepend={preserveScrollOnPrepend}>
           <MessageScrollerContent
             spacerClassName={spacerClassName}
-            aria-busy={isThinking}
+            aria-busy={isWorking}
             // The list is a log, which announces as it grows; the region below does instead
             aria-live="off"
           >
@@ -578,17 +567,15 @@ export function AgentChatTranscript({
                 );
                 content = renderText ? renderText(item.message, bubble) : bubble;
               } else if (item.kind === 'toolCall') {
-                const marker = (
-                  <Marker>
-                    <MarkerIcon>
-                      <WrenchIcon />
-                    </MarkerIcon>
-                    <MarkerContent className={item.status === 'running' ? 'shimmer' : undefined}>
-                      {labels.toolCall(item.call.name, item.status)}
-                    </MarkerContent>
-                  </Marker>
+                const toolCall = (
+                  <AgentToolCall
+                    name={item.call.name}
+                    status={item.status}
+                    args={item.call.arguments}
+                    output={item.output?.output}
+                  />
                 );
-                content = renderToolCall ? renderToolCall(item, marker) : marker;
+                content = renderToolCall ? renderToolCall(item, toolCall) : toolCall;
               } else {
                 const marker = (
                   <Marker variant="separator">

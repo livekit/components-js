@@ -10,12 +10,13 @@ readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.t
 
 `messages` takes the room's messages (`useSessionMessages`) or a thread's (`useThreadMessages`).
 `useAgentChatTranscriptItems` turns either into rows: text, a tool call paired with its output by
-`callId`, or a handoff. It leaves out the agent's instructions (`system` and `developer`) and config
+`callId`, or a handoff. Tool calls are drawn with `AgentToolCall`. It leaves out the agent's instructions (`system` and `developer`) and config
 updates. Everything below, including announcements, reads those rows, so it treats both kinds the
 same.
 
 A thread's state stays `task-submitted` while the reply streams, so the thinking indicator also
-stops once the agent's reply starts. Remove that once the state moves to `task-working`.
+stops once the agent's reply starts. Remove that once the state moves to `task-working`. It also
+steps aside while a tool call is running, since `AgentToolCall` shows its own spinner.
 
 ## How it works
 

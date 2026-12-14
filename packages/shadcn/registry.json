@@ -217,8 +217,23 @@
         "message",
         "bubble",
         "marker",
-        "@agents-ui/agent-chat-indicator"
+        "@agents-ui/agent-chat-indicator",
+        "@agents-ui/agent-tool-call"
       ]
+    },
+    {
+      "name": "agent-tool-call",
+      "type": "registry:component",
+      "title": "Agent Tool Call",
+      "description": "A component for showing a tool call the agent made in a thread, with its status and, optionally, its arguments and output.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-tool-call.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "dependencies": ["lucide-react"],
+      "registryDependencies": ["utils", "marker"]
     },
     {
       "name": "react-shader-toy",

@@ -697,18 +697,20 @@ describe('AgentChatTranscript thread messages', () => {
     expect(screen.getByText('Now talking to kitchen')).toBeInTheDocument();
   });
 
-  it('rewords tool calls and handoffs with labels', () => {
+  it('rewords handoffs with labels', () => {
     render(
       <AgentChatTranscript
-        messages={[toolCall, handoff]}
-        labels={{
-          toolCall: (name, status) => `${name}: ${status}`,
-          handoff: ({ fromAgentId, toAgentId }) => `${fromAgentId} → ${toAgentId}`,
-        }}
+        messages={[handoff]}
+        labels={{ handoff: ({ fromAgentId, toAgentId }) => `${fromAgentId} → ${toAgentId}` }}
       />,
     );
-    expect(screen.getByText('lookup_order: running')).toBeInTheDocument();
     expect(screen.getByText('front-desk → kitchen')).toBeInTheDocument();
+  });
+
+  it('draws tool calls with AgentToolCall, without the details', () => {
+    render(<AgentChatTranscript messages={[toolCall, toolOutput()]} />);
+    expect(screen.getByText('Used lookup_order')).toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
   });
 
   it('passes each tool call, with its output, to renderToolCall', () => {
@@ -751,6 +753,12 @@ describe('AgentChatTranscript thread messages', () => {
     expect(message.compareDocumentPosition(trailing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('leaves the thinking indicator to a running tool call', () => {
+    render(<AgentChatTranscript agentState="task-working" messages={[toolCall]} />);
+    expect(screen.getByText('Using lookup_order...')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-indicator')).not.toBeInTheDocument();
+  });
+
   it("shows the thinking indicator while a task is submitted, until the agent's reply starts", () => {
     const question = text('1', 'Is the sourdough ready?', { role: 'user' });
     const { rerender } = render(
@@ -758,7 +766,12 @@ describe('AgentChatTranscript thread messages', () => {
     );
     expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
 
-    rerender(<AgentChatTranscript agentState="task-working" messages={[question, toolCall]} />);
+    rerender(
+      <AgentChatTranscript
+        agentState="task-working"
+        messages={[question, toolCall, toolOutput()]}
+      />,
+    );
     expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
 
     rerender(

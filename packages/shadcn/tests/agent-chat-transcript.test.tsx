@@ -294,6 +294,13 @@ describe('AgentChatTranscript new message announcements', () => {
     vi.useRealTimers();
   });
 
+  it('renders the announcement region inside the transcript', () => {
+    const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hello')]} />);
+
+    expect(container.children).toHaveLength(1);
+    expect(container.firstElementChild).toContainElement(region(container) as HTMLElement);
+  });
+
   it("doesn't announce messages already on screen", () => {
     const { container } = render(<AgentChatTranscript messages={[agentMessage('a', 'Hello')]} />);
 

@@ -364,11 +364,6 @@ export function AgentChatTranscript({
       scrollPreviousItemPeek={scrollPreviousItemPeek}
     >
       {autoScroll && !anchorsLocalMessages && <ScrollToEndOnLocalMessage messages={messages} />}
-      <div aria-live="polite" className="sr-only">
-        {messageAnnouncement && (
-          <span key={`message-${messageAnnouncement.key}`}>{messageAnnouncement.text}</span>
-        )}
-      </div>
       <MessageScroller className={className} {...props}>
         <MessageScrollerViewport preserveScrollOnPrepend={preserveScrollOnPrepend}>
           <MessageScrollerContent
@@ -437,6 +432,13 @@ export function AgentChatTranscript({
           behavior={scrollButtonBehavior}
           direction={scrollButtonDirection}
         />
+
+        {/* Inside the scroller, so the transcript stays one element in its parent's layout */}
+        <div aria-live="polite" className="sr-only">
+          {messageAnnouncement && (
+            <span key={`message-${messageAnnouncement.key}`}>{messageAnnouncement.text}</span>
+          )}
+        </div>
       </MessageScroller>
     </MessageScrollerProvider>
   );

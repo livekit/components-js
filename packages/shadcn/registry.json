@@ -261,6 +261,10 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-current-color-rgb.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -286,6 +290,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-current-color-rgb.ts",
           "type": "registry:hook"
         }
       ],

@@ -11,7 +11,7 @@ import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-v
 import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 
-// #1FD5F9, the default color, which the root's `text-[#1FD5F9]` class sets
+// Used until the text color has been read
 const DEFAULT_RGB = [0x1f / 255, 0xd5 / 255, 0xf9 / 255];
 
 /**
@@ -244,8 +244,8 @@ interface AuraShaderProps {
   blur?: number;
 
   /**
-   * Color of the aura. Any CSS color, including theme variables such as `var(--primary)`. When
-   * omitted, uses the text color set on the component, such as a `text-primary` class.
+   * Color of the aura. Any CSS color, including theme variables such as `var(--primary)`.
+   * When omitted, uses the inherited text color.
    */
   color?: string;
 
@@ -317,11 +317,10 @@ function AuraShader({
   const themeMode = themeModeProp ?? documentThemeMode;
   const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
   const devicePixelRatio = Math.min(globalThis.devicePixelRatio ?? 1, MAX_SHADER_PIXEL_RATIO);
-  const rootClassName = cn('text-[#1FD5F9]', className);
   const rootStyle = color === undefined ? style : { ...style, color };
 
   return (
-    <div ref={ref} className={rootClassName} style={rootStyle} {...props}>
+    <div ref={ref} className={className} style={rootStyle} {...props}>
       <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
@@ -399,9 +398,8 @@ export interface AgentAudioVisualizerAuraProps {
   state?: AgentState;
   /**
    * The color of the aura. Any CSS color, including theme variables such as `var(--primary)`,
-   * which follow the page's light and dark mode. You can also set it with a text color class, such
-   * as `text-primary`. Alpha is ignored; set `opacity` on the visualizer instead.
-   * @defaultValue '#1FD5F9'
+   * which follow the page's light and dark mode. When omitted, it inherits the current text color,
+   * like the other visualizers. Alpha is ignored; set `opacity` on the visualizer instead.
    */
   color?: string;
   /**

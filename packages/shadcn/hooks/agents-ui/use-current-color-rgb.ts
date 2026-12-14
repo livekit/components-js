@@ -2,19 +2,23 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 const PROBE_STYLE: CSSProperties = {
   // Browsers report a color mixed in sRGB as `color(srgb r g b)`, with 0–1 channels, whatever
-  // format the color itself is in
+  // format the color itself is in. Browsers without `color-mix()` drop this and report the text
+  // color as `rgb(r, g, b)` instead, with 0–255 channels, which covers hex and named colors.
   color: 'color-mix(in srgb, currentColor 100%, transparent)',
 };
 
-/** Parses a computed `color(srgb r g b)` into 0–1 channels, clamped to sRGB */
-function parseSrgb(color: string) {
-  return (
-    color
-      .match(/^color\(srgb ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)/)
-      ?.slice(1)
-      // Colors outside sRGB, such as a vivid `oklch()`, have channels outside 0–1
-      .map((channel) => Math.min(Math.max(Number(channel), 0), 1))
-  );
+const clamp = (channel: number) => Math.min(Math.max(channel, 0), 1);
+
+/** Parses a computed color into 0–1 sRGB channels, or returns undefined for other formats */
+function parseComputedColor(color: string) {
+  const srgb = color.match(/^color\(srgb ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)/);
+  // Colors outside sRGB, such as a vivid `oklch()`, have channels outside 0–1
+  if (srgb) return srgb.slice(1).map((channel) => clamp(Number(channel)));
+
+  const rgb = color.match(/^rgba?\(([\d.]+),? ([\d.]+),? ([\d.]+)/);
+  if (rgb) return rgb.slice(1).map((channel) => clamp(Number(channel) / 255));
+
+  return undefined;
 }
 
 /**
@@ -43,7 +47,7 @@ export function useCurrentColorRgb(fallback: number[]) {
     transitionOn();
 
     const read = () => {
-      const channels = parseSrgb(getComputedStyle(probe).color);
+      const channels = parseComputedColor(getComputedStyle(probe).color);
       if (!channels) return;
       setRgb((prev) => (prev.every((channel, idx) => channel === channels[idx]) ? prev : channels));
     };

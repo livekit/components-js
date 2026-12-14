@@ -49,8 +49,20 @@ describe('useCurrentColorRgb', () => {
     expect(screen.getByTestId('rgb')).toHaveTextContent('0 0.5 1');
   });
 
+  it('reads rgb() from browsers without color-mix()', () => {
+    mockProbeColor('rgb(51, 102, 255)');
+    render(<ColorReader />);
+    expect(screen.getByTestId('rgb')).toHaveTextContent('0.2 0.4 1');
+  });
+
+  it('ignores the alpha of rgba()', () => {
+    mockProbeColor('rgba(51, 102, 255, 0.5)');
+    render(<ColorReader />);
+    expect(screen.getByTestId('rgb')).toHaveTextContent('0.2 0.4 1');
+  });
+
   it('keeps the fallback when it cannot parse the color', () => {
-    mockProbeColor('rgb(10, 20, 30)');
+    mockProbeColor('oklch(0.6 0.2 40)');
     render(<ColorReader />);
     expect(screen.getByTestId('rgb')).toHaveTextContent('0.5 0.5 0.5');
   });

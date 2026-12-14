@@ -76,10 +76,7 @@ export interface AgentChatTranscriptProps
 export interface AgentChatTranscriptLabels {
   /** Beside the indicator while the agent is thinking. */
   thinking: string;
-  /**
-   * Announced to screen readers for a new message from the agent or another participant. Gets the
-   * text to read and the message it's from.
-   */
+  /** What screen readers hear for someone else's new message. Gets the text and the message. */
   messageAnnouncement: (text: string, message: ReceivedMessage) => string;
 }
 
@@ -100,29 +97,19 @@ function withDefaultLabels(
   };
 }
 
-/**
- * How long a message has to stop changing before it's announced, so streaming text isn't read word
- * by word.
- */
+/** How long a message must stop changing before it's announced, so streams aren't read piecemeal. */
 const ANNOUNCE_SETTLE_MS = 1000;
 
-/** The longest an unfinished link or code span waits to finish before it's announced anyway. */
+/** The longest an unfinished link or code span waits before it's announced anyway. */
 const ANNOUNCE_MAX_HOLD_MS = 3000;
 
-/**
- * How long an announcement stays in the live region. Each one is a new node that's removed later,
- * so a repeat of the same text is still an addition screen readers read.
- */
+/** How long each announcement node stays, so repeated text is still a new addition. */
 const ANNOUNCEMENT_LIFETIME_MS = 7000;
 
-/** This many new messages at once are loaded history, not a live conversation. */
+/** This many new messages at once are history, not live. */
 const HISTORY_BATCH_SIZE = 3;
 
-/**
- * Reads Markdown as plain text: keeps the words of links, emphasis, and code, and drops the
- * punctuation around them that screen readers would read aloud. Leaves lone symbols such as
- * `5 * 3` or `user_id` alone.
- */
+/** Strips Markdown punctuation that would be read aloud. Leaves lone symbols like `5 * 3`. */
 function toSpokenText(markdown: string) {
   return markdown
     .replace(/^\s*```.*$/gm, '')
@@ -136,23 +123,17 @@ function toSpokenText(markdown: string) {
     .trim();
 }
 
-/**
- * Whether a message transcribes an audio track, such as the agent's voice. Text replies from an
- * agent with its audio off arrive as transcripts too, but without a track.
- */
+/** Whether a message transcribes audio. Text replies from an agent with audio off have no track. */
 function isTranscribedAudio(message: ReceivedMessage) {
   return Boolean(message.attributes?.['lk.transcribed_track_id']);
 }
 
-/**
- * Transcription updates for one segment arrive as new streams with new IDs, so key them by
- * segment to see them as one growing message.
- */
+/** Keys transcripts by segment, since each update arrives with a new ID. */
 function announcementKey(message: ReceivedMessage) {
   return message.attributes?.['lk.segment_id'] ?? message.id;
 }
 
-/** Whether Markdown stops partway through a link or code span, so reading it now would garble it. */
+/** Whether Markdown stops partway through a link or code span. */
 function hasUnfinishedMarkdown(markdown: string) {
   return (
     /\[[^\]]*$/.test(markdown) ||
@@ -175,16 +156,9 @@ interface TrackedMessage {
 }
 
 /**
- * What to announce for messages from the agent and other participants once they stop changing.
- * Transcripts of audio aren't announced, since they were heard; text replies are, including an
- * agent's when its audio is off.
- * Each announcement is added as its own node and removed a few seconds later, so the same text
- * twice in a row is still read.
- *
- * Each message waits for its own pause, so a long reply doesn't hold back others. A message that
- * keeps going after a pause announces only what's new, and one that's rewritten announces again in
- * full. History stays quiet: what's on screen at mount, messages that arrive together, and messages
- * placed before ones already here.
+ * Announces others' messages once each stops changing. A continued message announces only what's
+ * new; a rewritten one, all of it. Skips transcripts of audio and history: what's on screen at
+ * mount, messages that arrive together, and messages placed before known ones.
  */
 function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
   const remoteMessages = messages.filter(
@@ -285,7 +259,7 @@ function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTr
       }
     });
 
-    // Check again when the first waiting message settles, not a full pause after the latest change
+    // Wake when the first waiting message settles
     let firstSettlesAt = Infinity;
     for (const message of remoteMessages) {
       const entry = tracked.get(announcementKey(message));
@@ -389,8 +363,7 @@ export function AgentChatTranscript({
           <MessageScrollerContent
             spacerClassName={spacerClassName}
             aria-busy={agentState === 'thinking'}
-            // The list is a log, which screen readers announce as it grows. The region below
-            // announces instead, once messages settle and only for others' messages.
+            // The list is a log, which announces as it grows; the region below does instead
             aria-live="off"
           >
             {messages.map((receivedMessage) => {
@@ -456,7 +429,7 @@ export function AgentChatTranscript({
           direction={scrollButtonDirection}
         />
 
-        {/* Inside the scroller, so the transcript stays one element in its parent's layout */}
+        {/* Inside the scroller, so it doesn't affect the parent's layout */}
         <div role="log" aria-live="polite" aria-relevant="additions" className="sr-only">
           {announcements.map(({ key, text }) => (
             <div key={key}>{text}</div>

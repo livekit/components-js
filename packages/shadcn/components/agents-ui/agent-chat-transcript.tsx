@@ -106,7 +106,10 @@ const ANNOUNCE_MAX_HOLD_MS = 3000;
 /** How long each announcement node stays, so repeated text is still a new addition. */
 const ANNOUNCEMENT_LIFETIME_MS = 7000;
 
-/** This many new messages at once are history, not live. */
+/**
+ * A heuristic to tell loaded history, such as a restored conversation, from new messages: three or
+ * more arriving in one update aren't announced.
+ */
 const HISTORY_BATCH_SIZE = 3;
 
 /** Strips Markdown punctuation that would be read aloud. Leaves lone symbols like `5 * 3`. */
@@ -121,11 +124,6 @@ function toSpokenText(markdown: string) {
     .replace(/^\s{0,3}(#{1,6}|>|[-*+])\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/** Whether a message transcribes audio. Text replies from an agent with audio off have no track. */
-function isTranscribedAudio(message: ReceivedMessage) {
-  return Boolean(message.attributes?.['lk.transcribed_track_id']);
 }
 
 /** Keys transcripts by segment, since each update arrives with a new ID. */
@@ -156,14 +154,25 @@ interface TrackedMessage {
 }
 
 /**
+ * Which messages are announced: not your own, and not transcripts of audio
+ * (`lk.transcribed_track_id`), which the voice already said aloud. Text replies from an agent with
+ * its audio off have no track, so they're announced. History is skipped separately, below.
+ */
+function shouldAnnounce(message: ReceivedMessage) {
+  const isOwn = message.from?.isLocal;
+  const isTranscribedAudio = Boolean(message.attributes?.['lk.transcribed_track_id']);
+  return !isOwn && !isTranscribedAudio;
+}
+
+/**
  * Announces others' messages once each stops changing. A continued message announces only what's
  * new; a rewritten one, all of it. Skips transcripts of audio and history: what's on screen at
  * mount, messages that arrive together, and messages placed before known ones.
+ *
+ * How it fits together: https://github.com/livekit/components-js/blob/main/packages/shadcn/components/agents-ui/agent-chat-transcript.md
  */
 function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
-  const remoteMessages = messages.filter(
-    (message) => !message.from?.isLocal && !isTranscribedAudio(message),
-  );
+  const remoteMessages = messages.filter(shouldAnnounce);
   const [tracked] = useState(
     () =>
       new Map<string, TrackedMessage>(

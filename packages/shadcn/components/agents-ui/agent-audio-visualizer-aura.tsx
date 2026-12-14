@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useMemo, useSyncExternalStore, type ComponentProps } from 'react';
+import React, { useSyncExternalStore, type ComponentProps } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type LocalAudioTrack, type RemoteAudioTrack } from 'livekit-client';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
+import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
 import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 
-const DEFAULT_COLOR = '#1FD5F9';
+// Used until the text color has been read
+const DEFAULT_RGB = [0x1f / 255, 0xd5 / 255, 0xf9 / 255];
 
 /**
  * Upper bound for the pixel ratio the Aura shader renders at.
@@ -22,25 +24,6 @@ const DEFAULT_COLOR = '#1FD5F9';
  * little visual gain on a continuously animated effect.
  */
 const MAX_SHADER_PIXEL_RATIO = 2;
-
-function hexToRgb(hexColor: string) {
-  try {
-    const rgbColor = hexColor.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
-
-    if (rgbColor) {
-      const [, r, g, b] = rgbColor;
-      const color = [r, g, b].map((c = '00') => parseInt(c, 16) / 255);
-
-      return color;
-    }
-  } catch (error) {
-    console.error(
-      `Invalid hex color '${hexColor}'.\nFalling back to default color '${DEFAULT_COLOR}'.`,
-    );
-  }
-
-  return hexToRgb(DEFAULT_COLOR);
-}
 
 const shaderSource = `
 const float TAU = 6.283185;
@@ -261,10 +244,10 @@ interface AuraShaderProps {
   blur?: number;
 
   /**
-   * Color of the aura in hexidecimal format.
-   * @default '#1FD5F9'
+   * Color of the aura. Any CSS color, including theme variables such as `var(--primary)`.
+   * When omitted, uses the text color.
    */
-  color?: `#${string}`;
+  color?: string;
 
   /**
    * Color variation across layers (0-1)
@@ -321,21 +304,24 @@ function AuraShader({
   frequency = 0.5,
   scale = 0.2,
   blur = 1.0,
-  color = DEFAULT_COLOR,
+  color,
   colorShift = 1.0,
   brightness = 1.0,
   themeMode: themeModeProp,
   ref,
   className,
+  style,
   ...props
 }: AuraShaderProps & ComponentProps<'div'>) {
   const documentThemeMode = useDocumentThemeMode();
   const themeMode = themeModeProp ?? documentThemeMode;
-  const rgbColor = useMemo(() => hexToRgb(color), [color]);
+  const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
   const devicePixelRatio = Math.min(globalThis.devicePixelRatio ?? 1, MAX_SHADER_PIXEL_RATIO);
+  const rootStyle = color === undefined ? style : { ...style, color };
 
   return (
-    <div ref={ref} className={className} {...props}>
+    <div ref={ref} className={className} style={rootStyle} {...props}>
+      <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
         devicePixelRatio={devicePixelRatio}
@@ -367,7 +353,7 @@ function AuraShader({
           // Display mode: 0=dark background, 1=light background
           uMode: { type: '1f', value: themeMode === 'light' ? 1.0 : 0.0 },
           // Color
-          uColor: { type: '3fv', value: rgbColor ?? [0, 0.7, 1] },
+          uColor: { type: '3fv', value: rgbColor },
         }}
         onError={(error) => {
           console.error('Shader error:', error);
@@ -375,7 +361,8 @@ function AuraShader({
         onWarning={(warning) => {
           console.warn('Shader warning:', warning);
         }}
-        style={{ width: '100%', height: '100%' }}
+        // Hidden until the color has settled, so it never shows the color from before the theme
+        style={{ width: '100%', height: '100%', visibility: settled ? undefined : 'hidden' }}
       />
     </div>
   );
@@ -383,7 +370,7 @@ function AuraShader({
 
 AuraShader.displayName = 'AuraShader';
 
-export const AgentAudioVisualizerAuraVariants = cva(['aspect-square'], {
+export const AgentAudioVisualizerAuraVariants = cva(['aspect-square text-primary'], {
   variants: {
     size: {
       icon: 'h-[24px] gap-[2px]',
@@ -410,10 +397,11 @@ export interface AgentAudioVisualizerAuraProps {
    */
   state?: AgentState;
   /**
-   * The color of the aura in hexidecimal format.
-   * @defaultValue '#1FD5F9'
+   * The color of the aura. Any CSS color, including theme variables such as `var(--primary)`,
+   * which follow the page's light and dark mode. Defaults to `text-primary`; a text color class
+   * in `className` also sets it. Alpha is ignored; set `opacity` on the visualizer instead.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The color shift of the aura.
    * @defaultValue 0.05
@@ -459,7 +447,7 @@ export interface AgentAudioVisualizerAuraProps {
 export function AgentAudioVisualizerAura({
   size = 'lg',
   state = 'connecting',
-  color = DEFAULT_COLOR,
+  color,
   colorShift = 0.05,
   audioTrack,
   volume,

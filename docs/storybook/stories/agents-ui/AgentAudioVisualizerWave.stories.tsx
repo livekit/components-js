@@ -11,7 +11,9 @@ export default {
   render: (args: AgentAudioVisualizerWaveProps) => {
     const { microphoneTrack } = useAgent();
 
-    return <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} />;
+    return (
+      <AgentAudioVisualizerWave {...args} className={className} audioTrack={microphoneTrack} />
+    );
   },
   args: {
     motion: 'auto',
@@ -70,6 +72,13 @@ export const Default: StoryObj<AgentAudioVisualizerWaveProps> = {
   args: {},
 };
 
+// Takes its color from a theme variable, which changes with the theme toolbar.
+export const ThemeColor: StoryObj<AgentAudioVisualizerWaveProps> = {
+  args: {
+    color: 'var(--chart-1)',
+  },
+};
+
 // Demonstrates the `volume` override prop with a simulated speech waveform instead of
 // live audio.
 export const OverrideVolume: StoryObj<AgentAudioVisualizerWaveProps> = {
@@ -81,5 +90,28 @@ export const OverrideVolume: StoryObj<AgentAudioVisualizerWaveProps> = {
     const [volume] = useSimulatedVolumeBands(1);
 
     return <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} volume={volume} />;
+  },
+};
+
+// No `color`: text-primary by default, or a text color class in `className`.
+export const TextColorClass: StoryObj<AgentAudioVisualizerWaveProps> = {
+  args: { color: undefined, size: 'lg' },
+  render: (args: AgentAudioVisualizerWaveProps) => {
+    const { microphoneTrack } = useAgent();
+
+    return (
+      <div className="flex gap-8">
+        {[
+          ['Default (text-primary)', ''],
+          ['text-muted-foreground', 'text-muted-foreground'],
+          ['text-[var(--chart-1)]', 'text-[var(--chart-1)]'],
+        ].map(([label, className]) => (
+          <div key={label} className="flex flex-col items-center gap-2">
+            <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} />
+            <code className="text-xs text-foreground">{label}</code>
+          </div>
+        ))}
+      </div>
+    );
   },
 };

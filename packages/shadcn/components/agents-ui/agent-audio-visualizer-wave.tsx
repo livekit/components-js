@@ -5,31 +5,14 @@ import { type VariantProps, cva } from 'class-variance-authority';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
+import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
 import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
-const DEFAULT_COLOR = '#1FD5F9';
-
-function hexToRgb(hexColor: string) {
-  try {
-    const rgbColor = hexColor.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
-
-    if (rgbColor) {
-      const [, r, g, b] = rgbColor;
-      const color = [r, g, b].map((c = '00') => parseInt(c, 16) / 255);
-
-      return color;
-    }
-  } catch {
-    console.error(
-      `Invalid hex color '${hexColor}'.\nFalling back to default color '${DEFAULT_COLOR}'.`,
-    );
-  }
-
-  return hexToRgb(DEFAULT_COLOR);
-}
+// Used until the text color has been read
+const DEFAULT_RGB = [0x1f / 255, 0xd5 / 255, 0xf9 / 255];
 
 const shaderSource = `
 const float TAU = 6.28318530718;
@@ -170,10 +153,10 @@ interface WaveShaderProps {
    */
   frequency?: number;
   /**
-   * Color of the oscilloscope in hexidecimal format.
-   * @default '#1FD5F9'
+   * Color of the oscilloscope. Any CSS color, including theme variables such as `var(--primary)`.
+   * When omitted, uses the text color.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * Hue shift amount applied toward the outside of the wave. Center remains at the base color.
    * @default 0.05
@@ -198,7 +181,7 @@ interface WaveShaderProps {
 
 function WaveShader({
   speed = 10,
-  color = '#1FD5F9',
+  color,
   colorShift = 0.05,
   mix = 1.0,
   amplitude = 0.02,
@@ -207,12 +190,15 @@ function WaveShader({
   blur = 0.5,
   ref,
   className,
+  style,
   ...props
 }: WaveShaderProps & ComponentProps<'div'>) {
-  const rgbColor = useMemo(() => hexToRgb(color), [color]);
+  const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
+  const rootStyle = color === undefined ? style : { ...style, color };
 
   return (
-    <div ref={ref} className={className} {...props}>
+    <div ref={ref} className={className} style={rootStyle} {...props}>
+      <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
@@ -232,7 +218,8 @@ function WaveShader({
         onWarning={(warning) => {
           console.warn('Shader warning:', warning);
         }}
-        style={{ width: '100%', height: '100%' }}
+        // Hidden until the color has settled, so it never shows the color from before the theme
+        style={{ width: '100%', height: '100%', visibility: settled ? undefined : 'hidden' }}
       />
     </div>
   );
@@ -240,7 +227,7 @@ function WaveShader({
 
 WaveShader.displayName = 'WaveShader';
 
-export const AgentAudioVisualizerWaveVariants = cva(['aspect-square'], {
+export const AgentAudioVisualizerWaveVariants = cva(['aspect-square text-primary'], {
   variants: {
     size: {
       icon: 'h-[24px]',
@@ -267,10 +254,11 @@ export interface AgentAudioVisualizerWaveProps {
    */
   state?: AgentState;
   /**
-   * The color of the wave in hexidecimal format.
-   * @defaultValue '#1FD5F9'
+   * The color of the wave. Any CSS color, including theme variables such as `var(--primary)`,
+   * which follow the page's light and dark mode. Defaults to `text-primary`; a text color class
+   * in `className` also sets it. Alpha is ignored; set `opacity` on the visualizer instead.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The color shift of the wave. Higher values increase hue variation toward the edges.
    * @defaultValue 0.05

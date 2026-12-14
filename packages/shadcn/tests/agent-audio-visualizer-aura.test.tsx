@@ -12,11 +12,28 @@ vi.mock('@/components/agents-ui/react-shader-toy', () => ({
   },
 }));
 
-function lastUModeValue() {
+function lastUniform(name: string) {
   const shaderProps = mockReactShaderToy.mock.calls.at(-1)?.[0] as {
     uniforms?: Record<string, { value: number | number[] }>;
   };
-  return shaderProps.uniforms?.uMode?.value;
+  return shaderProps.uniforms?.[name]?.value;
+}
+
+function lastUModeValue() {
+  return lastUniform('uMode');
+}
+
+// jsdom doesn't compute `color-mix()`, so report the probe's color the way browsers do
+let probeColor = '';
+const realGetComputedStyle = window.getComputedStyle;
+function mockProbeColor(color: string) {
+  probeColor = color;
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const computed = realGetComputedStyle(element, pseudo);
+    return element.matches('span[aria-hidden]')
+      ? Object.create(computed, { color: { get: () => probeColor } })
+      : computed;
+  });
 }
 
 vi.mock('@/hooks/agents-ui/use-agent-audio-visualizer-aura', () => ({
@@ -77,6 +94,54 @@ describe('AgentAudioVisualizerAura', () => {
     render(<AgentAudioVisualizerAura state="speaking" volume={0.6} motion="calm" />);
 
     expect(useAgentAudioVisualizerAura).toHaveBeenCalledWith('speaking', undefined, 0.6, 'calm');
+  });
+
+  describe('color', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('uses text-primary when no color is set', () => {
+      render(<AgentAudioVisualizerAura data-testid="aura-viz" />);
+      const root = screen.getByTestId('aura-viz');
+      expect(root).toHaveClass('text-primary');
+      expect(root.style.color).toBe('');
+    });
+
+    it('lets a text color class replace text-primary', () => {
+      render(<AgentAudioVisualizerAura className="text-muted-foreground" data-testid="aura-viz" />);
+      const root = screen.getByTestId('aura-viz');
+      expect(root).toHaveClass('text-muted-foreground');
+      expect(root).not.toHaveClass('text-primary');
+    });
+
+    it('sets the color prop as the text color', () => {
+      render(<AgentAudioVisualizerAura color="var(--primary)" data-testid="aura-viz" />);
+      expect(screen.getByTestId('aura-viz').style.color).toBe('var(--primary)');
+    });
+
+    it('keeps a text color set through style', () => {
+      render(<AgentAudioVisualizerAura style={{ color: 'var(--brand)' }} data-testid="aura-viz" />);
+      expect(screen.getByTestId('aura-viz').style.color).toBe('var(--brand)');
+    });
+
+    it('passes the text color to the shader', () => {
+      mockProbeColor('color(srgb 0.1 0.2 0.3)');
+      render(<AgentAudioVisualizerAura />);
+      expect(lastUniform('uColor')).toEqual([0.1, 0.2, 0.3]);
+    });
+
+    it('shows the shader a frame after mount, in the color the theme has reached by then', async () => {
+      mockProbeColor('color(srgb 0.1 0.2 0.3)');
+      render(<AgentAudioVisualizerAura />);
+      expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBe('hidden');
+
+      probeColor = 'color(srgb 0.4 0.5 0.6)';
+      await waitFor(() =>
+        expect(mockReactShaderToy.mock.calls.at(-1)?.[0].style.visibility).toBeUndefined(),
+      );
+      expect(lastUniform('uColor')).toEqual([0.4, 0.5, 0.6]);
+    });
   });
 
   describe('theme mode', () => {

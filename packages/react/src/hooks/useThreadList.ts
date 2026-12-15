@@ -141,14 +141,14 @@ export function useThreadList(
     // The rest are the token fetch options (configurable source); the shared hook below keeps the fetch
     // referentially stable and fed with their latest values, so the query keys only on the primitives
     // below, not on this object's identity (which changes every render).
-    ...fetchOptions
+    ...unstableRestOptions
   } = options as UseThreadListConfigurableOptions;
 
   // A single fetch over the token source, fed with the latest fetch options; its identity changes only
   // when the source or a fetch-option leaf changes. `useThreadClient` builds (and rebuilds) the client
   // from it: the server url once, a fresh token per request. The scope defaults inside the client (the
   // token's `agentThread` scope / `sub`).
-  const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, fetchOptions);
+  const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, unstableRestOptions);
   const { getClient } = useThreadClient(tokenSourceFetch, { publicApiUrl, corsProxy });
 
   const [state, setStateRaw] = React.useState<ListState>({
@@ -227,66 +227,62 @@ export function useThreadList(
     setState,
   ]);
 
-  const loadMore = React.useCallback((): Promise<void> => {
+  const loadMore = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
     // Only page further from a settled state; `loading`/`loading-more`/`refreshing` already own the
     // single in-flight slot, so this keeps requests from running in parallel.
     if (current.status !== 'ready' && current.status !== 'error') {
-      return Promise.resolve();
+      return;
     }
     const cursor = current.nextPageToken;
     if (cursor === null) {
-      return Promise.resolve();
+      return;
     }
 
     const controller = begin();
     setState({ ...current, status: 'loading-more', error: null });
-    return (async () => {
-      try {
-        const page = await fetchPage(cursor, controller.signal);
-        if (controller.signal.aborted) {
-          return;
-        }
-        setState({
-          status: 'ready',
-          threads: mergeThreads(stateRef.current.threads, page.results),
-          nextPageToken: page.nextPageToken,
-          error: null,
-        });
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        // Keep the cursor so loadMore retries the same page.
-        setState({ ...stateRef.current, status: 'error', error: toError(err) });
+    try {
+      const page = await fetchPage(cursor, controller.signal);
+      if (controller.signal.aborted) {
+        return;
       }
-    })();
+      setState({
+        status: 'ready',
+        threads: mergeThreads(stateRef.current.threads, page.results),
+        nextPageToken: page.nextPageToken,
+        error: null,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      // Keep the cursor so loadMore retries the same page.
+      setState({ ...stateRef.current, status: 'error', error: toError(err) });
+    }
   }, [begin, fetchPage, setState]);
 
-  const refresh = React.useCallback((): Promise<void> => {
+  const refresh = React.useCallback(async (): Promise<void> => {
     const previous = stateRef.current;
     const controller = begin();
     // Keep the current list on screen while refreshing (replaced only on success).
     setState({ ...previous, status: 'refreshing', error: null });
-    return (async () => {
-      try {
-        const page = await fetchPage(undefined, controller.signal);
-        if (controller.signal.aborted) {
-          return;
-        }
-        setState({
-          status: 'ready',
-          threads: page.results,
-          nextPageToken: page.nextPageToken,
-          error: null,
-        });
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        setState({ ...stateRef.current, status: 'error', error: toError(err) });
+    try {
+      const page = await fetchPage(undefined, controller.signal);
+      if (controller.signal.aborted) {
+        return;
       }
-    })();
+      setState({
+        status: 'ready',
+        threads: page.results,
+        nextPageToken: page.nextPageToken,
+        error: null,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setState({ ...stateRef.current, status: 'error', error: toError(err) });
+    }
   }, [begin, fetchPage, setState]);
 
   const optimisticPrepend = React.useCallback(

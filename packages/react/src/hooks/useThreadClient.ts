@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { log } from '@livekit/components-core';
 
 import { ThreadClient } from '../thread-client/ThreadClient';
+import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseThreadClientOptions = {
@@ -26,26 +28,21 @@ export function useThreadClient(
   { publicApiUrl, corsProxy }: UseThreadClientOptions,
 ): { threadClient: ThreadClient | null; getClient: () => Promise<ThreadClient> } {
   const [threadClient, setThreadClient] = React.useState<ThreadClient | null>(null);
-  const clientRef = React.useRef<ThreadClient | null>(null);
-  const waitersRef = React.useRef<
-    Array<{ resolve: (client: ThreadClient) => void; reject: (error: unknown) => void }>
-  >([]);
+  // The current (or next) client, as a deferred promise: `getClient()` awaits it, the build below settles
+  // it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the next
+  // build resolves it rather than leaving it hung.
+  const futureRef = React.useRef(new Future<ThreadClient>());
 
-  const getClient = React.useCallback(
-    (): Promise<ThreadClient> =>
-      clientRef.current
-        ? Promise.resolve(clientRef.current)
-        : new Promise<ThreadClient>((resolve, reject) => {
-            waitersRef.current.push({ resolve, reject });
-          }),
-    [],
-  );
+  const getClient = React.useCallback(() => futureRef.current.promise, []);
 
   React.useEffect(() => {
     let cancelled = false;
-    // A new build is starting: forget the old client so `getClient()` waits for the new one rather than
-    // reading with stale credentials.
-    clientRef.current = null;
+    // A new build is starting. If the current future already settled (a previous build resolved, or
+    // failed), arm a fresh one so `getClient()` waits for this build rather than reading with stale
+    // credentials (or re-throwing a stale error).
+    if (futureRef.current.isResolved) {
+      futureRef.current = new Future<ThreadClient>();
+    }
     setThreadClient(null);
     void (async () => {
       try {
@@ -58,18 +55,14 @@ export function useThreadClient(
           async () => (await tokenSourceFetch()).participantToken,
           { baseUrl: publicApiUrl, corsProxy },
         );
-        clientRef.current = client;
         setThreadClient(client);
-        for (const waiter of waitersRef.current.splice(0)) {
-          waiter.resolve(client);
-        }
+        futureRef.current.resolve?.(client);
       } catch (error) {
         if (cancelled) {
           return;
         }
-        for (const waiter of waitersRef.current.splice(0)) {
-          waiter.reject(error);
-        }
+        log.error('useThreadClient: failed to build the thread client', error);
+        futureRef.current.reject?.(error);
       }
     })();
     return () => {

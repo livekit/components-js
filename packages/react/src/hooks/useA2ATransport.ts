@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { log } from '@livekit/components-core';
 
 import { A2ATransport } from '../a2a-transport/A2ATransport';
+import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseA2ATransportOptions = {
@@ -30,27 +32,22 @@ export function useA2ATransport(
   { endpoint, threadId, corsProxy }: UseA2ATransportOptions,
 ): { a2aTransport: A2ATransport | null; getTransport: () => Promise<A2ATransport> } {
   const [a2aTransport, setA2aTransport] = React.useState<A2ATransport | null>(null);
-  const transportRef = React.useRef<A2ATransport | null>(null);
-  const waitersRef = React.useRef<
-    Array<{ resolve: (transport: A2ATransport) => void; reject: (error: unknown) => void }>
-  >([]);
+  // The current (or next) transport, as a deferred promise: `getTransport()` awaits it, the build below
+  // settles it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the
+  // next build resolves it rather than leaving it hung.
+  const futureRef = React.useRef(new Future<A2ATransport>());
 
-  const getTransport = React.useCallback(
-    (): Promise<A2ATransport> =>
-      transportRef.current
-        ? Promise.resolve(transportRef.current)
-        : new Promise<A2ATransport>((resolve, reject) => {
-            waitersRef.current.push({ resolve, reject });
-          }),
-    [],
-  );
+  const getTransport = React.useCallback(() => futureRef.current.promise, []);
 
   React.useEffect(() => {
     let cancelled = false;
     let created: A2ATransport | null = null;
-    // A new build is starting: forget the old instance so `getTransport()` and the public handle wait for
-    // the new one rather than handing back a transport built with stale credentials.
-    transportRef.current = null;
+    // A new build is starting. If the current future already settled (a previous build resolved, or
+    // failed), arm a fresh one so `getTransport()` and the public handle wait for this build rather than
+    // replaying a transport built with stale credentials (or re-throwing a stale error).
+    if (futureRef.current.isResolved) {
+      futureRef.current = new Future<A2ATransport>();
+    }
     setA2aTransport(null);
     void (async () => {
       try {
@@ -63,18 +60,14 @@ export function useA2ATransport(
           async () => (await tokenSourceFetch()).participantToken,
           { endpoint, threadId, corsProxy },
         );
-        transportRef.current = created;
         setA2aTransport(created);
-        for (const waiter of waitersRef.current.splice(0)) {
-          waiter.resolve(created);
-        }
+        futureRef.current.resolve?.(created);
       } catch (error) {
         if (cancelled) {
           return;
         }
-        for (const waiter of waitersRef.current.splice(0)) {
-          waiter.reject(error);
-        }
+        log.error('useA2ATransport: failed to build the transport', error);
+        futureRef.current.reject?.(error);
       }
     })();
     return () => {

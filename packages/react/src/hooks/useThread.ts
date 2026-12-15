@@ -184,7 +184,7 @@ export function useThread(
     React.useState(requestedThreadId);
   if (previousRequestedThreadId !== requestedThreadId) {
     setPreviousRequestedThreadId(requestedThreadId);
-    if (requestedThreadId === undefined) {
+    if (typeof requestedThreadId === 'undefined') {
       setThreadId(null);
     }
   }
@@ -290,7 +290,7 @@ export function useThread(
       didMountThreadRef.current = true;
       return;
     }
-    if (requestedThreadId !== undefined && requestedThreadId === threadId) {
+    if (typeof requestedThreadId !== 'undefined' && requestedThreadId === threadId) {
       return;
     }
     threadActionControllerRef.current.abort(new Error('The thread was switched.'));

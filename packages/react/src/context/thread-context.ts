@@ -13,7 +13,9 @@ export const ThreadContext = React.createContext<UseThreadReturn | undefined>(un
 export function useThreadContext() {
   const ctx = React.useContext(ThreadContext);
   if (!ctx) {
-    throw Error('tried to access thread context outside of ThreadProvider component');
+    throw Error(
+      'useThreadContext: tried to access thread context outside of ThreadProvider component',
+    );
   }
   return ctx;
 }
@@ -36,7 +38,7 @@ export function useEnsureThread(thread?: UseThreadReturn) {
   const r = thread ?? context;
   if (!r) {
     throw new Error(
-      'No thread provided, make sure you are inside a Thread context or pass the thread explicitly',
+      'useEnsureThread: No thread provided, make sure you are inside a Thread context (created via ThreadProvider) or pass the thread explicitly.',
     );
   }
   return r;

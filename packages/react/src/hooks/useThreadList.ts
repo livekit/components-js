@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { log } from '@livekit/components-core';
 import type {
   TokenSourceConfigurable,
   TokenSourceFixed,
@@ -114,10 +115,10 @@ function mergeThreads(
 }
 
 /**
- * List a scope's threads (`AT_…`) from the LiveKit Cloud Public API. Eager (like react-query's
- * `useQuery`): the first page loads on mount; `loadMore()` appends the next page and `hasMore` says
- * whether more exist (infinite-scroll / append paging, matching the forward-cursor API). `refresh()`
- * re-fetches from the start. Wraps {@link ThreadClient.list}.
+ * List a scope's threads (`AT_…`) from the LiveKit Cloud Public API. The first page loads on mount;
+ * `loadMore()` appends the next page and `hasMore` says whether more exist (infinite-scroll / append
+ * paging, matching the forward-cursor API). `refresh()` re-fetches from the start. Wraps
+ * {@link ThreadClient.list}.
  * @beta
  */
 export function useThreadList(
@@ -314,8 +315,9 @@ export function useThreadList(
                 : [thread, ...threads],
           });
         })
-        .catch(() => {
+        .catch((err) => {
           // Keep the stub: the thread exists even if its details couldn't be fetched right now.
+          log.error('useThreadList: failed to fill in an optimistically prepended thread', err);
         });
     },
     [fetchPage, setState],

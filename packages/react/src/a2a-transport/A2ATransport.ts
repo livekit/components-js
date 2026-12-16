@@ -16,6 +16,7 @@ import {
   type ThreadClientOptions,
 } from '../thread-client/ThreadClient';
 import type { ThreadMessage } from '../thread-client/thread-message';
+import { projectIdFromServerUrl, untilAborted } from './utils';
 
 /**
  * The A2A "LiveKit agents" extension URI. Sending this in the `A2A-Extensions` request header
@@ -322,27 +323,6 @@ type TurnState = {
 };
 
 /**
- * Settles as `promise` does, or rejects as soon as `signal` aborts — with an {@link A2ATransportError}
- * (reason {@link A2ATransportErrorReason.Aborted}) rather than a native `DOMException`, so callers detect
- * an abort the same way as every other transport failure.
- */
-function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) {
-    return promise;
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () =>
-      reject(new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'));
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
-
-/**
  * The URL of an agent's text endpoint, everything before `/v1`:
  * `https://<project host>/agents/<agent>/<deployment>/<endpoint>`. The project host comes from
  * `serverUrl`; the agent and deployment from the token, read from its `agentEndpoint` grant or else
@@ -370,17 +350,6 @@ export function agentEndpointUrl(
   const deployment = payload.agentEndpoint?.deployment || dispatch?.deployment || '_';
   const host = serverUrl.replace(/^ws/, 'http').replace(/\/+$/, '');
   return `${host}/agents/${encodeURIComponent(agentName)}/${encodeURIComponent(deployment)}/${encodeURIComponent(endpoint)}`;
-}
-
-/** Derive the project id (first DNS label) from a LiveKit server URL. */
-function projectIdFromServerUrl(serverUrl: string): string {
-  try {
-    // wss:// -> https://, ws:// -> http://
-    const host = new URL(serverUrl.replace(/^ws/, 'http')).hostname;
-    return host.split('.')[0] ?? '';
-  } catch {
-    return '';
-  }
 }
 
 function normalizeRole(roleRaw: string | undefined): 'assistant' | 'user' {
@@ -566,7 +535,11 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   async requestMessageStream(text: string, options: RequestMessageStreamOptions = {}) {
     if (!this.cachedToken || !this.resolvedBaseUrl) {
       // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
-      await untilAborted(this.connect(), options.signal);
+      await untilAborted(
+        this.connect(),
+        options.signal,
+        () => new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'),
+      );
     }
     const token = this.cachedToken!;
     const baseUrl = this.resolvedBaseUrl!;

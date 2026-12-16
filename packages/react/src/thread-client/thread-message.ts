@@ -13,8 +13,10 @@ export type ThreadMessageRole = 'user' | 'assistant' | 'system' | 'developer';
 type ThreadMessageCommon = {
   /** Stable id (the A2A message id, or a fallback built from the partition + seq). */
   id: string;
-  /** Position in the partition's history, as an int64 (so it may arrive as a string). History items
-   * carry it; live messages do not. */
+  /** Position in the partition's history, copied from the chat item's `seq` (`AgentThreadItem['seq']`
+   * in the generated Public API types). It is a protobuf `int64`, which protojson encodes as a JSON
+   * number when it fits in a double and a string otherwise — never a `bigint` (it comes straight off
+   * `JSON.parse`). History items carry it; live messages do not. */
   seq?: number | string;
   /** Epoch milliseconds. */
   timestamp: number;

@@ -185,26 +185,30 @@ export type ThreadClientToken = string | (() => string | Promise<string>);
  */
 export type ThreadClientConfigurableOptions = TokenSourceFetchOptions & ThreadClientOptions;
 
-/** gRPC status names on the wire (snake_case), indexed by code — used to parse a string `code`. */
-const GRPC_CODE_NAMES = [
-  'ok',
-  'canceled',
-  'unknown',
-  'invalid_argument',
-  'deadline_exceeded',
-  'not_found',
-  'already_exists',
-  'permission_denied',
-  'resource_exhausted',
-  'failed_precondition',
-  'aborted',
-  'out_of_range',
-  'unimplemented',
-  'internal',
-  'unavailable',
-  'data_loss',
-  'unauthenticated',
-] as const;
+/**
+ * The canonical numeric gRPC status code for each wire status name (snake_case) — used to turn a
+ * string `code` in an error body back into its numeric reason, so the names are the keys and the codes
+ * the values. These code↔name pairs are fixed by gRPC and append-only, so an entry never changes.
+ */
+const GRPC_CODE_BY_NAME: Record<string, number> = {
+  ok: 0,
+  canceled: 1,
+  unknown: 2,
+  invalid_argument: 3,
+  deadline_exceeded: 4,
+  not_found: 5,
+  already_exists: 6,
+  permission_denied: 7,
+  resource_exhausted: 8,
+  failed_precondition: 9,
+  aborted: 10,
+  out_of_range: 11,
+  unimplemented: 12,
+  internal: 13,
+  unavailable: 14,
+  data_loss: 15,
+  unauthenticated: 16,
+};
 
 /**
  * gRPC status codes by their canonical numeric value. A {@link ThreadClientError}'s `reason`; its
@@ -616,9 +620,9 @@ function errorFromResponse(status: number, text: string): ThreadClientError {
     if (typeof body.code === 'number' && typeof ThreadClientErrorReason[body.code] === 'string') {
       reason = body.code as ThreadClientErrorReason;
     } else if (typeof body.code === 'string' && body.code.length > 0) {
-      const idx = GRPC_CODE_NAMES.indexOf(body.code as (typeof GRPC_CODE_NAMES)[number]);
-      if (idx >= 0) {
-        reason = idx as ThreadClientErrorReason;
+      const code = GRPC_CODE_BY_NAME[body.code];
+      if (typeof code === 'number') {
+        reason = code as ThreadClientErrorReason;
       }
     }
     if (typeof body.message === 'string' && body.message.length > 0) {

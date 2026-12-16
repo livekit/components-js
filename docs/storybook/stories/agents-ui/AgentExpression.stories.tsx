@@ -1,9 +1,13 @@
-import * as React  from 'react';
+import * as React from 'react';
 import { StoryObj } from '@storybook/react-vite';
 import { useTheme } from 'next-themes';
 import { animate } from 'motion/react';
 import { useAgent, useAgentExpression, type AgentMood } from '@livekit/components-react';
-import { AgentAudioVisualizerAura } from '@livekit/agents-ui';
+import {
+  AgentAudioVisualizerAura,
+  AgentAudioVisualizerEyes,
+  useTransientMood,
+} from '@livekit/agents-ui';
 import { LiveAgentSessionProvider } from '../../.storybook/lk-decorators/LiveAgentSessionProvider';
 
 // Glue code: mapping mood -> color is deliberately kept out of the hook (state) and the
@@ -92,6 +96,34 @@ export const LiveAgent: StoryObj = {
           color={color}
           audioTrack={microphoneTrack}
           themeMode={resolvedTheme as 'dark' | 'light'}
+        />
+        <div style={{ textAlign: 'center' }}>
+          <div>mood: {mood ?? 'none'}</div>
+          <div>expression: {expression ?? 'none'}</div>
+        </div>
+      </div>
+    );
+  },
+};
+
+// The eyes take the mood itself rather than a color, holding it while the agent speaks.
+export const LiveAgentEyes: StoryObj = {
+  decorators: [LiveAgentSessionProvider],
+  render: () => {
+    const { state, microphoneTrack } = useAgent();
+    const { mood, expression } = useAgentExpression();
+    const shownMood = useTransientMood(mood, state);
+
+    return (
+      <div style={{ display: 'grid', gap: 24, justifyItems: 'center', padding: 32 }}>
+        <AgentAudioVisualizerEyes
+          size="xl"
+          state={state}
+          mood={shownMood}
+          audioTrack={microphoneTrack}
+          mouth="line"
+          lipSync
+          followMouse
         />
         <div style={{ textAlign: 'center' }}>
           <div>mood: {mood ?? 'none'}</div>

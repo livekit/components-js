@@ -14,6 +14,10 @@ import {
   type AgentAudioVisualizerBarProps,
 } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import {
+  AgentAudioVisualizerEyes,
+  type AgentAudioVisualizerEyesProps,
+} from '@/components/agents-ui/agent-audio-visualizer-eyes';
+import {
   AgentAudioVisualizerGrid,
   type AgentAudioVisualizerGridProps,
 } from '@/components/agents-ui/agent-audio-visualizer-grid';
@@ -28,6 +32,7 @@ import {
 
 const MotionAgentAudioVisualizerAura = motion.create(AgentAudioVisualizerAura);
 const MotionAgentAudioVisualizerBar = motion.create(AgentAudioVisualizerBar);
+const MotionAgentAudioVisualizerEyes = motion.create(AgentAudioVisualizerEyes);
 const MotionAgentAudioVisualizerGrid = motion.create(AgentAudioVisualizerGrid);
 const MotionAgentAudioVisualizerRadial = motion.create(AgentAudioVisualizerRadial);
 const MotionAgentAudioVisualizerWave = motion.create(AgentAudioVisualizerWave);
@@ -76,13 +81,14 @@ function getBarClassName(size: AgentAudioVisualizerBarProps['size']) {
 
 interface AudioVisualizerProps extends MotionProps {
   isChatOpen: boolean;
-  type: 'bar' | 'wave' | 'grid' | 'radial' | 'aura';
+  type: 'bar' | 'wave' | 'grid' | 'radial' | 'aura' | 'eyes';
   config?:
     | AgentAudioVisualizerBarProps
     | AgentAudioVisualizerWaveProps
     | AgentAudioVisualizerGridProps
     | AgentAudioVisualizerRadialProps
-    | AgentAudioVisualizerAuraProps;
+    | AgentAudioVisualizerAuraProps
+    | AgentAudioVisualizerEyesProps;
   themeMode?: 'dark' | 'light';
   className?: string;
 }
@@ -105,6 +111,17 @@ export function AudioVisualizer({
           {...config}
           state={state}
           themeMode={themeMode}
+          audioTrack={audioTrack}
+          className={cn('size-[300px] @md/agent-session-block:size-[450px]', className)}
+          {...props}
+        />
+      );
+    }
+    case 'eyes': {
+      return (
+        <MotionAgentAudioVisualizerEyes
+          {...config}
+          state={state}
           audioTrack={audioTrack}
           className={cn('size-[300px] @md/agent-session-block:size-[450px]', className)}
           {...props}

@@ -13,6 +13,7 @@ import { TileLayout } from './tile-view';
 
 import { type AgentAudioVisualizerAuraProps } from '@/components/agents-ui/agent-audio-visualizer-aura';
 import { type AgentAudioVisualizerBarProps } from '@/components/agents-ui/agent-audio-visualizer-bar';
+import { type AgentAudioVisualizerEyesProps } from '@/components/agents-ui/agent-audio-visualizer-eyes';
 import { type AgentAudioVisualizerGridProps } from '@/components/agents-ui/agent-audio-visualizer-grid';
 import { type AgentAudioVisualizerRadialProps } from '@/components/agents-ui/agent-audio-visualizer-radial';
 import { type AgentAudioVisualizerWaveProps } from '@/components/agents-ui/agent-audio-visualizer-wave';
@@ -28,7 +29,8 @@ export type AudioVisualizerConfig =
   | ({ type: 'wave' } & AgentAudioVisualizerWaveProps)
   | ({ type: 'grid' } & AgentAudioVisualizerGridProps)
   | ({ type: 'radial' } & AgentAudioVisualizerRadialProps)
-  | ({ type: 'aura' } & AgentAudioVisualizerAuraProps);
+  | ({ type: 'aura' } & AgentAudioVisualizerAuraProps)
+  | ({ type: 'eyes' } & AgentAudioVisualizerEyesProps);
 
 const DEFAULT_CONTROLS: AgentControlBarControls = {
   leave: true,

@@ -7,106 +7,67 @@ import {
 } from 'livekit-client';
 
 import type { ThreadMessage, ThreadMessageRole } from './thread-message';
+import type { components } from './threads-api.generated';
+
+/**
+ * Protocol-level thread types, derived from the LiveKit Public API OpenAPI schema
+ * (`threads.openapi.json`, itself generated from the `livekit.agent.*` protobufs) by
+ * `pnpm --filter @livekit/components-react gen:thread-api`. Don't edit these shapes by hand — change
+ * the vendored schema (or its upstream proto) and regenerate.
+ *
+ * The one hand-written concession: openapi-typescript renders a protobuf `oneof` as a union of
+ * single-key objects, but the mapper below reads a oneof as a flat "at most one key set" view. So
+ * `AgentChatItem` and `AgentChatContent` keep that flat shape by hand while taking every *member*
+ * type straight from the generated schema.
+ */
+type Schemas = components['schemas'];
 
 /**
  * A thread (`AT_…`) as the LiveKit Cloud Public API returns it: the protojson form of
  * `livekit.agent.AgentThread.Thread`.
  * @beta
  */
-export type AgentThread = {
-  threadId: string;
-  /** The scope the thread was created in (typically the user's identity). */
-  scope?: string;
-  attributes?: Record<string, string>;
-  /** RFC3339 timestamp. */
-  createdAt?: string;
-  /** RFC3339 timestamp. */
-  lastActive?: string;
-  /** `lastActive + idleTtl`; once it passes, the thread and its database are deleted. RFC3339. */
-  expiresAt?: string;
-  /** A protojson duration, e.g. `"3600s"`. */
-  idleTtl?: string;
-  /** The thread's database (`DB_…`), created with the thread. */
-  databaseId?: string;
-};
+export type AgentThread = Schemas['livekit.agent.AgentThread.Thread'];
 
 /** @beta */
-export type AgentChatRole = 'DEVELOPER' | 'SYSTEM' | 'USER' | 'ASSISTANT';
+export type AgentChatRole = Schemas['livekit.agent.ChatRole'];
+
+/**
+ * One content part of a {@link AgentChatMessage}. The protobuf `ChatMessage.ChatContent` is a oneof
+ * with only `text` populated today; openapi-typescript renders the open oneof as `{ text } | unknown`,
+ * so we keep a flat view until more content kinds exist.
+ */
+export type AgentChatContent = { text?: string };
 
 /** The protojson form of `livekit.agent.ChatMessage`. @beta */
-export type AgentChatMessage = {
-  id?: string;
-  role?: AgentChatRole;
+export type AgentChatMessage = Omit<Schemas['livekit.agent.ChatMessage'], 'content'> & {
   /** Only text content exists today; other content kinds may be added later. */
-  content?: Array<{ text?: string }>;
-  interrupted?: boolean;
-  transcriptConfidence?: number | null;
-  extra?: Record<string, string>;
-  /** RFC3339 timestamp. */
-  createdAt?: string;
+  content?: Array<AgentChatContent>;
 };
 
 /**
  * One chat item: the protojson form of `livekit.agent.ChatContext.ChatItem`, a oneof keyed by the
- * variant's field name. Only the variant that is set is present.
+ * variant's field name. On the wire exactly one variant is set; modeled here as a flat optional view.
  * @beta
  */
 export type AgentChatItem = {
   message?: AgentChatMessage;
-  functionCall?: {
-    id?: string;
-    callId?: string;
-    name?: string;
-    arguments?: string;
-    createdAt?: string;
-  };
-  functionCallOutput?: {
-    id?: string;
-    callId?: string;
-    name?: string;
-    output?: string;
-    isError?: boolean;
-    createdAt?: string;
-  };
-  agentHandoff?: {
-    id?: string;
-    oldAgentId?: string | null;
-    newAgentId?: string;
-    createdAt?: string;
-  };
-  agentConfigUpdate?: {
-    id?: string;
-    instructions?: string | null;
-    toolsAdded?: Array<string>;
-    toolsRemoved?: Array<string>;
-    createdAt?: string;
-  };
+  functionCall?: Schemas['livekit.agent.FunctionCall'];
+  functionCallOutput?: Schemas['livekit.agent.FunctionCallOutput'];
+  agentHandoff?: Schemas['livekit.agent.AgentHandoff'];
+  agentConfigUpdate?: Schemas['livekit.agent.AgentConfigUpdate'];
 };
 
 /** One chat item of one agent in a thread (`livekit.agent.AgentThread.Item`). @beta */
-export type AgentThreadItem = {
-  /** The partition the item is in: the `partition_key` of the entry point that wrote it. */
-  agent?: string;
-  /** Position in the partition's history (an int64, so it may arrive as a string). */
-  seq?: number | string;
-  /** The A2A message the item came from. */
-  messageId?: string;
+export type AgentThreadItem = Omit<Schemas['livekit.agent.AgentThread.Item'], 'item'> & {
   item?: AgentChatItem;
 };
 
 /** @beta */
-export type AgentTaskStatus = 'UNSPECIFIED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELED';
+export type AgentTaskStatus = Schemas['livekit.agent.AgentTask.Status'];
 
 /** A thread's background task (`livekit.agent.AgentTask.Task`). @beta */
-export type AgentTask = {
-  taskId: string;
-  threadId?: string;
-  /** The task's name, as the agent defines it. */
-  name?: string;
-  status?: AgentTaskStatus;
-  /** RFC3339 timestamp. */
-  updatedAt?: string;
-};
+export type AgentTask = Schemas['livekit.agent.AgentTask.Task'];
 
 /** Cursor pagination shared by the list calls. @beta */
 export type ThreadClientPageOptions = {
@@ -621,7 +582,7 @@ export class ThreadClient {
   }
 }
 
-type PageInfo = { nextCursor?: string; hasMore?: boolean };
+type PageInfo = Schemas['livekit.publicapi.common.v1.PageInfo'];
 
 function pageQuery(options: ThreadClientPageOptions): Record<string, string | undefined> {
   return {

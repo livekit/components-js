@@ -168,19 +168,19 @@ describe('ThreadClient', () => {
     const calls = mockFetch(
       { body: { thread: { threadId: 'AT_1' } } },
       { body: {} },
-      { body: { items: [{ taskId: 'T_1', status: 'RUNNING' }] } },
+      { body: { items: [{ taskId: 'T_1', status: 'WORKING' }] } },
     );
     const client = new ThreadClient(serverUrl, 'tok');
 
     await client.update('AT_1', { attributes: { title: '' } });
     await client.delete('AT_1');
-    const tasks = await client.tasks('AT_1', { status: 'RUNNING' });
+    const tasks = await client.tasks('AT_1', { status: 'WORKING' });
 
     expect(calls[0].init.method).toBe('PATCH');
     expect(JSON.parse(calls[0].init.body as string)).toEqual({ attributes: { title: '' } });
     expect(calls[1].init.method).toBe('DELETE');
     expect(calls[1].url.pathname).toBe('/v0/projects/p_/threads/AT_1');
-    expect(calls[2].url.searchParams.get('status')).toBe('RUNNING');
+    expect(calls[2].url.searchParams.get('status')).toBe('WORKING');
     expect(tasks.results[0].taskId).toBe('T_1');
   });
 

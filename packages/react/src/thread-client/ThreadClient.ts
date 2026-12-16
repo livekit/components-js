@@ -15,19 +15,43 @@ import type { components } from './threads-api.generated';
  * `pnpm --filter @livekit/components-react gen:thread-api`. Don't edit these shapes by hand — change
  * the vendored schema (or its upstream proto) and regenerate.
  *
- * The one hand-written concession: openapi-typescript renders a protobuf `oneof` as a union of
- * single-key objects, but the mapper below reads a oneof as a flat "at most one key set" view. So
- * `AgentChatItem` and `AgentChatContent` keep that flat shape by hand while taking every *member*
- * type straight from the generated schema.
+ * Hand-written concessions: openapi-typescript renders a protobuf `oneof` as a union of single-key
+ * objects, but the mapper below reads a oneof as a flat "at most one key set" view, so `AgentChatItem`
+ * and `AgentChatContent` keep that flat shape by hand (with member types from the generated schema);
+ * and the user-facing {@link AgentThread} is derived from the generated wire type ({@link AgentThreadWire})
+ * with nullable instead of optional keys.
  */
 type Schemas = components['schemas'];
 
 /**
- * A thread (`AT_…`) as the LiveKit Cloud Public API returns it: the protojson form of
- * `livekit.agent.AgentThread.Thread`.
+ * The raw protojson wire shape of `livekit.agent.AgentThread.Thread`, as the Public API returns it:
+ * every field optional, because protojson omits defaults. Internal — {@link ThreadClient} normalizes it
+ * into the user-facing {@link AgentThread} before returning, so this name is not part of the public API.
+ */
+type AgentThreadWire = Schemas['livekit.agent.AgentThread.Thread'];
+
+/**
+ * A thread (`AT_…`) as returned by {@link ThreadClient}. The user-facing shape: every field is always
+ * present, taking `null` where the wire omitted it, so callers never have to juggle optional keys.
  * @beta
  */
-export type AgentThread = Schemas['livekit.agent.AgentThread.Thread'];
+export type AgentThread = {
+  [K in keyof Required<AgentThreadWire>]: NonNullable<AgentThreadWire[K]> | null;
+};
+
+/** Normalize a wire thread (optional keys) into the user-facing {@link AgentThread} (nullable keys). */
+function toAgentThread(wire: AgentThreadWire): AgentThread {
+  return {
+    threadId: wire.threadId ?? null,
+    scope: wire.scope ?? null,
+    attributes: wire.attributes ?? null,
+    createdAt: wire.createdAt ?? null,
+    lastActive: wire.lastActive ?? null,
+    expiresAt: wire.expiresAt ?? null,
+    idleTtl: wire.idleTtl ?? null,
+    databaseId: wire.databaseId ?? null,
+  };
+}
 
 /** @beta */
 export type AgentChatRole = Schemas['livekit.agent.ChatRole'];
@@ -364,7 +388,7 @@ export class ThreadClient {
     if (typeof createOptions.idleTtlSeconds !== 'undefined') {
       body.idleTtl = durationFromSeconds(createOptions.idleTtlSeconds);
     }
-    const res = await this.request<{ thread?: AgentThread }>('POST', '/threads', {
+    const res = await this.request<{ thread?: AgentThreadWire }>('POST', '/threads', {
       body,
       signal: options?.signal,
     });
@@ -372,7 +396,7 @@ export class ThreadClient {
   }
 
   async get(threadId: string, options?: ThreadClientRequestOptions): Promise<AgentThread> {
-    const res = await this.request<{ thread?: AgentThread }>(
+    const res = await this.request<{ thread?: AgentThreadWire }>(
       'GET',
       `/threads/${encodeURIComponent(threadId)}`,
       { signal: options?.signal },
@@ -386,12 +410,15 @@ export class ThreadClient {
     options?: ThreadClientRequestOptions,
   ): Promise<ThreadClientPage<AgentThread>> {
     const scope = listOptions.scope ?? (await this.defaultScope());
-    const res = await this.request<{ items?: Array<AgentThread>; pageInfo?: PageInfo }>(
+    const res = await this.request<{ items?: Array<AgentThreadWire>; pageInfo?: PageInfo }>(
       'GET',
       '/threads',
       { query: { scope, ...pageQuery(listOptions) }, signal: options?.signal },
     );
-    return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
+    return {
+      results: (res.items ?? []).map(toAgentThread),
+      nextPageToken: nextPageToken(res.pageInfo),
+    };
   }
 
   /** Every thread of a scope, newest first, following the pagination cursor. */
@@ -415,7 +442,7 @@ export class ThreadClient {
     if (typeof updateOptions.idleTtlSeconds !== 'undefined') {
       body.idleTtl = durationFromSeconds(updateOptions.idleTtlSeconds);
     }
-    const res = await this.request<{ thread?: AgentThread }>(
+    const res = await this.request<{ thread?: AgentThreadWire }>(
       'PATCH',
       `/threads/${encodeURIComponent(threadId)}`,
       { body, signal: options?.signal },
@@ -480,7 +507,7 @@ export class ThreadClient {
     return { results: res.items ?? [], nextPageToken: nextPageToken(res.pageInfo) };
   }
 
-  private requireThread(thread: AgentThread | undefined): AgentThread {
+  private requireThread(thread: AgentThreadWire | undefined): AgentThread {
     if (!thread) {
       throw new ThreadClientError(
         0,
@@ -488,7 +515,7 @@ export class ThreadClient {
         'ThreadClient: response did not include a thread',
       );
     }
-    return thread;
+    return toAgentThread(thread);
   }
 
   private async *paginate<T>(

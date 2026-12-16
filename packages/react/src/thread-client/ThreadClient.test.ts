@@ -95,7 +95,22 @@ describe('ThreadClient', () => {
 
     const page = await client.list({ scope: 'user-1', pageToken: 'c1', limit: 5 });
 
-    expect(page).toEqual({ results: [{ threadId: 'AT_2' }], nextPageToken: 'c2' });
+    // The wire thread carries only threadId; the user-facing shape fills the rest with null.
+    expect(page).toEqual({
+      results: [
+        {
+          threadId: 'AT_2',
+          scope: null,
+          attributes: null,
+          createdAt: null,
+          lastActive: null,
+          expiresAt: null,
+          idleTtl: null,
+          databaseId: null,
+        },
+      ],
+      nextPageToken: 'c2',
+    });
     expect(calls[0].url.pathname).toBe('/v0/projects/p_/threads');
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
       scope: 'user-1',

@@ -3,11 +3,7 @@ import { decodeTokenPayload, type TokenSourceResponseObject } from 'livekit-clie
 import { EventEmitter } from 'events';
 import type TypedEmitter from 'typed-emitter';
 
-import {
-  ThreadClient,
-  threadItemToThreadMessage,
-  applyCorsProxy,
-} from '../thread-client/ThreadClient';
+import { ThreadClient, threadItemToThreadMessage } from '../thread-client/ThreadClient';
 import type { ThreadMessage } from '../thread-client/thread-message';
 
 /**
@@ -55,13 +51,6 @@ export type TextTransportOptions = {
    * credentials' `serverUrl` (e.g. to point at a local mock).
    */
   publicApiUrl?: string;
-
-  /**
-   * TEMPORARY: route this transport's browser requests (the A2A endpoint and the Public API history,
-   * via its ThreadClient) through a cors-anywhere-style proxy — `${corsProxy}/<original url>` — so they
-   * work from a browser before those endpoints send CORS headers. Remove once CORS lands server-side.
-   */
-  corsProxy?: string;
 };
 
 /** Options passed to {@link TextTransport.loadThreadMessagesPage}. */
@@ -375,8 +364,6 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
   private _threadId: string | undefined;
 
   private publicApiUrl?: string;
-  // TEMPORARY: see TextTransportOptions.corsProxy. Remove once the endpoints send CORS headers.
-  private corsProxy?: string;
   // Reads thread history from the Public API. Built on first use, because its base url comes from the
   // credentials' server url.
   private threadClient: ThreadClient | null = null;
@@ -388,7 +375,6 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
     this.getCredentials = options.getCredentials;
     this._threadId = options.threadId;
     this.publicApiUrl = options.publicApiUrl;
-    this.corsProxy = options.corsProxy;
   }
 
   private async getThreadClient(): Promise<ThreadClient> {
@@ -399,7 +385,7 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       this.threadClient = new ThreadClient(
         serverUrl,
         async () => (await this.getCredentials()).participantToken,
-        { baseUrl: this.publicApiUrl, corsProxy: this.corsProxy },
+        { baseUrl: this.publicApiUrl },
       );
     }
     return this.threadClient;
@@ -541,7 +527,7 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
 
     let response: Response;
     try {
-      response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
+      response = await fetch(`${baseUrl}/v1`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -600,7 +586,7 @@ export class TextTransport extends (EventEmitter as new () => TypedEmitter<TextT
       params.metadata = { [A2A_CANCEL_REASON_KEY]: options.reason };
     }
 
-    const response = await fetch(applyCorsProxy(`${baseUrl}/v1`, this.corsProxy), {
+    const response = await fetch(`${baseUrl}/v1`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

@@ -22,12 +22,6 @@ type UseThreadListCommonOptions = {
    * credentials' server url (e.g. to point at a local mock).
    */
   publicApiUrl?: string;
-  /**
-   * TEMPORARY: route the list request through a cors-anywhere-style proxy (`${corsProxy}/<original url>`),
-   * so it works from a browser before the Public API sends CORS headers. Same semantics as
-   * `useThread`'s `corsProxy`. Remove once CORS lands server-side.
-   */
-  corsProxy?: string;
 };
 
 /**
@@ -61,7 +55,11 @@ type UseThreadListCommon = {
 };
 
 /** The first page is being fetched; `threads` is empty. */
-type UseThreadListLoading = UseThreadListCommon & { status: 'loading'; hasMore: false; error: null };
+type UseThreadListLoading = UseThreadListCommon & {
+  status: 'loading';
+  hasMore: false;
+  error: null;
+};
 /** A page is loaded. `hasMore` says whether `loadMore` can page further back. */
 type UseThreadListReady = UseThreadListCommon & { status: 'ready'; hasMore: boolean; error: null };
 /** The next page is being fetched (after `loadMore`); the loaded threads stay on screen. */
@@ -132,7 +130,6 @@ export function useThreadList(
     scope: scopeOption,
     pageSize,
     publicApiUrl,
-    corsProxy,
     // The rest are the token fetch options (configurable source); read from a ref so the query keys only
     // on the primitives below, not on this object's identity (which changes every render).
     ...fetchOptions
@@ -157,10 +154,9 @@ export function useThreadList(
     scopeOption,
     pageSize,
     publicApiUrl,
-    corsProxy,
     fetchOptions,
   });
-  latestRef.current = { tokenSource, scopeOption, pageSize, publicApiUrl, corsProxy, fetchOptions };
+  latestRef.current = { tokenSource, scopeOption, pageSize, publicApiUrl, fetchOptions };
 
   // The single in-flight request's controller (first page, loadMore, or refresh). Starting a new
   // operation aborts whatever it replaces; each operation checks `signal.aborted` before writing.
@@ -175,11 +171,14 @@ export function useThreadList(
   // The ThreadClient + resolved scope, built lazily from the token on first use and reused by every
   // operation. Reset (null) whenever the query identity changes, so it is rebuilt against the new inputs.
   const clientRef = React.useRef<{ client: ThreadClient; scope: string } | null>(null);
-  const ensureClient = React.useCallback(async (): Promise<{ client: ThreadClient; scope: string }> => {
+  const ensureClient = React.useCallback(async (): Promise<{
+    client: ThreadClient;
+    scope: string;
+  }> => {
     if (clientRef.current) {
       return clientRef.current;
     }
-    const { tokenSource, scopeOption, publicApiUrl, corsProxy } = latestRef.current;
+    const { tokenSource, scopeOption, publicApiUrl } = latestRef.current;
     const fetchCredentials = () =>
       tokenSource instanceof TokenSourceConfigurable
         ? tokenSource.fetch(latestRef.current.fetchOptions)
@@ -194,7 +193,7 @@ export function useThreadList(
     const client = new ThreadClient(
       credentials.serverUrl,
       async () => (await fetchCredentials()).participantToken,
-      { baseUrl: publicApiUrl, corsProxy },
+      { baseUrl: publicApiUrl },
     );
     clientRef.current = { client, scope };
     return clientRef.current;
@@ -236,7 +235,7 @@ export function useThreadList(
     // `fetchOptions` is intentionally not a dependency (read via ref); the query re-runs on the
     // primitives that define it. Call `refresh()` to pick up a changed credential without remounting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tokenSource, scopeOption, pageSize, publicApiUrl, corsProxy, begin, fetchPage, setState]);
+  }, [tokenSource, scopeOption, pageSize, publicApiUrl, begin, fetchPage, setState]);
 
   const loadMore = React.useCallback((): Promise<void> => {
     const current = stateRef.current;

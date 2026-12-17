@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
@@ -196,10 +196,32 @@ describe('AgentControlBar', () => {
 
     const input = screen.getByPlaceholderText('Type something...');
     await user.type(input, 'Hello world');
-    await user.click(screen.getByTitle('Send'));
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     await waitFor(() => {
       expect(sendMock).toHaveBeenCalledWith('Hello world');
+    });
+  });
+
+  describe('when sending fails', () => {
+    beforeEach(() => {
+      sendMock.mockRejectedValueOnce(new Error('Data channel closed'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it('keeps the message in the input', async () => {
+      const user = userEvent.setup();
+      render(<AgentControlBar isChatOpen />);
+      const input = screen.getByPlaceholderText('Type something...');
+
+      await user.type(input, 'Hello world{Enter}');
+
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      expect(input).toHaveValue('Hello world');
     });
   });
 });

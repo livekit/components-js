@@ -37,9 +37,16 @@ export function useA2ATransport(
 
   const getTransport = React.useCallback(() => futureRef.current.promise, []);
 
+  // The latest-built transport, disconnected only on unmount (below). A rebuild (the credentials,
+  // endpoint, or requested thread changed) deliberately does NOT disconnect the previous transport:
+  // `disconnect()` aborts its in-flight requests, which would cancel the send that just created a
+  // thread the moment the app asks for that thread (which rebuilds the transport). A genuine thread
+  // switch cancels the old send through the thread-action signal instead; an abandoned transport is
+  // garbage-collected once its last request settles.
+  const transportRef = React.useRef<A2ATransport | null>(null);
+
   React.useEffect(() => {
     let cancelled = false;
-    let created: A2ATransport | null = null;
     // A new build is starting. If the current future already settled (a previous build resolved, or
     // failed), arm a fresh one so `getTransport()` and the public handle wait for this build rather than
     // replaying a transport built with stale credentials (or re-throwing a stale error).
@@ -53,11 +60,12 @@ export function useA2ATransport(
         if (cancelled) {
           return;
         }
-        created = new A2ATransport(
+        const created = new A2ATransport(
           serverUrl,
           async () => (await tokenSourceFetch()).participantToken,
           { endpoint, threadId },
         );
+        transportRef.current = created;
         setA2aTransport(created);
         futureRef.current.resolve?.(created);
       } catch (error) {
@@ -70,9 +78,12 @@ export function useA2ATransport(
     })();
     return () => {
       cancelled = true;
-      void created?.disconnect();
     };
   }, [tokenSourceFetch, endpoint, threadId]);
+
+  // Disconnect the active transport (aborting any in-flight request) only when the hook unmounts, not
+  // on every rebuild — see `transportRef`.
+  React.useEffect(() => () => void transportRef.current?.disconnect(), []);
 
   return { a2aTransport, getTransport };
 }

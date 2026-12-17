@@ -2,13 +2,14 @@ import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 import { log } from '@livekit/components-core';
 
-import { UseThreadReturn, type ThreadTextAgentState } from './useThread';
+import type { UseThreadReturn } from './useThread';
+import { type ThreadTextAgentState } from './useThread';
 import type { MessagesCallbacks, QueuedSend } from './useThreadMessageStore';
 import type { ThreadMessage } from '../thread-client/thread-message';
 import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { abortSignalAny } from '../abort-signal-polyfill';
-import { ThreadMessageSendError } from './ThreadMessageSendError';
-import type { ThreadHistoryRefreshOptions } from './useThreadHistory';
+import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
+import type { ThreadHistoryRefreshOptions } from './useThreadHistoryManager';
 import { useMaybeThreadContext } from '../context/thread-context';
 
 type UseThreadMessagesCommon = {
@@ -151,10 +152,11 @@ function cancelErrorFor(
   accepted?: boolean,
 ): ThreadMessageSendError {
   if (threadActionSignal.aborted) {
-    return new ThreadMessageSendError('thread-switched', 'The thread was switched.', {
-      cause: threadActionSignal.reason,
-      accepted,
-    });
+    return new ThreadMessageSendError(
+      ThreadMessageSendErrorReason.ThreadSwitched,
+      'The thread was switched.',
+      { cause: threadActionSignal.reason, accepted },
+    );
   }
   const reason = callerSignal?.reason;
   const message =
@@ -163,7 +165,10 @@ function cancelErrorFor(
       : reason instanceof Error
         ? reason.message
         : 'The message was canceled.';
-  return new ThreadMessageSendError('canceled', message, { cause: reason, accepted });
+  return new ThreadMessageSendError(ThreadMessageSendErrorReason.Canceled, message, {
+    cause: reason,
+    accepted,
+  });
 }
 
 /**
@@ -210,15 +215,19 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     setTextAgentTaskStatus,
     setTextAgentFailureReason,
     history,
-    registerHistorySubscriber,
+    registerHistoryConsumer,
+    unregisterHistoryConsumer,
     getThreadActionSignal,
   } = resolvedThread.internal;
   const { loadOlder, refresh } = history;
 
   // Opt the thread into its lazy history load: `useThread` owns the single load path (one effect keyed
-  // on the thread id) and only runs it once a consumer has registered. Concurrent consumers share that
-  // one request; this hook just registers.
-  React.useEffect(() => registerHistorySubscriber(), [registerHistorySubscriber]);
+  // on the thread id) and only runs it while at least one consumer is registered. Concurrent consumers
+  // share that one request; this hook just adds and removes itself from the count.
+  React.useEffect(() => {
+    registerHistoryConsumer();
+    return () => unregisterHistoryConsumer();
+  }, [registerHistoryConsumer, unregisterHistoryConsumer]);
 
   // `isSending` (from the thread's store, so every consumer of the thread shares it) is true from the
   // first send until the whole queue has drained. It is a non-blocking indicator (show a spinner, etc.)
@@ -274,7 +283,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         }
         const reason = err instanceof Error ? err.message : 'Failed to send message.';
         setTextAgentFailureReason(reason);
-        throw new ThreadMessageSendError('failed', reason, { cause: err });
+        throw new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, reason, {
+          cause: err,
+        });
       }
 
       // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
@@ -375,7 +386,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         throw cancelError(taskAccepted);
       }
       if (failureReason) {
-        throw new ThreadMessageSendError('failed', failureReason, { cause: failureCause });
+        throw new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, failureReason, {
+          cause: failureCause,
+        });
       }
       return userMessage;
     },
@@ -424,8 +437,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
               const userMessage = await runTurn(
                 entry.message,
                 entry.internal.signal,
-                entry.internal.cancelError ??
-                  (() => new ThreadMessageSendError('canceled', 'The message was canceled.')),
+                entry.internal.cancelError,
               );
               entry.internal.completionFuture.resolve?.(userMessage);
             } catch (err) {

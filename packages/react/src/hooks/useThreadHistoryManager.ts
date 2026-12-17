@@ -57,8 +57,9 @@ type UseThreadHistoryOptions = {
   /** Only this partition's items; null for every partition's. */
   partition: string | null;
   /**
-   * Whether a consumer (a mounted `useThreadMessages`) wants history. The latest-page load stays
-   * dormant until this is true, so `useThread` alone never fetches. Treated as monotonic by `useThread`.
+   * Whether any consumer (a mounted `useThreadMessages`) currently wants history. The latest-page load
+   * stays dormant until this is true, so `useThread` alone never fetches. `useThread` drives it from a
+   * reference count, so it falls back to false once the last consumer unmounts.
    */
   enabled: boolean;
 };
@@ -68,8 +69,9 @@ function toError(err: unknown): Error {
 }
 
 /**
- * Internal hook used by `useThread` to own the thread's history paging, so every `useThreadMessages`
- * shares one state and one set of requests. Modeled on `useThreadMessageStore`.
+ * Internal hook used by `useThread` to manage the thread's history paging — fetching pages and driving
+ * the transcript's lifecycle across thread switches, so every `useThreadMessages` shares one state and
+ * one set of requests. It does not store the messages themselves; that is `useThreadMessageStore`'s job.
  *
  * There is a single load path: one effect, keyed on the thread id, drives the latest-page load and the
  * transcript's lifecycle across thread switches. At most one request runs at a time (tracked by a lone
@@ -77,7 +79,7 @@ function toError(err: unknown): Error {
  * writing, so a stale result is dropped without any generation bookkeeping.
  * @internal
  */
-export function useThreadHistory({
+export function useThreadHistoryManager({
   threadId,
   getTransport,
   messageStore,
@@ -230,90 +232,89 @@ export function useThreadHistory({
   // Abort anything in flight on unmount (covers a loadOlder/refresh running when the thread unmounts).
   React.useEffect(() => () => inFlightRef.current?.abort(), []);
 
-  const loadOlder = React.useCallback((): Promise<void> => {
+  const loadOlder = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
     // Only page back from a settled state; `loading`/`loading-older`/`refreshing` already own the
     // single in-flight slot, so this keeps requests from running in parallel.
     if (current.status !== 'ready' && current.status !== 'error') {
-      return Promise.resolve();
+      return;
     }
     const cursor = current.olderCursor;
     if (cursor === null) {
-      return Promise.resolve();
+      return;
     }
 
+    // `begin()` and the first `setState` run synchronously (before the first `await`), so taking the
+    // single in-flight slot still races correctly against a concurrent caller.
     const controller = begin();
     setState({ status: 'loading-older', olderCursor: cursor, error: null });
-    return (async () => {
-      try {
-        const page = await fetchPage(cursor, controller.signal);
-        if (controller.signal.aborted) {
-          return;
-        }
-        prependMessages(page.messages);
-        pagesLoadedRef.current += 1;
-        setState({ status: 'ready', olderCursor: page.olderCursor, error: null });
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        // Keep the cursor, so calling loadOlder again retries the same page.
-        setState({ status: 'error', olderCursor: cursor, error: toError(err) });
-      } finally {
-        if (inFlightRef.current === controller) {
-          inFlightRef.current = null;
-        }
+    try {
+      const page = await fetchPage(cursor, controller.signal);
+      if (controller.signal.aborted) {
+        return;
       }
-    })();
+      prependMessages(page.messages);
+      pagesLoadedRef.current += 1;
+      setState({ status: 'ready', olderCursor: page.olderCursor, error: null });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      // Keep the cursor, so calling loadOlder again retries the same page.
+      setState({ status: 'error', olderCursor: cursor, error: toError(err) });
+    } finally {
+      if (inFlightRef.current === controller) {
+        inFlightRef.current = null;
+      }
+    }
   }, [begin, fetchPage, prependMessages, setState]);
 
   const refresh = React.useCallback(
-    (options: ThreadHistoryRefreshOptions = {}): Promise<void> => {
+    async (options: ThreadHistoryRefreshOptions = {}): Promise<void> => {
       const current = stateRef.current;
       if (current.status === 'disabled' || latestRef.current.threadId === null) {
-        return Promise.resolve();
+        return;
       }
       const pageCount =
         (options.mode ?? 'loaded') === 'latest' ? 1 : Math.max(pagesLoadedRef.current, 1);
       // Keep the cursor of what is on screen while the refresh runs.
       const previousCursor = current.olderCursor;
 
-      // A refresh supersedes anything in flight.
+      // A refresh supersedes anything in flight. `begin()` and the first `setState` run synchronously
+      // (before the first `await`), so this claims the single in-flight slot before any page is fetched.
       const controller = begin();
       setState({ status: 'refreshing', olderCursor: previousCursor, error: null });
-      return (async () => {
-        try {
-          // Pages arrive newest first, each oldest-first within itself.
-          const pages: Array<Array<ThreadMessage>> = [];
-          let cursor: string | undefined;
-          let olderCursor: string | null = null;
-          for (let i = 0; i < pageCount; i += 1) {
-            const page = await fetchPage(cursor, controller.signal);
-            if (controller.signal.aborted) {
-              return;
-            }
-            pages.push(page.messages);
-            olderCursor = page.olderCursor;
-            if (olderCursor === null) {
-              break;
-            }
-            cursor = olderCursor;
-          }
-          replaceMessages(pages.reverse().flat());
-          pagesLoadedRef.current = pages.length;
-          setState({ status: 'ready', olderCursor, error: null });
-        } catch (err) {
+      try {
+        // Pages arrive newest first, each oldest-first within itself.
+        const pages: Array<Array<ThreadMessage>> = [];
+        let cursor: string | undefined;
+        let olderCursor: string | null = null;
+        for (let i = 0; i < pageCount; i += 1) {
+          const page = await fetchPage(cursor, controller.signal);
           if (controller.signal.aborted) {
             return;
           }
-          // The transcript is untouched (it is only replaced on success).
-          setState({ status: 'error', olderCursor: previousCursor, error: toError(err) });
-        } finally {
-          if (inFlightRef.current === controller) {
-            inFlightRef.current = null;
+          pages.push(page.messages);
+          olderCursor = page.olderCursor;
+          if (olderCursor === null) {
+            break;
           }
+          cursor = olderCursor;
         }
-      })();
+        replaceMessages(pages.reverse().flat());
+        pagesLoadedRef.current = pages.length;
+        setState({ status: 'ready', olderCursor, error: null });
+      } catch (err) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        // The transcript is untouched (it is only replaced on success).
+        setState({ status: 'error', olderCursor: previousCursor, error: toError(err) });
+      } finally {
+        if (inFlightRef.current === controller) {
+          inFlightRef.current = null;
+        }
+      }
     },
     [begin, fetchPage, replaceMessages, setState],
   );

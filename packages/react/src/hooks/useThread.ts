@@ -13,11 +13,11 @@ import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
 import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
 import {
-  useThreadHistory,
+  useThreadHistoryManager,
   DEFAULT_THREAD_HISTORY_PAGE_SIZE,
   type ThreadHistory,
-} from './useThreadHistory';
-import { ThreadMessageSendError } from './ThreadMessageSendError';
+} from './useThreadHistoryManager';
+import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
 
 /** The partition an agent's entry points use when they don't set a `partition_key`. */
 const DEFAULT_PARTITION = 'default';
@@ -118,11 +118,15 @@ type ThreadStateCommon = {
     /** The shared, per-thread message store every `useThreadMessages` of the thread reads and writes. */
     messageStore: ThreadMessageStore;
     /**
-     * Register a history consumer (a mounted `useThreadMessages`). The first registration opts the
-     * thread into its lazy latest-page load; `useThread` alone never fetches. Returns an unsubscribe
-     * (currently a no-op — the opt-in latch is monotonic).
+     * Register a history consumer (a mounted `useThreadMessages`), incrementing the consumer count. The
+     * first registration opts the thread into its lazy latest-page load; `useThread` alone never fetches.
+     * Pair every call with `unregisterHistoryConsumer` on unmount.
      */
-    registerHistorySubscriber: () => () => void;
+    registerHistoryConsumer: () => void;
+    /** Unregister a history consumer (a `useThreadMessages` unmounting), decrementing the count. */
+    unregisterHistoryConsumer: () => void;
+    /** Whether any `useThreadMessages` is currently registered as a history consumer. */
+    hasHistoryConsumer: boolean;
     /**
      * The thread's history paging, shared by every `useThreadMessages` so they don't fight. Nothing is
      * fetched until a `useThreadMessages` mounts.
@@ -349,18 +353,21 @@ export function useThread(
   const [textAgentTaskStatus, setTextAgentTaskStatus] = React.useState<string | null>(null);
   const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
 
-  // History is lazy: it loads only once a `useThreadMessages` mounts and registers as a consumer. A
-  // monotonic latch (set once, never reset) is all that gate needs, and it keeps the single load path in
-  // useThreadHistory free of a "last consumer left" cancellation edge.
-  const [hasHistoryConsumer, setHasHistoryConsumer] = React.useState(false);
-  const registerHistorySubscriber = React.useCallback(() => {
-    setHasHistoryConsumer(true);
-    return () => {};
+  // History is lazy: it loads only once a `useThreadMessages` mounts and registers as a consumer. Track
+  // the live consumer count by reference so history is "wanted" exactly while at least one is mounted;
+  // `hasHistoryConsumer` (count > 0) is what gates the load path.
+  const [historyConsumerCount, setHistoryConsumerCount] = React.useState(0);
+  const registerHistoryConsumer = React.useCallback(() => {
+    setHistoryConsumerCount((count) => count + 1);
   }, []);
+  const unregisterHistoryConsumer = React.useCallback(() => {
+    setHistoryConsumerCount((count) => count - 1);
+  }, []);
+  const hasHistoryConsumer = React.useMemo(() => historyConsumerCount > 0, [historyConsumerCount]);
 
   // History paging, shared by every `useThreadMessages`. It also owns the transcript's lifecycle across
   // thread switches (a switch drops the previous thread's messages).
-  const history = useThreadHistory({
+  const history = useThreadHistoryManager({
     threadId: currentThreadId,
     getTransport,
     messageStore,
@@ -417,7 +424,12 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(ThreadError.aborted('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    clearQueuedSends(new ThreadMessageSendError('thread-switched', 'The thread was switched.'));
+    clearQueuedSends(
+      new ThreadMessageSendError(
+        ThreadMessageSendErrorReason.ThreadSwitched,
+        'The thread was switched.',
+      ),
+    );
     // `isPromotion` changing alone re-runs this, but the fetch is unchanged, so it returns early: only a
     // change of conversation is navigation. `clearQueuedSends` is stable.
   }, [tokenSourceFetch, isPromotion, clearQueuedSends]);
@@ -441,7 +453,9 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
-      registerHistorySubscriber,
+      registerHistoryConsumer,
+      unregisterHistoryConsumer,
+      hasHistoryConsumer,
       history,
       textAgentState,
       setTextAgentState,
@@ -456,7 +470,9 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
-      registerHistorySubscriber,
+      registerHistoryConsumer,
+      unregisterHistoryConsumer,
+      hasHistoryConsumer,
       history,
       textAgentState,
       textAgentTaskStatus,

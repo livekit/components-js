@@ -52,7 +52,9 @@ function useFakeThread(
       tokenSource: {},
       getTransport: async () => textTransport,
       messageStore,
-      registerHistorySubscriber: () => () => {},
+      registerHistoryConsumer: () => {},
+      unregisterHistoryConsumer: () => {},
+      hasHistoryConsumer: false,
       getThreadActionSignal: () => actionController.signal,
       textAgentState,
       setTextAgentState,
@@ -177,7 +179,7 @@ describe('useThreadMessages', () => {
     await act(async () => {
       await expect(result.current.messages.send('hi')).rejects.toMatchObject({
         name: 'ThreadMessageSendError',
-        reason: 'failed',
+        reasonName: 'Failed',
       });
     });
     await waitFor(() =>
@@ -207,7 +209,7 @@ describe('useThreadMessages', () => {
     await act(async () => {
       await expect(result.current.messages.send('hi')).rejects.toMatchObject({
         name: 'ThreadMessageSendError',
-        reason: 'failed',
+        reasonName: 'Failed',
         message: 'The thread has expired.',
         cause: { message: 'The thread has expired.' },
       });
@@ -406,7 +408,7 @@ describe('useThreadMessages send queue', () => {
     // Attach the rejection expectation before discarding, so the rejection is handled.
     const rejection = expect(bPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'discarded',
+      reasonName: 'Discarded',
     });
     act(() => {
       result.current.discardQueuedSend(id);
@@ -447,7 +449,7 @@ describe('useThreadMessages send queue', () => {
     // Abort A → it rejects, and the queue advances to B (which is now sent).
     const aRejection = expect(aPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
     });
     await act(async () => {
       controllerA.abort(new Error('user canceled'));
@@ -492,7 +494,7 @@ describe('useThreadMessages send queue', () => {
     // Abort B while it is still queued → B is dropped and rejects; the queue keeps C.
     const bRejection = expect(bPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
     });
     act(() => {
       controllerB.abort();
@@ -563,7 +565,7 @@ describe('useThreadMessages send queue', () => {
     // Cancel before any task state → the message is rolled back, transcript is empty again.
     const rejection = expect(sendPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
     });
     await act(async () => {
       controller.abort();
@@ -596,7 +598,7 @@ describe('useThreadMessages send queue', () => {
     // the agent logged the turn in its own history).
     const rejection = expect(sendPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
     });
     await act(async () => {
       controller.abort();
@@ -628,7 +630,7 @@ describe('useThreadMessages send queue', () => {
     // Aborting the thread action signal (as a thread switch would) cancels the in-flight send.
     const rejection = expect(sendPromise).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'thread-switched',
+      reasonName: 'ThreadSwitched',
     });
     await act(async () => {
       threadController.abort(new Error('The thread was switched.'));
@@ -700,7 +702,7 @@ describe('useThreadMessages cancel reporting', () => {
 
     const rejection = expect(p).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
       accepted: true,
     });
     await act(async () => {
@@ -728,7 +730,7 @@ describe('useThreadMessages cancel reporting', () => {
 
     const rejection = expect(p).rejects.toMatchObject({
       name: 'ThreadMessageSendError',
-      reason: 'canceled',
+      reasonName: 'Canceled',
       accepted: false,
     });
     await act(async () => {

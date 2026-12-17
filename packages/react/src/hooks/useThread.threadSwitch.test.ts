@@ -147,7 +147,7 @@ describe('useThread thread switching', () => {
       sending = result.current.chat.send('hi');
       queued = result.current.chat.send('and another thing');
     });
-    const switched = { name: 'ThreadMessageSendError', reason: 'thread-switched' };
+    const switched = { name: 'ThreadMessageSendError', reasonName: 'ThreadSwitched' };
     const sendingRejection = expect(sending).rejects.toMatchObject(switched);
     const queuedRejection = expect(queued).rejects.toMatchObject(switched);
     await waitFor(() => expect(agent.push).toBeDefined());

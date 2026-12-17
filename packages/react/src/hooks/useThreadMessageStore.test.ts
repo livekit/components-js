@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useThreadMessageStore, MessagesEvent } from './useThreadMessageStore';
-import { ThreadMessageSendError } from './ThreadMessageSendError';
+import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
 import type { ThreadMessage } from '../thread-client/thread-message';
 
 /** A minimal live text message carrying its text as its payload. */
@@ -223,11 +223,13 @@ describe('useThreadMessageStore', () => {
   test('clearQueuedSends rejects and removes every queued send', async () => {
     const { result } = renderHook(() => useThreadMessageStore());
 
+    const cancelError = () =>
+      new ThreadMessageSendError(ThreadMessageSendErrorReason.Canceled, 'canceled');
     let p1!: Promise<unknown>;
     let p2!: Promise<unknown>;
     act(() => {
-      p1 = result.current.enqueueSend('a').internal.completionFuture.promise;
-      p2 = result.current.enqueueSend('b').internal.completionFuture.promise;
+      p1 = result.current.enqueueSend('a', undefined, cancelError).internal.completionFuture.promise;
+      p2 = result.current.enqueueSend('b', undefined, cancelError).internal.completionFuture.promise;
     });
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['a', 'b']);
 
@@ -235,7 +237,10 @@ describe('useThreadMessageStore', () => {
     const r2 = expect(p2).rejects.toThrow(/switched/);
     act(() =>
       result.current.clearQueuedSends(
-        new ThreadMessageSendError('thread-switched', 'The thread was switched.'),
+        new ThreadMessageSendError(
+          ThreadMessageSendErrorReason.ThreadSwitched,
+          'The thread was switched.',
+        ),
       ),
     );
     await r1;

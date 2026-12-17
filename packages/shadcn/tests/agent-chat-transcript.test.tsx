@@ -585,6 +585,38 @@ describe('AgentChatTranscript new message announcements', () => {
     expect(region(container)).toHaveTextContent(/^Agent: See the docs\.$/);
   });
 
+  it("doesn't wait for brackets that close", () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'Pick [a] or [b].')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent('Agent: Pick [a] or [b].');
+  });
+
+  // These took seconds each when a regex retried from every `[`
+  it.each([
+    ['many brackets', '['.repeat(50_000) + ']'],
+    ['many unfinished links', '[a]('.repeat(50_000)],
+  ])('announces a message with %s quickly', { timeout: 1000 }, (_, message) => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[agentMessage('a', message)]} />);
+    act(() => vi.advanceTimersByTime(4000));
+    expect(region(container)).toHaveTextContent(`Agent: ${message}`);
+  });
+
+  it('reads a link whose URL has parentheses', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(
+      <AgentChatTranscript
+        messages={[agentMessage('a', 'See [Foo](https://example.com/Foo_(bar)).')]}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(1000));
+    expect(region(container)).toHaveTextContent(/^Agent: See Foo\.$/);
+  });
+
   it('announces an unfinished link after waiting a while', () => {
     const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
 

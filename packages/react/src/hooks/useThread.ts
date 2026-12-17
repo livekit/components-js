@@ -11,6 +11,16 @@ import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { useEvents } from './useEvents';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
+import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
+import {
+  useThreadHistory,
+  DEFAULT_THREAD_HISTORY_PAGE_SIZE,
+  type ThreadHistory,
+} from './useThreadHistory';
+import { ThreadMessageSendError } from './ThreadMessageSendError';
+
+/** The partition an agent's entry points use when they don't set a `partition_key`. */
+const DEFAULT_PARTITION = 'default';
 
 /** @beta */
 export enum ThreadEvent {
@@ -63,6 +73,15 @@ export type ThreadCallbacks = {
 };
 
 /**
+ * The agent's text-turn lifecycle for the current send, driven by `useThreadMessages().send()`:
+ * `idle` between turns, then `task-submitted` → `task-working`, and `task-input-required` when the
+ * agent asks for more input.
+ * @beta
+ */
+export type ThreadTextAgentState =
+  'idle' | 'task-submitted' | 'task-working' | 'task-input-required';
+
+/**
  * The thread's readiness lifecycle. A thread has no persistent socket (text is request/response per
  * turn), so this is not a connection state:
  *   - `loading`: the initial credentials are being fetched and decoded for the thread id (`useThread`
@@ -96,6 +115,31 @@ type ThreadStateCommon = {
      * `a2aTransport`, which is null during that window.
      */
     getTransport: () => Promise<A2ATransport>;
+    /** The shared, per-thread message store every `useThreadMessages` of the thread reads and writes. */
+    messageStore: ThreadMessageStore;
+    /**
+     * Register a history consumer (a mounted `useThreadMessages`). The first registration opts the
+     * thread into its lazy latest-page load; `useThread` alone never fetches. Returns an unsubscribe
+     * (currently a no-op — the opt-in latch is monotonic).
+     */
+    registerHistorySubscriber: () => () => void;
+    /**
+     * The thread's history paging, shared by every `useThreadMessages` so they don't fight. Nothing is
+     * fetched until a `useThreadMessages` mounts.
+     */
+    history: ThreadHistory;
+    /** The shared text-turn lifecycle, driven by `useThreadMessages().send()`. */
+    textAgentState: ThreadTextAgentState;
+    setTextAgentState: (state: ThreadTextAgentState) => void;
+    /**
+     * What the agent last said it's doing on the current text turn (a `working` status update, such as
+     * "Checking the calendar."), or null. Cleared once the answer starts and when the turn ends.
+     */
+    textAgentTaskStatus: string | null;
+    setTextAgentTaskStatus: (status: string | null) => void;
+    /** The reason the last text turn failed, or null. Cleared at the start of the next send. */
+    textAgentFailureReason: string | null;
+    setTextAgentFailureReason: (reason: string | null) => void;
   };
 };
 
@@ -150,6 +194,20 @@ type UseThreadCommonOptions = {
    * to send text; a voice-only thread can leave it out.
    */
   textEndpoint?: string;
+
+  /** How thread history is fetched. Shared by every `useThreadMessages` of the thread. */
+  history?: {
+    /**
+     * Items fetched per page: the latest page first, then older pages on demand. Defaults to 100;
+     * 0 disables history fetching. Every item kind counts (text, tool calls, handoffs, …).
+     */
+    pageSize?: number;
+    /**
+     * The partition of the thread that history is read from: the `partition_key` of the agent's text
+     * endpoint. Defaults to `'default'`, the agent's own default; `null` reads every partition.
+     */
+    partition?: string | null;
+  };
 };
 
 /**
@@ -191,16 +249,22 @@ export function useThread(
   tokenSource: TokenSourceConfigurable | TokenSourceFixed,
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
-  // `textEndpoint` is a thread concern; strip it so it never reaches the token fetch options (a token
-  // source refuses unknown ones). `threadId` is intentionally left in `unstableRestOptions`: for a
-  // configurable source it is a valid `TokenSourceFetchOptions` key and flows to the fetch so the
-  // minted token carries the thread.
-  const { textEndpoint, ...unstableRestOptions } = options;
+  // `textEndpoint`/`history` are thread concerns; strip them so they never reach the token fetch
+  // options (a token source refuses unknown ones). `threadId` is intentionally left in
+  // `unstableRestOptions`: for a configurable source it is a valid `TokenSourceFetchOptions` key and
+  // flows to the fetch so the minted token carries the thread.
+  const { textEndpoint, history: historyOptions, ...unstableRestOptions } = options;
+  const historyPartition =
+    historyOptions?.partition === undefined ? DEFAULT_PARTITION : historyOptions.partition;
+  const historyPageSize = historyOptions?.pageSize ?? DEFAULT_THREAD_HISTORY_PAGE_SIZE;
 
   // The thread id is null until it is established: resolved by decoding the issued token on mount (see
   // the transport build below), or — for a configurable source that created a new thread — assigned by
   // the transport on the first message. The public surface exposes `string | null`.
   const [threadId, setThreadId] = React.useState<string | null>(null);
+
+  // The shared, per-thread message store every `useThreadMessages` reads and writes.
+  const messageStore = useThreadMessageStore();
 
   // A per-thread "action" abort controller. A thread action (such as a send) ties its signal to this
   // one, so switching threads can cancel the old thread's in-flight action by aborting it. The reset
@@ -279,14 +343,45 @@ export function useThread(
     }
   }
 
+  // The shared text-turn lifecycle, driven by `useThreadMessages().send()`, plus the task status and
+  // failure reason a turn can set. Kept here so every `useThreadMessages` of the thread sees the same.
+  const [textAgentState, setTextAgentState] = React.useState<ThreadTextAgentState>('idle');
+  const [textAgentTaskStatus, setTextAgentTaskStatus] = React.useState<string | null>(null);
+  const [textAgentFailureReason, setTextAgentFailureReason] = React.useState<string | null>(null);
+
+  // History is lazy: it loads only once a `useThreadMessages` mounts and registers as a consumer. A
+  // monotonic latch (set once, never reset) is all that gate needs, and it keeps the single load path in
+  // useThreadHistory free of a "last consumer left" cancellation edge.
+  const [hasHistoryConsumer, setHasHistoryConsumer] = React.useState(false);
+  const registerHistorySubscriber = React.useCallback(() => {
+    setHasHistoryConsumer(true);
+    return () => {};
+  }, []);
+
+  // History paging, shared by every `useThreadMessages`. It also owns the transcript's lifecycle across
+  // thread switches (a switch drops the previous thread's messages).
+  const history = useThreadHistory({
+    threadId: currentThreadId,
+    getTransport,
+    messageStore,
+    pageSize: historyPageSize,
+    // A thread's items are keyed by partition (the endpoint's `partition_key`), not by the dispatch
+    // `agentName`: the frontdesk example's `dentist` agent writes partition `frontend`.
+    partition: historyPartition,
+    enabled: hasHistoryConsumer,
+  });
+  const { onThreadStarted } = history;
+
   useEvents(
     a2aTransport,
     'threadStarted',
     (newThreadId: string) => {
+      // The first send created this thread, so there is no older history to fetch.
+      onThreadStarted(newThreadId);
       setThreadId(newThreadId);
       emitter.emit(ThreadEvent.ThreadStarted, newThreadId);
     },
-    [emitter],
+    [emitter, onThreadStarted],
   );
 
   // A fixed token source with no thread baked in can't resolve a thread, and — unlike a configurable
@@ -310,6 +405,7 @@ export function useThread(
   // happens on the initial mount (nothing to cancel yet).
   // Compares the fetch each setup saw rather than counting setups: StrictMode replays the effect with
   // the same fetch, which is not navigation.
+  const { clearQueuedSends } = messageStore;
   const actionTokenSourceFetchRef = React.useRef(tokenSourceFetch);
   React.useEffect(() => {
     if (actionTokenSourceFetchRef.current === tokenSourceFetch) {
@@ -321,9 +417,10 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(ThreadError.aborted('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
+    clearQueuedSends(new ThreadMessageSendError('thread-switched', 'The thread was switched.'));
     // `isPromotion` changing alone re-runs this, but the fetch is unchanged, so it returns early: only a
-    // change of conversation is navigation.
-  }, [tokenSourceFetch, isPromotion]);
+    // change of conversation is navigation. `clearQueuedSends` is stable.
+  }, [tokenSourceFetch, isPromotion, clearQueuedSends]);
 
   // Cancel any pending action when the thread unmounts: nothing is left to receive its result. A fresh
   // controller is handed out in case the component comes back (StrictMode's effect replay tears down
@@ -343,8 +440,28 @@ export function useThread(
       tokenSource,
       getThreadActionSignal,
       getTransport,
+      messageStore,
+      registerHistorySubscriber,
+      history,
+      textAgentState,
+      setTextAgentState,
+      textAgentTaskStatus,
+      setTextAgentTaskStatus,
+      textAgentFailureReason,
+      setTextAgentFailureReason,
     }),
-    [emitter, tokenSource, getThreadActionSignal, getTransport],
+    [
+      emitter,
+      tokenSource,
+      getThreadActionSignal,
+      getTransport,
+      messageStore,
+      registerHistorySubscriber,
+      history,
+      textAgentState,
+      textAgentTaskStatus,
+      textAgentFailureReason,
+    ],
   );
 
   const result = React.useMemo((): UseThreadReturn => {

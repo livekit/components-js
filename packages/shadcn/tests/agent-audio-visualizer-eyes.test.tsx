@@ -15,7 +15,11 @@ import {
 
 vi.mock('@livekit/components-react', async () => {
   const actual = await vi.importActual('@livekit/components-react');
-  return { ...actual, useTrackVolume: vi.fn(() => 0) };
+  return {
+    ...actual,
+    useTrackVolume: vi.fn(() => 0),
+    useMultibandTrackVolume: vi.fn(() => []),
+  };
 });
 
 describe('AgentAudioVisualizerEyes', () => {

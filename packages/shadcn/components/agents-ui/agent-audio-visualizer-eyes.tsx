@@ -37,6 +37,7 @@ import {
   type MouthPose,
   type Viseme,
   VISEME_SHAPES,
+  clamp,
   useAgentAudioVisualizerEyes,
   useTrackVisemes,
 } from '@/hooks/agents-ui/use-agent-audio-visualizer-eyes';
@@ -85,7 +86,6 @@ export interface AgentAudioVisualizerEyesControls {
 type Point = [number, number];
 
 const f2 = (n: number) => n.toFixed(2);
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function circlePath(cx: number, cy: number, r: number) {
   return `M${f2(cx - r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2 * r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2 * r)} 0Z`;
@@ -602,8 +602,6 @@ export function AgentAudioVisualizerEyes({
   const measured = useTrackVolume(audioTrack as TrackReference);
   const rawLevel = volume ?? (audioTrack ? Math.min(1, measured * volumeGain) : undefined);
   const level = rawLevel === undefined ? undefined : voiceForMotion(0, rawLevel, motion);
-  const heard = useTrackVisemes(lipSync ? audioTrack : undefined);
-  const shownViseme = motion === 'still' ? null : viseme === undefined ? heard : viseme;
 
   const baseEye = useMemo(() => restingEye(eyeShape, eyeSize), [eyeShape, eyeSize]);
   const {
@@ -692,7 +690,8 @@ export function AgentAudioVisualizerEyes({
             pulse={pulse}
             turn={turnAmount}
             level={level}
-            viseme={shownViseme}
+            viseme={viseme}
+            lipSyncTrack={lipSync ? audioTrack : undefined}
             motion={motion}
             eyeGap={eyeGap}
             friendliness={friendliness}
@@ -775,7 +774,8 @@ interface FaceProps {
   pulse: EyesPulse;
   turn: number;
   level: number | undefined;
-  viseme: Viseme | null;
+  viseme: Viseme | null | undefined;
+  lipSyncTrack: AgentAudioVisualizerEyesProps['audioTrack'];
   motion: AgentMotion;
   eyeGap: AgentEyesEyeGap;
   friendliness: AgentEyesFriendliness;
@@ -798,6 +798,7 @@ function Face({
   turn,
   level,
   viseme,
+  lipSyncTrack,
   motion,
   eyeGap: gapName,
   friendliness,
@@ -879,6 +880,7 @@ function Face({
                   gazeScale={gazeScale}
                   level={level}
                   viseme={viseme}
+                  lipSyncTrack={lipSyncTrack}
                   motion={motion}
                   gaze={gaze}
                   pulse={pulse}
@@ -1188,7 +1190,10 @@ interface MouthProps {
   speaking: boolean;
   gazeScale: number;
   level: number | undefined;
-  viseme: Viseme | null;
+  /** An explicit viseme; `undefined` falls back to the one heard on `lipSyncTrack`. */
+  viseme: Viseme | null | undefined;
+  /** The track to guess visemes from, or `undefined` when lip sync is off. */
+  lipSyncTrack: AgentAudioVisualizerEyesProps['audioTrack'];
   motion: AgentMotion;
   gaze: EyesGaze;
   pulse: EyesPulse;
@@ -1208,6 +1213,7 @@ function Mouth({
   gazeScale,
   level,
   viseme,
+  lipSyncTrack,
   motion,
   gaze,
   pulse,
@@ -1243,7 +1249,10 @@ function Mouth({
   }, [talking, hasAudio, level, pulse.sy, talk]);
 
   // The shape of the sound being made, on quick springs: speech changes shape several times a second
-  const sound = talking && viseme ? VISEME_SHAPES[viseme] : null;
+  // Lip sync lives here, so its analyser runs only with a mouth and only the mouth re-renders
+  const heard = useTrackVisemes(lipSyncTrack);
+  const shown = viseme === undefined ? heard : viseme;
+  const sound = talking && shown ? VISEME_SHAPES[shown] : null;
   const soundOn = useSpringTo(sound ? 1 : 0, VISEME_SPRING);
   const soundOpen = useSpringTo(sound?.open ?? 0, VISEME_SPRING);
   const soundWidth = useSpringTo(sound?.width ?? 1, VISEME_SPRING);

@@ -12,13 +12,13 @@ import { type LocalAudioTrack, type RemoteAudioTrack } from 'livekit-client';
 import {
   type AgentMood,
   type AgentState,
-  type TrackReference,
   type TrackReferenceOrPlaceholder,
+  useMultibandTrackVolume,
 } from '@livekit/components-react';
 import {
   type AgentMotion,
-  CALM_STEP_FACTOR,
   CALM_VOICE_SHARE,
+  stepIntervalForMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
 
 // ---------------------------------------------------------------------------
@@ -374,7 +374,8 @@ export function resolveExpression(
 // Gaze
 // ---------------------------------------------------------------------------
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** Limits `v` to `lo` … `hi`. */
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** How long after the pointer stops that the eyes go back to wandering, in ms. */
 const POINTER_IDLE_MS = 3500;
@@ -549,7 +550,7 @@ function useGaze({
         push(target);
       }
       const wait = (1200 + Math.random() * 2600) / Math.min(Math.max(0.15, wander), 2);
-      timer = setTimeout(tick, motion === 'calm' ? wait * CALM_STEP_FACTOR : wait);
+      timer = setTimeout(tick, stepIntervalForMotion(wait, motion) ?? wait);
     };
     timer = setTimeout(tick, 600);
     return () => clearTimeout(timer);
@@ -680,10 +681,10 @@ function usePulse(pulse: Pulse, level: number | undefined, motion: AgentMotion):
     const controls = [animate(sy, 1, settle), animate(bob, 0, settle), animate(scan, 0, settle)];
     if (motion === 'still') return () => controls.forEach((c) => c.stop());
 
-    const slow = motion === 'calm' ? CALM_STEP_FACTOR : 1;
+    const slow = (seconds: number) => stepIntervalForMotion(seconds, motion) ?? seconds;
     const loop = (duration: number, ease: 'easeInOut' | 'easeOut', repeatDelay = 0) => ({
-      duration: duration * slow,
-      repeatDelay: repeatDelay * slow,
+      duration: slow(duration),
+      repeatDelay: slow(repeatDelay),
       repeat: Infinity,
       ease,
       delay: 0.35,
@@ -898,23 +899,38 @@ interface SpectrumBands {
   high: number;
 }
 
-function spectrumBands(analyser: AnalyserNode, data: Uint8Array<ArrayBuffer>): SpectrumBands {
-  analyser.getByteFrequencyData(data);
-  const hz = analyser.context.sampleRate / analyser.fftSize;
+/**
+ * The analyser's view of speech: 0 … 6 kHz in twelve 500 Hz bands. `loPass` and `hiPass` are bin
+ * indexes; at 48 kHz a 1024-point FFT has 47 Hz bins, so bins 1 … 128 skip DC and end near 6 kHz.
+ */
+const VISEME_BANDS = {
+  bands: 12,
+  loPass: 1,
+  hiPass: 129,
+  analyserOptions: { fftSize: 1024, smoothingTimeConstant: 0.5 },
+};
+/** Bands below 500 Hz, and below 2 kHz. */
+const LOW_BANDS = 1;
+const MID_BANDS = 4;
+
+/**
+ * Splits the bands into low, mid and high shares. The hook's values are `sqrt` of the level over
+ * -100 … -10 dB; squaring back to the -100 … -30 dB byte scale keeps the thresholds below in the
+ * analyser's usual units.
+ */
+function spectrumBands(bands: number[]): SpectrumBands {
   let low = 0;
   let mid = 0;
   let high = 0;
-  const top = Math.min(data.length, Math.ceil(6000 / hz));
-  for (let i = 1; i < top; i++) {
-    const energy = (data[i] / 255) ** 2;
-    const frequency = i * hz;
-    if (frequency < 500) low += energy;
-    else if (frequency < 2000) mid += energy;
+  bands.forEach((value, i) => {
+    const energy = Math.min(1, (value * value) / 0.7) ** 2;
+    if (i < LOW_BANDS) low += energy;
+    else if (i < MID_BANDS) mid += energy;
     else high += energy;
-  }
+  });
   const total = low + mid + high;
   if (total === 0) return { level: 0, low: 0, mid: 0, high: 0 };
-  const level = Math.min(1, Math.sqrt(total / top) * 3.2);
+  const level = Math.min(1, Math.sqrt(total / bands.length) * 3.2);
   return { level, low: low / total, mid: mid / total, high: high / total };
 }
 
@@ -934,14 +950,6 @@ function visemeFromSpectrum(bands: SpectrumBands): Viseme {
 /** The least time a viseme guessed from sound stays, so the mouth doesn't flicker, in ms. */
 const VISEME_HOLD_MS = 70;
 
-function mediaTrackOf(
-  track: LocalAudioTrack | RemoteAudioTrack | TrackReferenceOrPlaceholder | undefined,
-): MediaStreamTrack | undefined {
-  if (!track) return undefined;
-  if ('mediaStreamTrack' in track) return track.mediaStreamTrack;
-  return (track as TrackReference).publication?.track?.mediaStreamTrack;
-}
-
 /**
  * Guesses visemes from an audio track's spectrum as it plays, for mouth shapes when all you have
  * is the sound. Returns `null` while there is no track.
@@ -949,49 +957,17 @@ function mediaTrackOf(
 export function useTrackVisemes(
   track: LocalAudioTrack | RemoteAudioTrack | TrackReferenceOrPlaceholder | undefined,
 ): Viseme | null {
+  const bands = useMultibandTrackVolume(track, VISEME_BANDS);
   const [viseme, setViseme] = useState<Viseme | null>(null);
-  const media = mediaTrackOf(track);
+  const heldSince = useRef(0);
 
   useEffect(() => {
-    if (!media || typeof AudioContext === 'undefined') return;
-    const context = new AudioContext();
-    // A context made before any user gesture starts suspended and hears nothing; resume it now, and
-    // again on the next gesture if the browser refuses
-    const resume = () => {
-      if (context.state === 'suspended') context.resume().catch(() => {});
-    };
-    resume();
-    window.addEventListener('pointerdown', resume);
-    window.addEventListener('keydown', resume);
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.5;
-    const source = context.createMediaStreamSource(new MediaStream([media]));
-    source.connect(analyser);
-    const data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-    let frame = 0;
-    let heldSince = 0;
-    let current: Viseme | null = null;
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
-      if (now - heldSince < VISEME_HOLD_MS) return;
-      const next = visemeFromSpectrum(spectrumBands(analyser, data));
-      if (next !== current) {
-        current = next;
-        heldSince = now;
-        setViseme(next);
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('pointerdown', resume);
-      window.removeEventListener('keydown', resume);
-      source.disconnect();
-      void context.close();
-      setViseme(null);
-    };
-  }, [media]);
+    const next = visemeFromSpectrum(spectrumBands(bands));
+    const now = performance.now();
+    if (next === viseme || now - heldSince.current < VISEME_HOLD_MS) return;
+    heldSince.current = now;
+    setViseme(next);
+  }, [bands, viseme]);
 
-  return media ? viseme : null;
+  return track ? viseme : null;
 }

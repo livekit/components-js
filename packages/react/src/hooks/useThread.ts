@@ -97,15 +97,6 @@ type UseThreadCommonOptions = {
    * to send text; a voice-only thread can leave it out.
    */
   textEndpoint?: string;
-
-  /**
-   * TEMPORARY: route the thread's A2A text requests through a cors-anywhere-style CORS proxy, so they
-   * work from a browser before the endpoint sends CORS headers itself. Each request url becomes
-   * `${corsProxy}/<original url>` (e.g. `https://cors-anywhere.herokuapp.com/https://.../v1/...`). It
-   * does not affect voice (livekit-client's own requests) or the token fetch. Remove this option once
-   * CORS lands server-side.
-   */
-  corsProxy?: string;
 };
 
 /**
@@ -146,11 +137,11 @@ export function useThread(
   tokenSource: TokenSourceConfigurable | TokenSourceFixed,
   options: UseThreadConfigurableOptions | UseThreadFixedOptions = {},
 ): UseThreadReturn {
-  // `textEndpoint`/`corsProxy` are thread concerns; strip them so they never reach the token fetch
-  // options (a token source refuses unknown ones). `threadId` is intentionally left in
-  // `unstableRestOptions`: for a configurable source it is a valid `TokenSourceFetchOptions` key and
-  // flows to the fetch so the minted token carries the thread.
-  const { textEndpoint, corsProxy, ...unstableRestOptions } = options;
+  // `textEndpoint` is a thread concern; strip it so it never reaches the token fetch options (a token
+  // source refuses unknown ones). `threadId` is intentionally left in `unstableRestOptions`: for a
+  // configurable source it is a valid `TokenSourceFetchOptions` key and flows to the fetch so the
+  // minted token carries the thread.
+  const { textEndpoint, ...unstableRestOptions } = options;
 
   // The thread id is null until it is established: resolved by decoding the issued token on mount (see
   // the decode effect below), or — for a configurable source that created a new thread — assigned by
@@ -209,7 +200,6 @@ export function useThread(
   const { a2aTransport, getTransport } = useA2ATransport(tokenSourceFetch, {
     endpoint: textEndpoint,
     threadId: requestedThreadId,
-    corsProxy,
   });
 
   useEvents(

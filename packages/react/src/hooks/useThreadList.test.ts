@@ -161,7 +161,7 @@ describe('useThreadList', () => {
     act(() => result.current.optimisticPrepend('tnew'));
     // The stub appears at the top immediately (id only).
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1', 't2']);
-    expect(result.current.threads[0].lastActive).toBeUndefined();
+    expect(result.current.threads[0].lastActive).toBeNull();
 
     // Its details come from the list's first page, which the list's token can read; it doesn't
     // ask for the one thread, which that token can't.
@@ -181,7 +181,7 @@ describe('useThreadList', () => {
     await waitFor(() => expect(api).toHaveLength(1));
     await act(async () => {});
     expect(result.current.threads).toEqual([
-      { threadId: 'tmissing' },
+      expect.objectContaining({ threadId: 'tmissing' }),
       expect.objectContaining({ threadId: 't1' }),
       expect.objectContaining({ threadId: 't2' }),
     ]);
@@ -199,18 +199,5 @@ describe('useThreadList', () => {
     // Nothing was fetched for an already-listed thread.
     await act(async () => {});
     expect(requests).toHaveLength(0);
-  });
-
-  test('routes the list request through a CORS proxy when configured', async () => {
-    const requests = mockThreadsApi(2);
-    const source = identitySource('user-1');
-    const { result } = renderHook(() =>
-      useThreadList(source, { pageSize: 2, corsProxy: 'https://cors-anywhere.herokuapp.com/' }),
-    );
-
-    await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(requests[0].href).toMatch(
-      /^https:\/\/cors-anywhere\.herokuapp\.com\/https:\/\/beta-api\.livekit\.cloud\/v0\/projects\/p_\/threads/,
-    );
   });
 });

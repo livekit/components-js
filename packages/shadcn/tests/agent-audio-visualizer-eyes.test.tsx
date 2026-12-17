@@ -1,6 +1,6 @@
 import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import {
   AgentAudioVisualizerEyes,
   type AgentAudioVisualizerEyesControls,
@@ -8,6 +8,7 @@ import {
 import {
   BASE_EYE,
   resolveExpression,
+  useTransientMood,
   visemeInWord,
   wordVisemes,
 } from '@/hooks/agents-ui/use-agent-audio-visualizer-eyes';
@@ -56,6 +57,11 @@ describe('AgentAudioVisualizerEyes', () => {
     render(<AgentAudioVisualizerEyes state="listening" />);
     const visualizer = screen.getByRole('img', { name: 'Agent listening' });
     expect(visualizer).not.toHaveAttribute('data-lk-mood');
+  });
+
+  it('keeps a color from style when no color prop is given', () => {
+    render(<AgentAudioVisualizerEyes style={{ color: '#123456' }} data-testid="eyes" />);
+    expect(screen.getByTestId('eyes')).toHaveStyle({ color: 'rgb(18, 52, 86)' });
   });
 
   it('applies color style from color prop', () => {
@@ -141,6 +147,42 @@ describe('resolveExpression', () => {
     // Listening widens the default eye from 50 × 92 to 54 × 102; a round eye grows by the same share
     expect(expression.left.w).toBeCloseTo(54);
     expect(expression.left.h).toBeCloseTo(50 * (102 / 92));
+  });
+});
+
+describe('useTransientMood', () => {
+  it('shows a mood that lasts across turns on each turn', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(
+        ({ state }: { state: 'speaking' | 'listening' }) => useTransientMood('happy', state, 1000),
+        { initialProps: { state: 'speaking' as 'speaking' | 'listening' } },
+      );
+      expect(result.current).toBe('happy');
+      rerender({ state: 'listening' });
+      act(() => vi.advanceTimersByTime(1000));
+      expect(result.current).toBeNull();
+      rerender({ state: 'speaking' });
+      expect(result.current).toBe('happy');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('relaxes a mood that arrives outside speech', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, rerender } = renderHook(
+        ({ mood }: { mood: 'sad' | null }) => useTransientMood(mood, 'listening', 1000),
+        { initialProps: { mood: null as 'sad' | null } },
+      );
+      rerender({ mood: 'sad' });
+      expect(result.current).toBe('sad');
+      act(() => vi.advanceTimersByTime(1000));
+      expect(result.current).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

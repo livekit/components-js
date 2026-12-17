@@ -281,6 +281,11 @@ const SOCKET_COLOR = '#ffffff';
 const PUPIL_COLOR = '#0b0b0f';
 /** The catchlight's color. */
 const CATCHLIGHT_COLOR = '#ffffff';
+/**
+ * Half the side of each eye's mask, in face units. Covers the largest eyeball: a large tall eye in
+ * its biggest mood, stretched by loud speech and padded out by its socket.
+ */
+const MASK_HALF = 200;
 
 function restingEye(shape: AgentEyesEyeShape, size: AgentEyesFeatureSize): EyePose {
   const w = EYE_WIDTHS[size] ?? EYE_WIDTHS.m;
@@ -654,6 +659,7 @@ export function AgentAudioVisualizerEyes({
   const shownEyeColor =
     eyeColor ?? (sockets ? PUPIL_COLOR : solidBody ? 'var(--background)' : 'currentColor');
   const shownMouthColor = mouthColor ?? (solidBody ? 'var(--background)' : 'currentColor');
+  const rootStyle = color === undefined ? style : { ...style, color };
 
   return (
     <div
@@ -662,7 +668,7 @@ export function AgentAudioVisualizerEyes({
       data-lk-state={state}
       data-lk-mood={mood ?? undefined}
       className={cn(AgentAudioVisualizerEyesVariants({ size }), className)}
-      style={{ ...style, color }}
+      style={rootStyle}
       {...props}
     >
       <m.div ref={containerRef} className="absolute inset-0" style={{ scale, y }}>
@@ -1065,7 +1071,7 @@ function Eye({
       lightRef.current?.setAttribute('cx', f2(g.light.x));
       lightRef.current?.setAttribute('cy', f2(g.light.y));
       lightRef.current?.setAttribute('r', f2(g.light.r));
-      lidRef.current?.setAttribute('y', f2(g.lidY - 300));
+      lidRef.current?.setAttribute('y', f2(g.lidY - 2 * MASK_HALF));
       lidRef.current?.setAttribute('transform', `rotate(${f2(g.lidRotation)} 0 ${f2(g.lidY)})`);
       lowerRef.current?.setAttribute('cy', f2(g.lowerCy));
       lowerRef.current?.setAttribute('rx', f2(g.lowerRx));
@@ -1080,9 +1086,29 @@ function Eye({
 
   return (
     <g ref={groupRef} data-lk-eye={side}>
-      <mask id={id} maskUnits="userSpaceOnUse" x={-120} y={-120} width={240} height={240}>
-        <rect x={-120} y={-120} width={240} height={240} fill="white" />
-        <rect ref={lidRef} x={-150} y={-330} width={300} height={300} fill="black" />
+      <mask
+        id={id}
+        maskUnits="userSpaceOnUse"
+        x={-MASK_HALF}
+        y={-MASK_HALF}
+        width={2 * MASK_HALF}
+        height={2 * MASK_HALF}
+      >
+        <rect
+          x={-MASK_HALF}
+          y={-MASK_HALF}
+          width={2 * MASK_HALF}
+          height={2 * MASK_HALF}
+          fill="white"
+        />
+        <rect
+          ref={lidRef}
+          x={-2 * MASK_HALF}
+          y={-3 * MASK_HALF}
+          width={4 * MASK_HALF}
+          height={2 * MASK_HALF}
+          fill="black"
+        />
         <ellipse ref={lowerRef} cx={0} cy={80} rx={32} ry={24} fill="black" />
       </mask>
       {reflection && (
@@ -1098,12 +1124,18 @@ function Eye({
           <mask
             id={`${id}-shade`}
             maskUnits="userSpaceOnUse"
-            x={-120}
-            y={-120}
-            width={240}
-            height={240}
+            x={-MASK_HALF}
+            y={-MASK_HALF}
+            width={2 * MASK_HALF}
+            height={2 * MASK_HALF}
           >
-            <rect x={-120} y={-120} width={240} height={240} fill="white" />
+            <rect
+              x={-MASK_HALF}
+              y={-MASK_HALF}
+              width={2 * MASK_HALF}
+              height={2 * MASK_HALF}
+              fill="white"
+            />
             <path ref={shadeCutRef} d={placeholder} fill="black" />
           </mask>
           <filter id={`${id}-blur`} x="-20%" y="-20%" width="140%" height="140%">

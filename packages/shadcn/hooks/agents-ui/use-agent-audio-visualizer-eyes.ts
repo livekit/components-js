@@ -402,7 +402,7 @@ function gazeAt(el: HTMLElement, px: number, py: number, radius: number): Gaze {
   const rect = el.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  const r = Math.max(rect.width, 80) * radius;
+  const r = Math.max(rect.width, 80) * Math.max(radius, 0.05);
   return { x: Math.tanh((px - cx) / r), y: Math.tanh((py - cy) / r) };
 }
 
@@ -485,6 +485,9 @@ function useGaze({
     if (lookAt) {
       manual.current = null;
       push(lookAt);
+    } else if (!manual.current) {
+      // Released: go back to the pointer or the resting gaze rather than waiting for a glance
+      push(pointerFresh() && pointer.current ? towardPointer(pointer.current.gaze) : restingGaze());
     }
     // Only the coordinates matter, so an inline `{ x, y }` object doesn't re-run this
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -797,22 +800,23 @@ export function useTransientMood(
   state: AgentState | undefined,
   holdMs = 1200,
 ): AgentMood | null {
-  const [shown, setShown] = useState<AgentMood | null>(mood ?? null);
-  const [prevMood, setPrevMood] = useState(mood);
   const speaking = state === 'speaking';
+  const [shown, setShown] = useState<AgentMood | null>(mood ?? null);
+  const [prev, setPrev] = useState({ mood, speaking });
 
-  // A new mood always shows at once, since it can land just before the audio starts
-  if (mood !== prevMood) {
-    setPrevMood(mood);
-    if (mood) setShown(mood);
+  // A new mood shows at once, since it can land just before the audio starts, and a mood that
+  // lasts across turns shows again each time the agent starts speaking
+  if (mood !== prev.mood || speaking !== prev.speaking) {
+    setPrev({ mood, speaking });
+    if (mood && (mood !== prev.mood || speaking)) setShown(mood);
   }
 
-  // Once speech ends, hold briefly, then relax to neutral. Speech that resumes cancels the reset
+  // Outside speech, hold briefly, then relax to neutral. Speech that resumes cancels the reset
   useEffect(() => {
-    if (speaking) return;
+    if (speaking || !shown) return;
     const timer = setTimeout(() => setShown(null), holdMs);
     return () => clearTimeout(timer);
-  }, [speaking, holdMs]);
+  }, [speaking, shown, holdMs]);
 
   return shown;
 }
@@ -951,6 +955,14 @@ export function useTrackVisemes(
   useEffect(() => {
     if (!media || typeof AudioContext === 'undefined') return;
     const context = new AudioContext();
+    // A context made before any user gesture starts suspended and hears nothing; resume it now, and
+    // again on the next gesture if the browser refuses
+    const resume = () => {
+      if (context.state === 'suspended') context.resume().catch(() => {});
+    };
+    resume();
+    window.addEventListener('pointerdown', resume);
+    window.addEventListener('keydown', resume);
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.5;
@@ -973,6 +985,8 @@ export function useTrackVisemes(
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
+      window.removeEventListener('pointerdown', resume);
+      window.removeEventListener('keydown', resume);
       source.disconnect();
       void context.close();
       setViseme(null);

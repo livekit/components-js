@@ -12,12 +12,12 @@ import { useEvents } from './useEvents';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
 import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
+import { useThreadSendQueue, type ThreadSendQueue } from './useThreadSendQueue';
 import {
   useThreadHistoryManager,
   DEFAULT_THREAD_HISTORY_PAGE_SIZE,
   type ThreadHistory,
 } from './useThreadHistoryManager';
-import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
 
 /** The partition an agent's entry points use when they don't set a `partition_key`. */
 const DEFAULT_PARTITION = 'default';
@@ -117,6 +117,8 @@ type ThreadStateCommon = {
     getTransport: () => Promise<A2ATransport>;
     /** The shared, per-thread message store every `useThreadMessages` of the thread reads and writes. */
     messageStore: ThreadMessageStore;
+    /** The shared, per-thread send queue and pipeline every `useThreadMessages` of the thread drains. */
+    sendQueue: ThreadSendQueue;
     /**
      * Register a history consumer (a mounted `useThreadMessages`), incrementing the consumer count. The
      * first registration opts the thread into its lazy latest-page load; `useThread` alone never fetches.
@@ -270,6 +272,9 @@ export function useThread(
   // The shared, per-thread message store every `useThreadMessages` reads and writes.
   const messageStore = useThreadMessageStore();
 
+  // The shared, per-thread send queue and pipeline (independent of the message store).
+  const sendQueue = useThreadSendQueue();
+
   // A per-thread "action" abort controller. A thread action (such as a send) ties its signal to this
   // one, so switching threads can cancel the old thread's in-flight action by aborting it. The reset
   // effect below replaces it on navigation. Read through a getter so an action always binds to the
@@ -412,7 +417,7 @@ export function useThread(
   // happens on the initial mount (nothing to cancel yet).
   // Compares the fetch each setup saw rather than counting setups: StrictMode replays the effect with
   // the same fetch, which is not navigation.
-  const { clearQueuedSends } = messageStore;
+  const { clearQueuedSends } = sendQueue;
   const actionTokenSourceFetchRef = React.useRef(tokenSourceFetch);
   React.useEffect(() => {
     if (actionTokenSourceFetchRef.current === tokenSourceFetch) {
@@ -424,12 +429,10 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(ThreadError.aborted('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    clearQueuedSends(
-      new ThreadMessageSendError(
-        ThreadMessageSendErrorReason.ThreadSwitched,
-        'The thread was switched.',
-      ),
-    );
+    // Drop any sends still queued for the old thread. The queue rejects them with its own
+    // `ThreadSendQueueError` (reason `Cleared`), which `useThreadMessages` surfaces as a
+    // `ThreadMessageSendError` (reason `ThreadSwitched`).
+    clearQueuedSends();
     // `isPromotion` changing alone re-runs this, but the fetch is unchanged, so it returns early: only a
     // change of conversation is navigation. `clearQueuedSends` is stable.
   }, [tokenSourceFetch, isPromotion, clearQueuedSends]);
@@ -453,6 +456,7 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
+      sendQueue,
       registerHistoryConsumer,
       unregisterHistoryConsumer,
       hasHistoryConsumer,
@@ -470,6 +474,7 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
+      sendQueue,
       registerHistoryConsumer,
       unregisterHistoryConsumer,
       hasHistoryConsumer,

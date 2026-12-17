@@ -18,8 +18,8 @@ import type { components } from './threads-api.generated';
  * Hand-written concessions: openapi-typescript renders a protobuf `oneof` as a union of single-key
  * objects, but the mapper below reads a oneof as a flat "at most one key set" view, so `AgentChatItem`
  * and `AgentChatContent` keep that flat shape by hand (with member types from the generated schema);
- * and the user-facing {@link AgentThread} is derived from the generated wire type ({@link AgentThreadWire})
- * with nullable instead of optional keys.
+ * and the user-facing {@link AgentThread} is a hand-written mirror of the generated wire type
+ * ({@link AgentThreadWire}) with nullable instead of optional keys.
  */
 type Schemas = components['schemas'];
 
@@ -32,11 +32,26 @@ type AgentThreadWire = Schemas['livekit.agent.AgentThread.Thread'];
 
 /**
  * A thread (`AT_…`) as returned by {@link ThreadClient}. The user-facing shape: every field is always
- * present, taking `null` where the wire omitted it, so callers never have to juggle optional keys.
+ * present, taking `null` where the wire omitted it, so callers never have to juggle optional keys. A
+ * hand-written mirror of {@link AgentThreadWire} (which {@link ThreadClient} normalizes into this).
  * @beta
  */
 export type AgentThread = {
-  [K in keyof Required<AgentThreadWire>]: NonNullable<AgentThreadWire[K]> | null;
+  /** The thread's id (`AT_…`). */
+  threadId: string | null;
+  /** The scope the thread was created in (typically the user's identity). */
+  scope: string | null;
+  attributes: Record<string, string> | null;
+  /** RFC3339 timestamp. */
+  createdAt: string | null;
+  /** RFC3339 timestamp. */
+  lastActive: string | null;
+  /** `lastActive + idleTtl`; once it passes, the thread and its database are deleted. RFC3339. */
+  expiresAt: string | null;
+  /** A protojson duration, e.g. `"3600s"`. */
+  idleTtl: string | null;
+  /** The thread's database (`DB_…`), created with the thread. */
+  databaseId: string | null;
 };
 
 /** Normalize a wire thread (optional keys) into the user-facing {@link AgentThread} (nullable keys). */

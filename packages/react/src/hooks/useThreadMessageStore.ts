@@ -3,33 +3,6 @@ import type TypedEventEmitter from 'typed-emitter';
 import { EventEmitter } from 'events';
 import type { ThreadMessage } from '../thread-client/thread-message';
 
-import { Future } from '../future';
-import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
-
-/**
- * A message waiting to be sent, held in {@link ThreadMessageStore.queuedSends}. A queued send exists
- * only while it is still waiting: once it starts sending it is removed from the queue (and its user
- * message enters `messages`). Its `internal.completionFuture.promise` is what the queued `send()` call
- * returned — it resolves with the sent message, or rejects if the send is discarded or fails.
- * @beta
- */
-export type QueuedSend = {
-  /** Identifies this queued entry (NOT the eventual message id); pass it to `discardQueuedSend`. */
-  id: string;
-  /** The text that will be sent. */
-  message: string;
-  internal: {
-    completionFuture: Future<ThreadMessage>;
-    /** The abort signal the caller passed to `send`, carried through so the drain can honor it when this
-     * entry is sent. Aborting it while queued discards the entry (rejecting its future). */
-    signal?: AbortSignal;
-    /** Builds the error the entry rejects with when its signal aborts while it is still queued. */
-    cancelError: () => ThreadMessageSendError;
-    /** Removes the while-queued abort listener; called when the entry leaves the queue. */
-    abortCleanup?: () => void;
-  };
-};
-
 /** @beta */
 export enum MessagesEvent {
   /**
@@ -78,66 +51,6 @@ export type ThreadMessageStore = {
 
   /** Remove all accumulated messages. */
   clear: () => void;
-
-  /**
-   * Messages queued behind an in-flight send, oldest first — each one still waiting to be sent (a send
-   * started while another was already in progress). They are drained one at a time by
-   * `useThreadMessages().send()`; an entry leaves the queue the moment it starts sending.
-   */
-  queuedSends: Array<QueuedSend>;
-
-  /**
-   * Append a message to {@link queuedSends} and return the created entry (whose
-   * `internal.completionFuture.promise` the queued `send()` returns). If `signal` aborts while the
-   * entry is still queued, it is dropped and rejects with `cancelError()`. Used by `useThreadMessages`.
-   * @internal
-   */
-  enqueueSend: (
-    message: string,
-    signal: AbortSignal | undefined,
-    cancelError: () => ThreadMessageSendError,
-  ) => QueuedSend;
-
-  /**
-   * Remove and return the oldest queued send (FIFO), or `undefined` if the queue is empty. Called by the
-   * drain loop as it starts sending each entry; it does not settle the entry's future (the sender does).
-   * @internal
-   */
-  dequeueSend: () => QueuedSend | undefined;
-
-  /**
-   * Drop a still-queued send by its entry id and reject its `completionFuture` with a
-   * {@link ThreadMessageSendError} whose reason is `discarded`. No-op if the id is not in the queue
-   * (e.g. it already started sending). Intended for a UI "x" on a queued message.
-   */
-  discardQueuedSend: (id: string) => void;
-
-  /**
-   * Is a send in progress on this thread? True from the first send until the whole queue has drained.
-   * Shared by every `useThreadMessages` of the thread, so they all see the same sends.
-   */
-  isSending: boolean;
-
-  /**
-   * Take the thread's send pipeline if it is free, so the caller sends now and then drains the
-   * queue. Returns false if a send is already in progress, in which case the caller queues instead.
-   * Synchronous, so two sends in the same tick can't both take it.
-   * @internal
-   */
-  claimSendPipeline: () => boolean;
-
-  /**
-   * Hand back the send pipeline once the queue has drained.
-   * @internal
-   */
-  releaseSendPipeline: () => void;
-
-  /**
-   * Drop every queued send, rejecting each one's `completionFuture` with `error`. Used when the thread
-   * is switched, so pending sends for the old thread don't drain against the new one.
-   * @internal
-   */
-  clearQueuedSends: (error: Error) => void;
 
   /** Fires `MessagesEvent.MessageReceived` once per message, at the single write point. */
   emitter: TypedEventEmitter<MessagesCallbacks>;
@@ -391,125 +304,6 @@ export function useThreadMessageStore(): ThreadMessageStore {
     setMessages([]);
   }, []);
 
-  // The send queue. The ref is the synchronous source of truth (so enqueue/dequeue decisions in the
-  // same tick are consistent, independent of React's async state); the state mirror drives rendering.
-  const [queuedSends, setQueuedSends] = React.useState<Array<QueuedSend>>([]);
-  const queuedSendsRef = React.useRef<Array<QueuedSend>>([]);
-  const commitQueue = React.useCallback((next: Array<QueuedSend>) => {
-    queuedSendsRef.current = next;
-    setQueuedSends(next);
-  }, []);
-
-  // Remove an entry from the queue by id (running its abort-listener cleanup), returning it.
-  const removeQueuedById = React.useCallback(
-    (id: string): QueuedSend | undefined => {
-      const entry = queuedSendsRef.current.find((e) => e.id === id);
-      if (!entry) {
-        return undefined;
-      }
-      entry.internal.abortCleanup?.();
-      commitQueue(queuedSendsRef.current.filter((e) => e.id !== id));
-      return entry;
-    },
-    [commitQueue],
-  );
-
-  const enqueueSend = React.useCallback(
-    (
-      message: string,
-      signal: AbortSignal | undefined,
-      cancelError: () => ThreadMessageSendError,
-    ): QueuedSend => {
-      if (!cancelError) {
-        throw new Error(
-          'enqueueSend requires a cancelError to reject a canceled queued send with.',
-        );
-      }
-      const entry: QueuedSend = {
-        id: crypto.randomUUID(),
-        message,
-        internal: { completionFuture: new Future<ThreadMessage>(), signal, cancelError },
-      };
-
-      // Aborting the signal while the entry is still queued discards it (and rejects its future), so a
-      // queued message can be canceled before it ever starts sending.
-      if (signal) {
-        if (signal.aborted) {
-          // Already aborted → never enqueue it; reject right away.
-          entry.internal.completionFuture.reject?.(cancelError());
-          return entry;
-        }
-        const onAbort = () => {
-          const removed = removeQueuedById(entry.id);
-          removed?.internal.completionFuture.reject?.(cancelError());
-        };
-        signal.addEventListener('abort', onAbort);
-        entry.internal.abortCleanup = () => signal.removeEventListener('abort', onAbort);
-      }
-
-      commitQueue([...queuedSendsRef.current, entry]);
-      return entry;
-    },
-    [commitQueue, removeQueuedById],
-  );
-
-  const dequeueSend = React.useCallback((): QueuedSend | undefined => {
-    const [first, ...rest] = queuedSendsRef.current;
-    if (!first) {
-      return undefined;
-    }
-    // The entry is about to start sending, so the in-flight path (via its `signal`) owns cancellation
-    // now — drop the while-queued listener.
-    first.internal.abortCleanup?.();
-    commitQueue(rest);
-    return first;
-  }, [commitQueue]);
-
-  const discardQueuedSend = React.useCallback(
-    (id: string) => {
-      const entry = removeQueuedById(id);
-      entry?.internal.completionFuture.reject?.(
-        new ThreadMessageSendError(
-          ThreadMessageSendErrorReason.Discarded,
-          'The queued message was discarded before it was sent.',
-        ),
-      );
-    },
-    [removeQueuedById],
-  );
-
-  const clearQueuedSends = React.useCallback(
-    (error: Error) => {
-      const entries = queuedSendsRef.current;
-      if (entries.length === 0) {
-        return;
-      }
-      commitQueue([]);
-      for (const entry of entries) {
-        entry.internal.abortCleanup?.();
-        entry.internal.completionFuture.reject?.(error);
-      }
-    },
-    [commitQueue],
-  );
-
-  // The send pipeline: whether a send is in progress. The ref decides synchronously (React state is
-  // stale across same-tick sends); `isSending` mirrors it for rendering.
-  const [isSending, setIsSending] = React.useState(false);
-  const sendPipelineActiveRef = React.useRef(false);
-  const claimSendPipeline = React.useCallback(() => {
-    if (sendPipelineActiveRef.current) {
-      return false;
-    }
-    sendPipelineActiveRef.current = true;
-    setIsSending(true);
-    return true;
-  }, []);
-  const releaseSendPipeline = React.useCallback(() => {
-    sendPipelineActiveRef.current = false;
-    setIsSending(false);
-  }, []);
-
   return React.useMemo(
     () => ({
       messages,
@@ -519,14 +313,6 @@ export function useThreadMessageStore(): ThreadMessageStore {
       replaceMessages,
       removeMessages,
       clear,
-      queuedSends,
-      enqueueSend,
-      dequeueSend,
-      discardQueuedSend,
-      isSending,
-      claimSendPipeline,
-      releaseSendPipeline,
-      clearQueuedSends,
       emitter,
     }),
     [
@@ -537,14 +323,6 @@ export function useThreadMessageStore(): ThreadMessageStore {
       replaceMessages,
       removeMessages,
       clear,
-      queuedSends,
-      enqueueSend,
-      dequeueSend,
-      discardQueuedSend,
-      isSending,
-      claimSendPipeline,
-      releaseSendPipeline,
-      clearQueuedSends,
       emitter,
     ],
   );

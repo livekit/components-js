@@ -9,12 +9,12 @@ import { useEvents } from './useEvents';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
 import { useThreadMessageStore, type ThreadMessageStore } from './useThreadMessageStore';
+import { useThreadSendQueue, type ThreadSendQueue } from './useThreadSendQueue';
 import {
   useThreadHistoryManager,
   DEFAULT_THREAD_HISTORY_PAGE_SIZE,
   type ThreadHistory,
 } from './useThreadHistoryManager';
-import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
 
 /** The partition an agent's entry points use when they don't set a `partition_key`. */
 const DEFAULT_PARTITION = 'default';
@@ -75,6 +75,8 @@ type ThreadStateCommon = {
     getTransport: () => Promise<A2ATransport>;
     /** The shared, per-thread message store every `useThreadMessages` of the thread reads and writes. */
     messageStore: ThreadMessageStore;
+    /** The shared, per-thread send queue and pipeline every `useThreadMessages` of the thread drains. */
+    sendQueue: ThreadSendQueue;
     /**
      * Register a history consumer (a mounted `useThreadMessages`), incrementing the consumer count. The
      * first registration opts the thread into its lazy latest-page load; `useThread` alone never fetches.
@@ -211,6 +213,9 @@ export function useThread(
 
   // The shared, per-thread message store every `useThreadMessages` reads and writes.
   const messageStore = useThreadMessageStore();
+
+  // The shared, per-thread send queue and pipeline (independent of the message store).
+  const sendQueue = useThreadSendQueue();
 
   // A per-thread "action" abort controller. A thread action (such as a send) ties its signal to this
   // one, so switching threads can cancel the old thread's in-flight action by aborting it. The reset
@@ -383,13 +388,11 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(new Error('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    messageStore.clearQueuedSends(
-      new ThreadMessageSendError(
-        ThreadMessageSendErrorReason.ThreadSwitched,
-        'The thread was switched.',
-      ),
-    );
-    // Only the token inputs are navigation; `messageStore.clearQueuedSends` is stable.
+    // Drop any sends still queued for the old thread. The queue rejects them with its own
+    // `ThreadSendQueueError` (reason `Cleared`), which `useThreadMessages` surfaces as a
+    // `ThreadMessageSendError` (reason `ThreadSwitched`).
+    sendQueue.clearQueuedSends();
+    // Only the token inputs are navigation; `sendQueue.clearQueuedSends` is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenSource, requestedThreadId]);
 
@@ -400,6 +403,7 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
+      sendQueue,
       registerHistoryConsumer,
       unregisterHistoryConsumer,
       hasHistoryConsumer,
@@ -417,6 +421,7 @@ export function useThread(
       getThreadActionSignal,
       getTransport,
       messageStore,
+      sendQueue,
       registerHistoryConsumer,
       unregisterHistoryConsumer,
       hasHistoryConsumer,

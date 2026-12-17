@@ -4,6 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import type { ThreadMessage, ThreadTextMessage } from '../thread-client/thread-message';
 
 import { useThreadMessageStore } from './useThreadMessageStore';
+import { useThreadSendQueue } from './useThreadSendQueue';
 import { useThreadMessages } from './useThreadMessages';
 import type { UseThreadReturn } from './useThread';
 
@@ -36,6 +37,7 @@ function useFakeThread(
   threadActionController?: AbortController,
 ): UseThreadReturn {
   const messageStore = useThreadMessageStore();
+  const sendQueue = useThreadSendQueue();
   const fallbackControllerRef = React.useRef(new AbortController());
   const actionController = threadActionController ?? fallbackControllerRef.current;
   const [textAgentState, setTextAgentState] = React.useState<
@@ -52,6 +54,7 @@ function useFakeThread(
       tokenSource: {},
       getTransport: async () => textTransport,
       messageStore,
+      sendQueue,
       registerHistoryConsumer: () => {},
       unregisterHistoryConsumer: () => {},
       hasHistoryConsumer: false,

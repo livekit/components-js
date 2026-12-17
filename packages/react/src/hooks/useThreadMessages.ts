@@ -4,13 +4,99 @@ import { log } from '@livekit/components-core';
 
 import type { UseThreadReturn } from './useThread';
 import { type ThreadTextAgentState } from './useThread';
-import type { MessagesCallbacks, QueuedSend } from './useThreadMessageStore';
+import type { MessagesCallbacks } from './useThreadMessageStore';
+import {
+  ThreadSendQueueError,
+  ThreadSendQueueErrorReason,
+  type QueuedSend,
+} from './useThreadSendQueue';
 import type { ThreadMessage } from '../thread-client/thread-message';
 import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { abortSignalAny } from '../abort-signal-polyfill';
-import { ThreadMessageSendError, ThreadMessageSendErrorReason } from './ThreadMessageSendError';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistoryManager';
 import { useMaybeThreadContext } from '../context/thread-context';
+
+/**
+ * Why a `useThreadMessages().send()` was rejected. A {@link ThreadMessageSendError}'s `reason`; its
+ * `reasonName` is the matching key (e.g. `ThreadSwitched`), following livekit-client's reasoned-error
+ * convention.
+ * @beta
+ */
+export enum ThreadMessageSendErrorReason {
+  /**
+   * The `signal` passed to `send` was aborted. See `accepted` to tell a send stopped before anything
+   * ran from one stopped mid-turn.
+   */
+  Canceled = 0,
+  /** The send was still queued when `discardQueuedSend` dropped it. */
+  Discarded = 1,
+  /** The app moved to another thread before the send finished. */
+  ThreadSwitched = 2,
+  /**
+   * The send itself failed: the request or the reply's stream errored, or the agent reported that it
+   * couldn't complete the task. For an agent failure, `message` is the agent's explanation; `cause`
+   * holds the underlying error (or the agent's failure detail), if there is one.
+   */
+  Failed = 3,
+}
+
+/**
+ * The error a `useThreadMessages().send()` rejects with. Check `reason` to tell a send that was stopped
+ * on purpose (`Canceled`, `Discarded`, `ThreadSwitched`) from one that failed (`Failed`); the first
+ * three are the app or the user stopping the send deliberately, so they usually aren't errors to show.
+ * Generic over `Reason` so a caller that knows the reason can narrow it (optional — defaults to the full
+ * union), following livekit-client's reasoned-error convention.
+ * @beta
+ */
+export class ThreadMessageSendError<
+  Reason extends ThreadMessageSendErrorReason = ThreadMessageSendErrorReason,
+> extends Error {
+  readonly reason: Reason;
+  readonly reasonName: string;
+
+  /**
+   * Whether the agent had accepted the turn when the send was canceled. Only set for `Canceled` /
+   * `ThreadSwitched`. `false` means it stopped before anything ran — the turn's optimistic messages
+   * were rolled back, so nothing from it remains in `messages`. `true` means it stopped mid-turn — the
+   * steps that finished before the stop are kept in `messages`. Undefined for other reasons.
+   */
+  readonly accepted?: boolean;
+
+  constructor(reason: Reason, message: string, options?: { cause?: unknown; accepted?: boolean }) {
+    super(message, options);
+    this.name = 'ThreadMessageSendError';
+    this.reason = reason;
+    this.reasonName = ThreadMessageSendErrorReason[reason];
+    this.accepted = options?.accepted;
+  }
+}
+
+/**
+ * Re-raise a queued-send rejection as the public send error. A {@link ThreadSendQueueError} (the queue
+ * dropping an entry before it ever sent) becomes a {@link ThreadMessageSendError} with the queue error
+ * kept as `cause`; an error that is already a `ThreadMessageSendError` (a turn that failed mid-send)
+ * passes through unchanged, so it is never double-wrapped.
+ */
+function toSendError(err: unknown): ThreadMessageSendError {
+  if (err instanceof ThreadMessageSendError) {
+    return err;
+  }
+  if (err instanceof ThreadSendQueueError) {
+    const reason =
+      err.reason === ThreadSendQueueErrorReason.Discarded
+        ? ThreadMessageSendErrorReason.Discarded
+        : err.reason === ThreadSendQueueErrorReason.Cleared
+          ? ThreadMessageSendErrorReason.ThreadSwitched
+          : ThreadMessageSendErrorReason.Canceled;
+    // A queued entry never started sending, so nothing from it ran.
+    return new ThreadMessageSendError(reason, err.message, { cause: err, accepted: false });
+  }
+  return new ThreadMessageSendError(
+    ThreadMessageSendErrorReason.Failed,
+    err instanceof Error ? err.message : 'The message failed to send.',
+    { cause: err },
+  );
+}
 
 type UseThreadMessagesCommon = {
   /**
@@ -200,6 +286,9 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     upsertMessage,
     removeMessages,
     emitter,
+  } = resolvedThread.internal.messageStore;
+  // The shared send queue and pipeline (independent of the message store).
+  const {
     queuedSends,
     enqueueSend,
     dequeueSend,
@@ -207,7 +296,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
     isSending,
     claimSendPipeline,
     releaseSendPipeline,
-  } = resolvedThread.internal.messageStore;
+  } = resolvedThread.internal.sendQueue;
   // The shared text-turn lifecycle (driven here), plus the task status and failure reason a turn sets.
   const {
     getTransport,
@@ -419,7 +508,15 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       // turn completes, or rejects if the entry is discarded, canceled, or its send fails. Taking the
       // pipeline is synchronous, so a concurrent send() this tick queues instead of starting a second one.
       if (!claimSendPipeline()) {
-        return enqueueSend(message, signal, cancelError).internal.completionFuture.promise;
+        // Queue the caller's own signal (not the thread-action-combined one): a caller-cancel while
+        // queued rejects the entry, while a thread switch is handled by `clearQueuedSends`. The drain
+        // recombines with the thread-action signal when the entry actually starts sending. The queue
+        // rejects with its own `ThreadSendQueueError`, which we re-raise as a `ThreadMessageSendError`.
+        return enqueueSend(message, options?.signal).internal.completionFuture.promise.catch(
+          (err) => {
+            throw toSendError(err);
+          },
+        );
       }
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
@@ -433,12 +530,18 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
           let next: QueuedSend | undefined;
           while ((next = dequeueSend())) {
             const entry = next;
+            // Rebuild the send signal and cancel-error for this entry now that it is starting: combine
+            // the caller's signal with the thread's current action signal, so a thread switch mid-send
+            // still cancels it (as `ThreadSwitched`, not a plain caller cancel).
+            const callerSignal = entry.internal.signal;
+            const entryThreadActionSignal = getThreadActionSignal();
+            const entrySignal = abortSignalAny(
+              [callerSignal, entryThreadActionSignal].filter((s): s is AbortSignal => Boolean(s)),
+            );
+            const entryCancelError = (accepted?: boolean) =>
+              cancelErrorFor(callerSignal, entryThreadActionSignal, accepted);
             try {
-              const userMessage = await runTurn(
-                entry.message,
-                entry.internal.signal,
-                entry.internal.cancelError,
-              );
+              const userMessage = await runTurn(entry.message, entrySignal, entryCancelError);
               entry.internal.completionFuture.resolve?.(userMessage);
             } catch (err) {
               // This queued turn failed or was canceled; reject just it and keep draining the rest.

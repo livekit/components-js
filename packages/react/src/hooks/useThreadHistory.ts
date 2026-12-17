@@ -122,12 +122,15 @@ export function useThreadHistory({
   }, []);
 
   const fetchPage = React.useCallback(async (cursor: string | undefined, signal: AbortSignal) => {
-    const { getTransport, pageSize, partition } = latestRef.current;
+    const { getTransport, threadId, pageSize, partition } = latestRef.current;
     const transport = await getTransport();
     return transport.loadThreadMessagesPage({
       pageSize,
       cursor,
       agent: partition ?? undefined,
+      // Read the thread useThreadHistory is on, which the transport may not have established yet (a
+      // resumed thread's id comes from the token, not a send).
+      threadId: threadId ?? undefined,
       signal,
     });
   }, []);

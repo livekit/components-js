@@ -24,12 +24,6 @@ type UseThreadListCommonOptions = {
    * credentials' server url (e.g. to point at a local mock).
    */
   publicApiUrl?: string;
-  /**
-   * TEMPORARY: route the list request through a cors-anywhere-style proxy (`${corsProxy}/<original url>`),
-   * so it works from a browser before the Public API sends CORS headers. Same semantics as `useThread`'s
-   * `corsProxy`. Remove once CORS lands server-side.
-   */
-  corsProxy?: string;
 };
 
 /**
@@ -138,7 +132,6 @@ export function useThreadList(
     scope: scopeOption,
     pageSize,
     publicApiUrl,
-    corsProxy,
     // The rest are the token fetch options (configurable source); the shared hook below keeps the fetch
     // referentially stable and fed with their latest values, so the query keys only on the primitives
     // below, not on this object's identity (which changes every render).
@@ -150,7 +143,7 @@ export function useThreadList(
   // from it: the server url once, a fresh token per request. The scope defaults inside the client (the
   // token's `agentThread` scope / `sub`).
   const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, unstableRestOptions);
-  const { getClient } = useThreadClient(tokenSourceFetch, { publicApiUrl, corsProxy });
+  const { getClient } = useThreadClient(tokenSourceFetch, { publicApiUrl });
 
   const [state, setStateRaw] = React.useState<ListState>({
     status: 'loading',
@@ -217,16 +210,7 @@ export function useThreadList(
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
     // a fetch-option leaf) and the list's own options. Call `refresh()` to pick up a changed credential
     // without remounting.
-  }, [
-    tokenSourceFetch,
-    scopeOption,
-    pageSize,
-    publicApiUrl,
-    corsProxy,
-    begin,
-    fetchPage,
-    setState,
-  ]);
+  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, begin, fetchPage, setState]);
 
   const loadMore = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
@@ -292,7 +276,16 @@ export function useThreadList(
         return;
       }
       // Show a stub at the top right away (the id alone renders a row); fill in the rest below.
-      const stub: AgentThread = { threadId };
+      const stub: AgentThread = {
+        threadId,
+        scope: null,
+        attributes: null,
+        createdAt: null,
+        lastActive: null,
+        expiresAt: null,
+        idleTtl: null,
+        databaseId: null,
+      };
       setState({ ...stateRef.current, threads: [stub, ...stateRef.current.threads] });
       // Fill in the thread's details from the first page of the list, where a thread that has just
       // started is. Not with `client.get`: a list token names no thread ids, and the API only returns

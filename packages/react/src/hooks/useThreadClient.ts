@@ -8,8 +8,6 @@ import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 type UseThreadClientOptions = {
   /** Overrides the Public API base URL, otherwise derived from the credentials' server url. */
   publicApiUrl?: string;
-  /** TEMPORARY: route the client's requests through a CORS proxy. Remove once CORS lands server-side. */
-  corsProxy?: string;
 };
 
 /**
@@ -25,7 +23,7 @@ type UseThreadClientOptions = {
  */
 export function useThreadClient(
   tokenSourceFetch: ThreadTokenSourceFetch,
-  { publicApiUrl, corsProxy }: UseThreadClientOptions,
+  { publicApiUrl }: UseThreadClientOptions,
 ): { threadClient: ThreadClient | null; getClient: () => Promise<ThreadClient> } {
   const [threadClient, setThreadClient] = React.useState<ThreadClient | null>(null);
   // The current (or next) client, as a deferred promise: `getClient()` awaits it, the build below settles
@@ -53,7 +51,7 @@ export function useThreadClient(
         const client = new ThreadClient(
           serverUrl,
           async () => (await tokenSourceFetch()).participantToken,
-          { baseUrl: publicApiUrl, corsProxy },
+          { baseUrl: publicApiUrl },
         );
         setThreadClient(client);
         futureRef.current.resolve?.(client);
@@ -68,7 +66,7 @@ export function useThreadClient(
     return () => {
       cancelled = true;
     };
-  }, [tokenSourceFetch, publicApiUrl, corsProxy]);
+  }, [tokenSourceFetch, publicApiUrl]);
 
   return { threadClient, getClient };
 }

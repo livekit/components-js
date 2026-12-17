@@ -1,8 +1,13 @@
 import React from 'react';
 import { SendHorizontal } from 'lucide-react';
 import { StoryObj } from '@storybook/react-vite';
+import type { ReceivedMessage } from '@livekit/components-react';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
-import { AgentChatTranscript, AgentChatTranscriptProps } from '@livekit/agents-ui';
+import {
+  AgentChatTranscript,
+  AgentChatTranscriptMessage,
+  AgentChatTranscriptProps,
+} from '@livekit/agents-ui';
 
 export default {
   component: AgentChatTranscript,
@@ -76,6 +81,28 @@ export const Default: StoryObj<AgentChatTranscriptProps> = {
   args: {},
 };
 
+/** Your own messages keep their line breaks. Agent messages still render as Markdown. */
+export const LineBreaks: StoryObj<AgentChatTranscriptProps> = {
+  decorators: [AgentSessionProvider],
+  args: {
+    agentState: 'listening',
+    messages: [
+      {
+        id: '1',
+        timestamp: new Date().toISOString(),
+        from: { isLocal: true },
+        message: 'First line\nSecond line\n\nAfter a blank line',
+      },
+      {
+        id: '2',
+        timestamp: new Date().toISOString(),
+        from: { isLocal: false },
+        message: 'Agent messages still render **Markdown**:\n\n- one\n- two',
+      },
+    ],
+  },
+};
+
 export const InjectMessages: StoryObj<AgentChatTranscriptProps> = {
   decorators: [AgentSessionProvider],
   args: {
@@ -128,7 +155,8 @@ export const InjectMessages: StoryObj<AgentChatTranscriptProps> = {
   },
 };
 
-type Messages = NonNullable<AgentChatTranscriptProps['messages']>;
+/** Room messages, from `useSessionMessages`. */
+type Messages = ReceivedMessage[];
 
 const initialMessages: Messages = Array.from({ length: 6 }, (_, index) => ({
   id: `message-${index}`,
@@ -269,5 +297,90 @@ export const ScrollOnSend: StoryObj<AgentChatTranscriptProps> = {
         </div>
       </div>
     );
+  },
+};
+
+const threadStart = Date.UTC(2026, 11, 14, 15, 0);
+
+/** A thread from `useThreadMessages`: text, a handoff, and tool calls with their output. */
+const threadMessages: AgentChatTranscriptMessage[] = [
+  {
+    id: 't1',
+    type: 'text',
+    role: 'user',
+    timestamp: threadStart,
+    text: 'Can I add a sourdough loaf to my order for Saturday?',
+    modality: 'text',
+    status: 'complete',
+  },
+  {
+    id: 't2',
+    type: 'handoff',
+    role: 'assistant',
+    timestamp: threadStart + 1000,
+    fromAgentId: 'front-desk',
+    toAgentId: 'orders',
+  },
+  {
+    id: 't3',
+    type: 'toolCall',
+    role: 'assistant',
+    timestamp: threadStart + 2000,
+    callId: 'c1',
+    name: 'find_order',
+    arguments: '{"day":"Saturday"}',
+  },
+  {
+    id: 't4',
+    type: 'toolOutput',
+    role: 'assistant',
+    timestamp: threadStart + 3000,
+    callId: 'c1',
+    name: 'find_order',
+    output: '{"order":"A-1042","items":["croissant x4"]}',
+    isError: false,
+  },
+  {
+    id: 't5',
+    type: 'text',
+    role: 'assistant',
+    timestamp: threadStart + 4000,
+    text: 'I found order **A-1042** for Saturday, with four croissants. Adding the loaf now.',
+    modality: 'text',
+    status: 'complete',
+  },
+  {
+    id: 't6',
+    type: 'toolCall',
+    role: 'assistant',
+    timestamp: threadStart + 5000,
+    callId: 'c2',
+    name: 'update_order',
+    arguments: '{"order":"A-1042","add":"sourdough loaf"}',
+  },
+];
+
+/** A thread's messages, with the agent still working on a tool call. */
+export const Thread: StoryObj<AgentChatTranscriptProps> = {
+  args: {
+    agentState: 'task-working',
+    messages: threadMessages,
+  },
+};
+
+/** `renderToolCall` replaces the default marker, here with the call's arguments and output. */
+export const CustomToolCall: StoryObj<AgentChatTranscriptProps> = {
+  args: {
+    agentState: 'task-working',
+    messages: threadMessages,
+    renderToolCall: ({ call, output, status }) => (
+      <details className="rounded-md border p-2 text-xs">
+        <summary>
+          {call.name} ({status})
+        </summary>
+        <pre className="mt-2 whitespace-pre-wrap">{call.arguments}</pre>
+        {output && <pre className="mt-2 whitespace-pre-wrap">{output.output}</pre>}
+      </details>
+    ),
   },
 };

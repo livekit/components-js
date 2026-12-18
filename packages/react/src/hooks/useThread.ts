@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 import {
+  Room,
   TokenSourceConfigurable,
   type TokenSourceFixed,
   type TokenSourceFetchOptions,
@@ -108,6 +109,12 @@ type ThreadStateCommon = {
      * (it is replaced on navigation).
      */
     getThreadActionSignal: () => AbortSignal;
+    /**
+     * A disconnected placeholder `Room`, so `useAgent` can run its room-derived hooks for a call-less,
+     * text-only thread. A never-connected room yields no remote participants and no tracks, exactly as
+     * text mode wants.
+     */
+    room: Room;
     /**
      * Resolve the thread's A2A text transport: the current instance, or — while one is being (re)built
      * from freshly fetched credentials — the next one. The transport is built asynchronously (its server
@@ -287,6 +294,15 @@ export function useThread(
 
   const emitter = React.useMemo(() => new EventEmitter() as TypedEventEmitter<ThreadCallbacks>, []);
 
+  // A disconnected placeholder room, so `useAgent` (which runs unconditional room-derived hooks) works
+  // for a text-only thread.
+  const room = React.useMemo(() => new Room(), []);
+  React.useEffect(() => {
+    return () => {
+      room.disconnect();
+    };
+  }, [room]);
+
   // The thread id the caller explicitly asked to resume (a configurable source's `threadId` fetch
   // option), or undefined. It is authoritative: it wins over the established state below, so changing it
   // switches threads (and rebuilds the transport, re-decoding the token). A fixed source has no such
@@ -454,6 +470,7 @@ export function useThread(
       emitter,
       tokenSource,
       getThreadActionSignal,
+      room,
       getTransport,
       messageStore,
       sendQueue,
@@ -472,6 +489,7 @@ export function useThread(
       emitter,
       tokenSource,
       getThreadActionSignal,
+      room,
       getTransport,
       messageStore,
       sendQueue,

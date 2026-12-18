@@ -69,40 +69,71 @@ export class ThreadMessageSendError<
     this.reasonName = ThreadMessageSendErrorReason[reason];
     this.accepted = options?.accepted;
   }
-}
 
-/**
- * Re-raise a queued-send rejection as the public send error. A {@link ThreadSendQueueError} (the queue
- * dropping an entry before it ever sent) becomes a {@link ThreadMessageSendError} with the queue error
- * kept as `cause`; an error that is already a `ThreadMessageSendError` (a turn that failed mid-send)
- * passes through unchanged, so it is never double-wrapped.
- */
-function toSendError(err: unknown): ThreadMessageSendError {
-  if (err instanceof ThreadMessageSendError) {
-    return err;
-  }
-  if (err instanceof ThreadSendQueueError) {
-    let reason: ThreadMessageSendErrorReason;
-    switch (err.reason) {
-      case ThreadSendQueueErrorReason.Discarded:
-        reason = ThreadMessageSendErrorReason.Discarded;
-        break;
-      case ThreadSendQueueErrorReason.Cleared:
-        reason = ThreadMessageSendErrorReason.ThreadSwitched;
-        break;
-      case ThreadSendQueueErrorReason.Aborted:
-      default:
-        reason = ThreadMessageSendErrorReason.Canceled;
-        break;
+  /**
+   * The caller's `signal` aborted. The abort reason is the `cause`, and also the message when it is a
+   * string or an `Error`.
+   */
+  static canceled(abortReason: unknown, accepted?: boolean) {
+    let message;
+    if (typeof abortReason === 'string') {
+      message = abortReason;
+    } else if (abortReason instanceof Error) {
+      message = abortReason.message;
+    } else {
+      message = 'The message was canceled.';
     }
-    // A queued entry never started sending, so nothing from it ran.
-    return new ThreadMessageSendError(reason, err.message, { cause: err, accepted: false });
+    return new ThreadMessageSendError(ThreadMessageSendErrorReason.Canceled, message, {
+      cause: abortReason,
+      accepted,
+    });
   }
-  return new ThreadMessageSendError(
-    ThreadMessageSendErrorReason.Failed,
-    err instanceof Error ? err.message : 'The message failed to send.',
-    { cause: err },
-  );
+
+  static discarded(cause?: unknown) {
+    return new ThreadMessageSendError(
+      ThreadMessageSendErrorReason.Discarded,
+      'The queued message was discarded before it was sent.',
+      // A queued entry never started sending, so nothing from it ran.
+      { cause, accepted: false },
+    );
+  }
+
+  static threadSwitched(cause: unknown, accepted?: boolean) {
+    return new ThreadMessageSendError(
+      ThreadMessageSendErrorReason.ThreadSwitched,
+      'The thread was switched.',
+      { cause, accepted },
+    );
+  }
+
+  static failed(message: string, cause?: unknown) {
+    return new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, message, { cause });
+  }
+
+  /**
+   * Re-raise a queued-send rejection as the public send error. A {@link ThreadSendQueueError} (the
+   * queue dropping an entry before it ever sent) becomes a `ThreadMessageSendError` with the queue
+   * error kept as `cause`; an error that is already a `ThreadMessageSendError` (a turn that failed
+   * mid-send) passes through unchanged, so it is never double-wrapped.
+   */
+  static from(err: unknown): ThreadMessageSendError {
+    if (err instanceof ThreadMessageSendError) {
+      return err;
+    }
+    if (err instanceof ThreadSendQueueError) {
+      // A queued entry never started sending, so nothing from it ran (`accepted: false`).
+      switch (err.reason) {
+        case ThreadSendQueueErrorReason.Discarded:
+          return ThreadMessageSendError.discarded(err);
+        case ThreadSendQueueErrorReason.Cleared:
+          return ThreadMessageSendError.threadSwitched(err, false);
+        case ThreadSendQueueErrorReason.Aborted:
+        default:
+          return ThreadMessageSendError.canceled(err, false);
+      }
+    }
+    return ThreadMessageSendError.failed(`Failed to send message: ${err}`, err);
+  }
 }
 
 type UseThreadMessagesCommon = {
@@ -245,25 +276,9 @@ function cancelErrorFor(
   accepted?: boolean,
 ): ThreadMessageSendError {
   if (threadActionSignal.aborted) {
-    return new ThreadMessageSendError(
-      ThreadMessageSendErrorReason.ThreadSwitched,
-      'The thread was switched.',
-      { cause: threadActionSignal.reason, accepted },
-    );
+    return ThreadMessageSendError.threadSwitched(threadActionSignal.reason, accepted);
   }
-  const reason = callerSignal?.reason;
-  let message;
-  if (typeof reason === 'string') {
-    message = reason;
-  } else if (reason instanceof Error) {
-    message = reason.message;
-  } else {
-    message = 'The message was canceled.';
-  }
-  return new ThreadMessageSendError(ThreadMessageSendErrorReason.Canceled, message, {
-    cause: reason,
-    accepted,
-  });
+  return ThreadMessageSendError.canceled(callerSignal?.reason, accepted);
 }
 
 /**
@@ -381,9 +396,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         }
         const reason = `Failed to send message: ${err}`;
         setTextAgentFailureReason(reason);
-        throw new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, reason, {
-          cause: err,
-        });
+        throw ThreadMessageSendError.failed(reason, err);
       }
 
       // Where the turn settles once the stream closes: `idle`, unless it paused awaiting input.
@@ -484,9 +497,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         throw cancelError(taskAccepted);
       }
       if (failureReason) {
-        throw new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, failureReason, {
-          cause: failureCause,
-        });
+        throw ThreadMessageSendError.failed(failureReason, failureCause);
       }
       return userMessage;
     },
@@ -522,7 +533,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         // recombines with the thread-action signal when the entry actually starts sending. The queue
         // rejects with its own `ThreadSendQueueError`, which we re-raise as a `ThreadMessageSendError`.
         return enqueue(message, options?.signal).internal.completionFuture.promise.catch((err) => {
-          throw toSendError(err);
+          throw ThreadMessageSendError.from(err);
         });
       }
 

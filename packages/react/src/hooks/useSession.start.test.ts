@@ -103,7 +103,8 @@ describe('useSession start when the agent does not connect', () => {
     await waitFor(() => expect(result.current.isConnected).toBe(true));
     await act(() => room.disconnect());
 
-    await expect(started).rejects.toThrow('The room disconnected before the call connected.');
+    // The room had connected, so it's the agent's wait that rejects.
+    await expect(started).rejects.toThrow('The room disconnected before the agent connected.');
     await expect(started).rejects.not.toMatchObject({ name: 'AbortError' });
   });
 });

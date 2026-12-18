@@ -131,8 +131,24 @@ type SessionStateDisconnected = SessionStateCommon & {
 };
 
 type SessionActions = {
-  /** Returns a promise that resolves once the room connects. */
-  waitUntilConnected: (signal?: AbortSignal) => Promise<void>;
+  /**
+   * Returns a promise that resolves once the room connects. It rejects if `signal` aborts.
+   *
+   * By default it waits through a disconnected room, for example one that hasn't been started yet.
+   * Pass `rejectOnDisconnect: true` to reject instead if the room is disconnected when the wait
+   * starts, or disconnects before it connects. This is useful right after connecting, where a room
+   * that drops would otherwise leave the wait pending forever.
+   */
+  waitUntilConnected: (
+    signal?: AbortSignal,
+    options?: {
+      /**
+       * Reject if the room is disconnected when the wait starts, or disconnects while waiting.
+       * Defaults to false.
+       */
+      rejectOnDisconnect?: boolean;
+    },
+  ) => Promise<void>;
   /** Returns a promise that resolves once the room disconnects */
   waitUntilDisconnected: (signal?: AbortSignal) => Promise<void>;
 
@@ -239,6 +255,7 @@ type UseSessionFixedOptions = UseSessionCommonOptions & UseSessionRoomOptions;
 function useSessionWaitUntilConnectionState(
   emitter: TypedEventEmitter<SessionCallbacks>,
   connectionState: UseSessionReturn['connectionState'],
+  room: Room,
 ) {
   const connectionStateRef = React.useRef(connectionState);
   React.useEffect(() => {
@@ -246,13 +263,28 @@ function useSessionWaitUntilConnectionState(
   }, [connectionState]);
 
   const waitUntilConnectionState = React.useCallback(
-    async (state: UseSessionReturn['connectionState'], signal?: AbortSignal) => {
+    async (
+      state: UseSessionReturn['connectionState'],
+      signal?: AbortSignal,
+      rejectOnDisconnect = false,
+    ) => {
       if (connectionStateRef.current === state) {
         return;
       }
 
+      // Checks the live room state, not the rendered one: just after `room.connect()` resolves, the
+      // rendered state can still lag at disconnected, and that room is about to render as connected.
+      if (rejectOnDisconnect && room.state === ConnectionState.Disconnected) {
+        throw new Error('The room disconnected before the call connected.');
+      }
+
       return new Promise<void>((resolve, reject) => {
         const onceEventOccurred = (newState: UseSessionReturn['connectionState']) => {
+          if (rejectOnDisconnect && newState === ConnectionState.Disconnected) {
+            cleanup();
+            reject(new Error('The room disconnected before the call connected.'));
+            return;
+          }
           if (newState !== state) {
             return;
           }
@@ -277,7 +309,7 @@ function useSessionWaitUntilConnectionState(
         signal?.addEventListener('abort', abortHandler);
       });
     },
-    [emitter],
+    [emitter, room],
   );
 
   return waitUntilConnectionState;
@@ -618,13 +650,15 @@ export function useSession(
   const waitUntilConnectionState = useSessionWaitUntilConnectionState(
     emitter,
     conversationState.connectionState,
+    room,
   );
 
   const waitUntilConnected = React.useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, options?: { rejectOnDisconnect?: boolean }) => {
       return waitUntilConnectionState(
         ConnectionState.Connected /* FIXME: should I check for other states too? */,
         signal,
+        options?.rejectOnDisconnect,
       );
     },
     [waitUntilConnectionState],
@@ -683,19 +717,6 @@ export function useSession(
       };
       room.once(RoomEvent.Disconnected, onDisconnected);
 
-      // `waitUntilConnected` below follows the session's rendered connection state, so a room that
-      // drops before a render shows it connected would never satisfy it. Stop that wait when the
-      // room disconnects. (The agent's wait rejects on its own when the room disconnects.)
-      const roomWaitController = new AbortController();
-      const onRoomWaitSignalAbort = () => roomWaitController.abort();
-      signal?.addEventListener('abort', onRoomWaitSignalAbort);
-      let roomDisconnected = false;
-      const onRoomDisconnected = () => {
-        roomDisconnected = true;
-        roomWaitController.abort();
-      };
-      room.once(RoomEvent.Disconnected, onRoomDisconnected);
-
       // `start()` is atomic: it either fully connects, or leaves nothing behind. If any step below
       // fails (notably a denied microphone permission, which used to reject while the room stayed
       // joined — a half-connected session with no agent), disconnect the room before rethrowing.
@@ -741,19 +762,12 @@ export function useSession(
 
         // These waits settle once the room and the agent connect. Each rejects if the room
         // disconnects first (the session was ended, or the connection dropped), or the agent fails.
-        // An already aborted signal never fires 'abort', so a room that dropped before this point
-        // is checked here.
-        if (roomDisconnected) {
-          throw new Error('The room disconnected before the call connected.');
-        }
-        await waitUntilConnected(roomWaitController.signal);
+        // The room may already have dropped by now, which `rejectOnDisconnect` also catches.
+        await waitUntilConnected(signal, { rejectOnDisconnect: true });
         if (tokenDispatchesAgent) {
           await agent.waitUntilConnected(signal);
         }
       } catch (error) {
-        // Read before the teardown below, which disconnects the room itself.
-        const roomDisconnectedFirst = roomDisconnected;
-
         // Tear down a partial connection so a failed start never strands a joined room. The caller's
         // own abort is already handled by `onSignalAbort`; this covers every other failure path.
         // A track can fail before the connect does (a mic permission that was already denied rejects
@@ -761,20 +775,13 @@ export function useSession(
         await connect?.catch(() => {});
         await room.disconnect().catch(() => {});
 
-        // The caller's own abort keeps the error it caused.
-        if (!signal?.aborted) {
-          // A deliberate hang-up is told apart from a failure.
-          if (wasSessionEndCalledRef.current) {
-            throw new DOMException('The call was ended before it connected.', 'AbortError');
-          }
-          if (roomDisconnectedFirst) {
-            throw new Error('The room disconnected before the call connected.');
-          }
+        // A deliberate hang-up is told apart from a failure. The caller's own abort keeps the error
+        // it caused.
+        if (wasSessionEndCalledRef.current && !signal?.aborted) {
+          throw new DOMException('The call was ended before it connected.', 'AbortError');
         }
         throw error;
       } finally {
-        room.off(RoomEvent.Disconnected, onRoomDisconnected);
-        signal?.removeEventListener('abort', onRoomWaitSignalAbort);
         signal?.removeEventListener('abort', onSignalAbort);
       }
     },

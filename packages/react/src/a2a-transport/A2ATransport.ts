@@ -121,7 +121,12 @@ export type RequestMessageStreamOptions = {
 export type CancelTaskOptions = {
   contextId?: string;
   reason?: string;
+  /** Aborts the cancellation request; pass `AbortSignal.timeout(...)` to bound how long it may take. */
+  signal?: AbortSignal;
 };
+
+/** How long the cancel sent automatically when a turn's signal aborts may take before it is dropped. */
+const ABORT_CANCEL_TIMEOUT_MILLISECONDS = 10_000;
 
 // A minimal, permissive view of the A2A ProtoJSON frame shapes this prototype consumes.
 type A2aPart = {
@@ -570,7 +575,9 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
         } else {
           reason = 'client aborted';
         }
-        void this.cancelTask(turn.taskId, { reason }).catch((err) =>
+        // Fire-and-forget, so bound it: nobody else can abort it if the endpoint stops responding.
+        const cancelSignal = AbortSignal.timeout(ABORT_CANCEL_TIMEOUT_MILLISECONDS);
+        void this.cancelTask(turn.taskId, { reason, signal: cancelSignal }).catch((err) =>
           log.warn('A2ATransport: failed to cancel task on abort', err),
         );
       }
@@ -642,10 +649,16 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   /**
    * Cancel a running A2A task (JSON-RPC `tasks/cancel`). Best effort: callers fire-and-forget it (it is
    * invoked automatically when a `requestMessageStream` signal is aborted). Rejects on a non-2xx
-   * response so the caller can log it.
+   * response so the caller can log it, and with an `Aborted` error if `options.signal` aborts first.
    */
   async cancelTask(taskId: string, options: CancelTaskOptions = {}) {
-    const { token, baseUrl } = await this.resolveRequestTarget();
+    const abortError = () =>
+      new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.');
+    const { token, baseUrl } = await untilAborted(
+      this.resolveRequestTarget(),
+      options.signal,
+      abortError,
+    );
 
     // The task methods identify the thread with `contextId` beside the task `id`; the server rejects a
     // task-only ref. Default to this transport's thread id (the task always belongs to it).
@@ -660,21 +673,28 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
       params.metadata = { [A2A_CANCEL_REASON_KEY]: options.reason };
     }
 
-    const response = await fetch(`${baseUrl}/v1`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/a2a+json',
-        'A2A-Extensions': A2A_AGENTS_EXTENSION_URI,
-        'A2A-Version': '1.0',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: this.nextRequestId,
-        method: 'tasks/cancel',
-        params,
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/v1`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/a2a+json',
+          'A2A-Extensions': A2A_AGENTS_EXTENSION_URI,
+          'A2A-Version': '1.0',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: this.nextRequestId,
+          method: 'tasks/cancel',
+          params,
+        }),
+        signal: options.signal,
+      });
+    } catch (err) {
+      // An abort surfaces as a native AbortError (or TimeoutError); normalize it.
+      throw options.signal?.aborted ? abortError() : err;
+    }
 
     if (!response.ok) {
       throw new A2ATransportError(

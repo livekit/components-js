@@ -449,11 +449,48 @@ describe('A2ATransport.requestMessageStream cancellation', () => {
 
     const cancel = bodies.find((b) => b.method === 'tasks/cancel')!;
     expect(cancel.params.id).toBe('TASK_1');
+    // The automatic cancel is fire-and-forget, so it carries its own (bounded) signal, not the
+    // already-aborted turn signal.
+    const cancelInit = vi.mocked(fetch).mock.calls.at(-1)![1]!;
+    expect(cancelInit.signal).toBeInstanceOf(AbortSignal);
+    expect(cancelInit.signal!.aborted).toBe(false);
     // The task methods need the thread's contextId beside the id; it comes from the turn's frames.
     expect(cancel.params.contextId).toBe('AT_1');
     expect(cancel.params.metadata['https://livekit.io/a2a/ext/agents/v1/reason']).toBe(
       'user stopped it',
     );
+  });
+
+  test('cancelTask passes its signal to the request and rejects with Aborted', async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: URL | string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            // An endpoint that never answers: only the signal can end the request.
+            signals.push(init?.signal);
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+    const transport = new A2ATransport(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://mock/agent' },
+    );
+    const controller = new AbortController();
+
+    const cancel = transport.cancelTask('TASK_1', { signal: controller.signal });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]).toBe(controller.signal);
+    controller.abort();
+
+    await expect(cancel).rejects.toMatchObject({
+      name: 'A2ATransportError',
+      reason: A2ATransportErrorReason.Aborted,
+    });
   });
 
   test('aborting before any task id is known does not send a cancel', async () => {

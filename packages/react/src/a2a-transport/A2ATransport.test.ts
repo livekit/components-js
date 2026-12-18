@@ -692,6 +692,43 @@ describe('A2ATransport endpoint', () => {
   });
 });
 
+describe('A2ATransport SSE parsing', () => {
+  test('splits CRLF-separated events, even when a separator spans two reads', async () => {
+    const encoder = new TextEncoder();
+    const event = (text: string, id: string) =>
+      `data: ${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        result: { message: { messageId: id, role: 'ROLE_AGENT', parts: [{ text }] } },
+      })}`;
+    // The first separator is cut in half between two chunks.
+    const chunks = [`${event('One.', 'm1')}\r\n`, `\r\n${event('Two.', 'm2')}\r\n\r\n`];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            chunks.forEach((chunk) => controller.enqueue(encoder.encode(chunk)));
+            controller.close();
+          },
+        });
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+      }),
+    );
+    const transport = new A2ATransport(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://mock/agent' },
+    );
+
+    const { messages } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    expect(messages).toEqual([
+      { id: 'm1', message: 'One.' },
+      { id: 'm2', message: 'Two.' },
+    ]);
+  });
+});
+
 describe('A2ATransport JSON-RPC errors', () => {
   function transport() {
     return new A2ATransport(

@@ -359,6 +359,9 @@ const StreamFrame = {
   },
 };
 
+/** The blank line ending a server-sent event, with LF or CRLF line endings. */
+const SSE_EVENT_SEPARATOR = /\r\n\r\n|\n\n/;
+
 /** Whether a response's `Content-Type` is JSON (`application/json`, or a `+json` type). */
 function isJsonContentType(contentType: string | null): boolean {
   const mediaType = (contentType ?? '').split(';')[0].trim().toLowerCase();
@@ -816,11 +819,12 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
           continue;
         }
 
-        // SSE events are separated by a blank line.
-        let boundary: number;
-        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-          const rawEvent = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
+        // SSE events are separated by a blank line, with LF or CRLF line endings. The buffer keeps
+        // everything not yet handled, so a separator split across two reads is still found.
+        let boundary: RegExpExecArray | null;
+        while ((boundary = SSE_EVENT_SEPARATOR.exec(buffer)) !== null) {
+          const rawEvent = buffer.slice(0, boundary.index);
+          buffer = buffer.slice(boundary.index + boundary[0].length);
           yield* this.handleEvent(rawEvent, turn);
         }
       }
@@ -845,7 +849,7 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
 
   private *handleEvent(rawEvent: string, turn: TurnState): Generator<TextTurnStreamItem> {
     const dataPayload = rawEvent
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.slice('data:'.length).trim())
       .join('\n');

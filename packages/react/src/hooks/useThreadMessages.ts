@@ -82,12 +82,19 @@ function toSendError(err: unknown): ThreadMessageSendError {
     return err;
   }
   if (err instanceof ThreadSendQueueError) {
-    const reason =
-      err.reason === ThreadSendQueueErrorReason.Discarded
-        ? ThreadMessageSendErrorReason.Discarded
-        : err.reason === ThreadSendQueueErrorReason.Cleared
-          ? ThreadMessageSendErrorReason.ThreadSwitched
-          : ThreadMessageSendErrorReason.Canceled;
+    let reason: ThreadMessageSendErrorReason;
+    switch (err.reason) {
+      case ThreadSendQueueErrorReason.Discarded:
+        reason = ThreadMessageSendErrorReason.Discarded;
+        break;
+      case ThreadSendQueueErrorReason.Cleared:
+        reason = ThreadMessageSendErrorReason.ThreadSwitched;
+        break;
+      case ThreadSendQueueErrorReason.Aborted:
+      default:
+        reason = ThreadMessageSendErrorReason.Canceled;
+        break;
+    }
     // A queued entry never started sending, so nothing from it ran.
     return new ThreadMessageSendError(reason, err.message, { cause: err, accepted: false });
   }
@@ -245,12 +252,14 @@ function cancelErrorFor(
     );
   }
   const reason = callerSignal?.reason;
-  const message =
-    typeof reason === 'string'
-      ? reason
-      : reason instanceof Error
-        ? reason.message
-        : 'The message was canceled.';
+  let message;
+  if (typeof reason === 'string') {
+    message = reason;
+  } else if (reason instanceof Error) {
+    message = reason.message;
+  } else {
+    message = 'The message was canceled.';
+  }
   return new ThreadMessageSendError(ThreadMessageSendErrorReason.Canceled, message, {
     cause: reason,
     accepted,

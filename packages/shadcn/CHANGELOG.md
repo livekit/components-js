@@ -1,5 +1,77 @@
 # @agents-ui
 
+## 1.1.0
+
+### Minor Changes
+
+- `AgentChatTranscript` shows your own messages as plain text, so line breaks stay as you typed them. - [#1558](https://github.com/livekit/components-js/pull/1558) ([@jeffdaley](https://github.com/jeffdaley))
+  `labels` rewords or translates its text.
+- On touch screens, Return in `AgentComposer` adds a new line instead of sending, and so does - [#1562](https://github.com/livekit/components-js/pull/1562) ([@jeffdaley](https://github.com/jeffdaley))
+  Return in `AgentControlBar`'s chat input. `AgentComposerInput`'s `sendOnEnter` overrides this.
+- Add `AgentComposer`, a text input for sending messages to an agent, with `AgentComposerField`, - [#1559](https://github.com/livekit/components-js/pull/1559) ([@jeffdaley](https://github.com/jeffdaley))
+  `AgentComposerInput`, `AgentComposerActions`, and `AgentComposerSubmit` parts and a headless
+  `useAgentComposer` hook.
+  
+  - It sends through the session's chat by default. While a message sends, the input is read-only
+    and keeps focus, and the send button shows a spinner. The input clears once the message is sent,
+    and keeps it if sending fails, with `onError` reporting the error, such as for a toast. While the
+    session connects, it's disabled and says so.
+  - Enter sends and Shift+Enter adds a new line.
+  - The default layout has a bordered field with a focus ring, and a "Message" placeholder.
+  - `AgentComposer` takes a `labels` prop, so you can reword or translate its built-in text.
+  - `icons.send` and `icons.sending` replace the send button's icons.
+  - Calling `preventDefault` in `onSubmit` cancels the send.
+  
+  `AgentControlBar` uses `AgentComposer` for its chat input, which changes it in these ways:
+  
+  - The input keeps focus while a message sends.
+  - Enter doesn't send while an input method editor is composing.
+  - The input's text is 16px on small screens, so iOS doesn't zoom in when you tap it.
+  - The send button has an `aria-label` as well as its `title`: "Send message", and "Sending…" while
+    a message sends.
+  - The send button's tap target is 44px, with no change to its look.
+  - The send button's spinner turns more slowly when the system asks for reduced motion.
+- Respect `prefers-reduced-motion` in the audio visualizers (Aura, Bar, Grid, Radial, Wave). With - [#1528](https://github.com/livekit/components-js/pull/1528) ([@imjustinliao](https://github.com/imjustinliao))
+  Reduce Motion on, they switch to a calm mode: the ambient flow slows to 5%, state patterns step
+  3× slower, voice-driven movement keeps 30% of its range, and the Radial spin stops. Each
+  visualizer also takes a `motion` prop (`'auto' | 'full' | 'calm' | 'still'`) to override the
+  setting; `still` gives each state a steady look with no ongoing motion.
+  `auto` also follows `<MotionConfig reducedMotion="always">` from `motion/react`, and the exported
+  visualizer hooks take the same `motion` preference (default `'auto'`), so a custom visualizer
+  built on them follows the setting too. The Grid animator hook takes `{ radius, motion }` as its
+  fifth argument; a number still works as the radius.
+- `AgentChatTranscript` announces new messages from the agent and other participants to screen - [#1502](https://github.com/livekit/components-js/pull/1502) ([@jeffdaley](https://github.com/jeffdaley))
+  readers. It waits until a message stops changing, so streaming replies aren't read word by word,
+  and a reply that keeps going after a pause announces only the new part. Each message waits for its
+  own pause, so a long reply doesn't hold back others, and a rewritten message is announced again in
+  full. Markdown is read as plain text, and an unfinished link or code span waits a moment to finish.
+  
+  It skips what people already hear or wrote: transcripts of audio, such as the agent's spoken
+  replies, your own messages, and history (what's on screen at mount, messages that arrive together,
+  and messages loaded above the conversation). Text replies are announced, including an agent's when
+  its audio is off.
+  
+  - `labels.messageAnnouncement` gets the text and its message, and says who's speaking: "Agent" for
+    agents, and the participant's name for anyone else.
+- The audio visualizers accept any CSS color for `color`, including theme variables such as - [#1565](https://github.com/livekit/components-js/pull/1565) ([@jeffdaley](https://github.com/jeffdaley))
+  `var(--primary)`, instead of only hex values. Without `color`, every visualizer uses `text-primary`,
+  and a text color class in `className` overrides it. Aura and Wave no longer
+  default to `#1FD5F9`; pass `color="#1FD5F9"` to keep it. Aura and Wave read the resolved color again
+  when it changes, so a theme variable follows light and dark mode. They ignore alpha; set `opacity`
+  on the visualizer instead.
+- Aura and Wave have a fallback for browsers without WebGL, where they used to render nothing. Aura - [#1568](https://github.com/livekit/components-js/pull/1568) ([@jeffdaley](https://github.com/jeffdaley))
+  shows `AgentAudioVisualizerRadial` and Wave shows `AgentAudioVisualizerBar`, with the same size,
+  state, color, and audio. Pass `fallback` to show something else, or `null` to show nothing.
+  
+  `ReactShaderToy` takes `onUnsupported`, called when WebGL isn't available or the shader fails to
+  compile.
+
+### Patch Changes
+
+- `AgentChatTranscript` stays fast on messages with many `[` characters, and reads links whose URL has parentheses. - [#1574](https://github.com/livekit/components-js/pull/1574) ([@thomasyuill-livekit](https://github.com/thomasyuill-livekit))
+- Read `AgentControlBar`'s connection state from the session in `SessionProvider` when `isConnected` isn't passed, so End call works without the prop. Passing `isConnected` still overrides it. - [#1555](https://github.com/livekit/components-js/pull/1555) ([@jeffdaley](https://github.com/jeffdaley))
+- Updated dependencies: @livekit/components-react@2.9.27
+
 ## 1.0.10
 
 ### Patch Changes

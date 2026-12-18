@@ -320,8 +320,11 @@ const StreamFrame = {
 
 /** Per-request parsing state, reset for each turn. */
 type TurnState = {
-  /** Accumulated artifact (answer) text, keyed by taskId. */
-  artifactText: Map<string /* task id */, string>;
+  /**
+   * Accumulated artifact (answer) text, keyed by task id and then artifact id: a task may stream more
+   * than one artifact, each its own bubble.
+   */
+  artifactText: Map<string /* task id */, Map<string /* artifact id */, string>>;
   /** The A2A task id for this turn, captured from the first frame that carries one. Used to cancel the
    * task (`tasks/cancel`) when the request is aborted. */
   taskId?: string;
@@ -829,9 +832,11 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
         // holding this exact text. Agents that answer only via status messages (no artifact for the
         // task) have no such entry and still fall through to emit normally.
         const taskId = response.statusUpdate?.taskId;
-        const artifactSoFar =
+        const taskArtifacts =
           typeof taskId === 'string' ? turn.artifactText.get(taskId) : undefined;
-        const isArtifactEcho = typeof artifactSoFar === 'string' && artifactSoFar === text;
+        const isArtifactEcho = [...(taskArtifacts?.values() ?? [])].some(
+          (artifactText) => artifactText === text,
+        );
         if (text && !isArtifactEcho) {
           yield {
             kind: 'message',
@@ -850,24 +855,30 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
       }
     }
 
-    // 3. Artifact updates: the answer, streamed as append chunks. Accumulate per task and emit under
-    // a stable id so the chunks collapse into one updating bubble.
+    // 3. Artifact updates: the answer, streamed as append chunks. Accumulate per (task, artifact) and
+    // emit under a stable id so each artifact's chunks collapse into one updating bubble.
     const artifactUpdate = response.artifactUpdate;
     if (artifactUpdate?.artifact?.parts) {
       const taskId = artifactUpdate.taskId ?? 'artifact';
+      const artifactId = artifactUpdate.artifact.artifactId ?? '';
+      let taskArtifacts = turn.artifactText.get(taskId);
+      if (!taskArtifacts) {
+        taskArtifacts = new Map();
+        turn.artifactText.set(taskId, taskArtifacts);
+      }
       const chunk = artifactUpdate.artifact.parts
         .filter((part) => typeof part.text === 'string' && part.text.length > 0)
         .map((part) => part.text)
         .join('');
-      const prior = artifactUpdate.append ? (turn.artifactText.get(taskId) ?? '') : '';
+      const prior = artifactUpdate.append ? (taskArtifacts.get(artifactId) ?? '') : '';
       const accumulated = prior + chunk;
-      turn.artifactText.set(taskId, accumulated);
+      taskArtifacts.set(artifactId, accumulated);
       if (accumulated.length > 0) {
         yield {
           kind: 'message',
           message: {
             type: 'text',
-            id: `artifact:${taskId}`,
+            id: `artifact:${taskId}:${artifactId}`,
             text: accumulated,
             // Messages have no timestamp on the wire; stamp with arrival time.
             timestamp: Date.now(),

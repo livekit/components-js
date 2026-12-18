@@ -191,9 +191,49 @@ describe('A2ATransport.requestMessageStream', () => {
     const { messages, states } = await collectTurn(await transport.requestMessageStream('hi'));
 
     // Every message delta is the same, growing bubble — one id, no `msg_T3` echo.
-    expect(new Set(messages.map((m) => m.id))).toEqual(new Set(['artifact:AST_T']));
-    expect(messages.at(-1)).toEqual({ id: 'artifact:AST_T', message: "We're open." });
+    expect(new Set(messages.map((m) => m.id))).toEqual(new Set(['artifact:AST_T:art_1']));
+    expect(messages.at(-1)).toEqual({ id: 'artifact:AST_T:art_1', message: "We're open." });
     expect(states).toContain('completed');
+  });
+
+  test('streams each artifact of a task as its own bubble, and drops an echo of either', async () => {
+    mockSseStream([
+      { artifactUpdate: artifact('AST_T', 'First', { append: true, artifactId: 'art_1' }) },
+      { artifactUpdate: artifact('AST_T', 'Second', { append: true, artifactId: 'art_2' }) },
+      {
+        artifactUpdate: artifact('AST_T', ' answer.', {
+          append: true,
+          lastChunk: true,
+          artifactId: 'art_1',
+        }),
+      },
+      {
+        statusUpdate: {
+          taskId: 'AST_T',
+          contextId: 'AT_1',
+          status: {
+            state: 'TASK_STATE_COMPLETED',
+            message: {
+              messageId: 'msg_T3',
+              role: 'ROLE_AGENT',
+              parts: [{ text: 'First answer.' }],
+            },
+          },
+        },
+      },
+    ]);
+    const transport = new A2ATransport(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://mock/agent', threadId: 'AT_1' },
+    );
+
+    const { messages } = await collectTurn(await transport.requestMessageStream('hi'));
+
+    expect(messages).toEqual([
+      { id: 'artifact:AST_T:art_1', message: 'First' },
+      { id: 'artifact:AST_T:art_2', message: 'Second' },
+      { id: 'artifact:AST_T:art_1', message: 'First answer.' },
+    ]);
   });
 
   test('an answer sent only as a status message (no artifact) is still emitted', async () => {
@@ -302,7 +342,7 @@ describe('A2ATransport.requestMessageStream', () => {
     expect(taskStatuses).toEqual(['Checking the calendar.']);
     // The answer and the agent's question are messages; the progress isn't.
     expect(messages).toEqual([
-      { id: 'artifact:AST_T', message: 'Nothing tomorrow.' },
+      { id: 'artifact:AST_T:art_1', message: 'Nothing tomorrow.' },
       { id: 'msg_2', message: 'Would Friday work?' },
     ]);
     expect(states).toEqual(['working', 'input-required']);
@@ -382,12 +422,12 @@ describe('A2ATransport.requestMessageStream', () => {
 function artifact(
   taskId: string,
   text: string,
-  opts: { append?: boolean; lastChunk?: boolean } = {},
+  opts: { append?: boolean; lastChunk?: boolean; artifactId?: string } = {},
 ) {
   return {
     taskId,
     contextId: 'AT_1',
-    artifact: { artifactId: 'art_1', name: 'answer', parts: [{ text }] },
+    artifact: { artifactId: opts.artifactId ?? 'art_1', name: 'answer', parts: [{ text }] },
     append: opts.append ?? false,
     lastChunk: opts.lastChunk ?? false,
   };

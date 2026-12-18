@@ -683,14 +683,18 @@ export function useSession(
       };
       room.once(RoomEvent.Disconnected, onDisconnected);
 
-      const waitController = new AbortController();
-      const onWaitSignalAbort = () => waitController.abort();
-      signal?.addEventListener('abort', onWaitSignalAbort);
-      let disconnectedWhileWaiting = false;
-      const onDisconnectedWhileWaiting = () => {
-        disconnectedWhileWaiting = true;
-        waitController.abort();
+      // `waitUntilConnected` below follows the session's rendered connection state, so a room that
+      // drops before a render shows it connected would never satisfy it. Stop that wait when the
+      // room disconnects. (The agent's wait rejects on its own when the room disconnects.)
+      const roomWaitController = new AbortController();
+      const onRoomWaitSignalAbort = () => roomWaitController.abort();
+      signal?.addEventListener('abort', onRoomWaitSignalAbort);
+      let roomDisconnected = false;
+      const onRoomDisconnected = () => {
+        roomDisconnected = true;
+        roomWaitController.abort();
       };
+      room.once(RoomEvent.Disconnected, onRoomDisconnected);
 
       // `start()` is atomic: it either fully connects, or leaves nothing behind. If any step below
       // fails (notably a denied microphone permission, which used to reject while the room stayed
@@ -735,31 +739,42 @@ export function useSession(
             : Promise.resolve(),
         ]);
 
-        // These waits settle only once the room and the agent connect. If the room disconnects
-        // first (the session was ended, or the connection dropped), stop waiting so start() rejects
-        // rather than never settling.
-        room.once(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
-        await waitUntilConnected(waitController.signal);
-        if (tokenDispatchesAgent) {
-          await agent.waitUntilConnected(waitController.signal);
-        }
-      } catch (error) {
-        if (disconnectedWhileWaiting && !signal?.aborted) {
-          if (wasSessionEndCalledRef.current) {
-            throw new DOMException('The call was ended before it connected.', 'AbortError');
-          }
+        // These waits settle once the room and the agent connect. Each rejects if the room
+        // disconnects first (the session was ended, or the connection dropped), or the agent fails.
+        // An already aborted signal never fires 'abort', so a room that dropped before this point
+        // is checked here.
+        if (roomDisconnected) {
           throw new Error('The room disconnected before the call connected.');
         }
+        await waitUntilConnected(roomWaitController.signal);
+        if (tokenDispatchesAgent) {
+          await agent.waitUntilConnected(signal);
+        }
+      } catch (error) {
+        // Read before the teardown below, which disconnects the room itself.
+        const roomDisconnectedFirst = roomDisconnected;
+
         // Tear down a partial connection so a failed start never strands a joined room. The caller's
         // own abort is already handled by `onSignalAbort`; this covers every other failure path.
         // A track can fail before the connect does (a mic permission that was already denied rejects
         // right away), so let the connect settle first: disconnecting before it starts does nothing.
         await connect?.catch(() => {});
         await room.disconnect().catch(() => {});
+
+        // The caller's own abort keeps the error it caused.
+        if (!signal?.aborted) {
+          // A deliberate hang-up is told apart from a failure.
+          if (wasSessionEndCalledRef.current) {
+            throw new DOMException('The call was ended before it connected.', 'AbortError');
+          }
+          if (roomDisconnectedFirst) {
+            throw new Error('The room disconnected before the call connected.');
+          }
+        }
         throw error;
       } finally {
-        room.off(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
-        signal?.removeEventListener('abort', onWaitSignalAbort);
+        room.off(RoomEvent.Disconnected, onRoomDisconnected);
+        signal?.removeEventListener('abort', onRoomWaitSignalAbort);
         signal?.removeEventListener('abort', onSignalAbort);
       }
     },

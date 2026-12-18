@@ -108,6 +108,26 @@ describe('useSession start when the agent does not connect', () => {
   });
 });
 
+describe('useSession start when the room drops', () => {
+  test('rejects when the room drops before a render shows it connected', async () => {
+    const { room } = fakeRoom();
+    // Connect, then drop in the same tick: React batches both state changes, so the session never
+    // renders as connected.
+    vi.mocked(room.connect).mockImplementation(async () => {
+      room.state = ConnectionState.Connected;
+      room.emit(RoomEvent.ConnectionStateChanged, ConnectionState.Connected);
+      room.state = ConnectionState.Disconnected;
+      room.emit(RoomEvent.ConnectionStateChanged, ConnectionState.Disconnected);
+      room.emit(RoomEvent.Disconnected);
+    });
+    const { result } = await renderSession(room, 60_000);
+
+    const started = start(result.current);
+
+    await expect(started).rejects.toThrow('The room disconnected before the call connected.');
+  });
+});
+
 describe('useSession start when a track fails to publish', () => {
   test('rejects and disconnects the room when the microphone cannot be enabled', async () => {
     const { room, disconnect } = fakeRoom();

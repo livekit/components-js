@@ -72,7 +72,13 @@ function compareSeq(a: number | string, b: number | string): number {
   try {
     const an = BigInt(a);
     const bn = BigInt(b);
-    return an < bn ? -1 : an > bn ? 1 : 0;
+    if (an < bn) {
+      return -1;
+    }
+    if (an > bn) {
+      return 1;
+    }
+    return 0;
   } catch {
     return Number(a) - Number(b);
   }
@@ -114,7 +120,13 @@ function compareThreadMessages(
     if (a.timestamp !== b.timestamp) {
       return a.timestamp - b.timestamp;
     }
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    if (a.id < b.id) {
+      return -1;
+    }
+    if (a.id > b.id) {
+      return 1;
+    }
+    return 0;
   }
 
   // History (has seq) sorts ahead of live (no seq).

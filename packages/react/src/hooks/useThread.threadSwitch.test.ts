@@ -156,6 +156,9 @@ describe('useThread thread switching', () => {
         frame({ task: { id: 'T1', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } }),
       );
     });
+    // Wait until the transport has read the frame (it records the task id before it yields the task
+    // state), so the switch below has a task to cancel. Otherwise this races the stream read.
+    await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('task-working'));
     expect(result.current.chat.queuedSends.map((q) => q.message)).toEqual(['and another thing']);
 
     act(() => result.current.setThreadId('AT_2'));

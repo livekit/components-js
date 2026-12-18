@@ -36,7 +36,8 @@ export function abortSignalAny(signals: Array<AbortSignal>): AbortSignal {
   };
 
   // Add event listeners to each signal
-  signals.forEach((signal, index) => {
+  for (let index = 0; index < signals.length; index += 1) {
+    const signal = signals[index];
     const handler = () => {
       controller.abort(signal.reason);
       cleanup();
@@ -44,7 +45,7 @@ export function abortSignalAny(signals: Array<AbortSignal>): AbortSignal {
 
     signal.addEventListener('abort', handler);
     unlisteners[index] = () => signal.removeEventListener('abort', handler);
-  });
+  }
 
   return controller.signal;
 }

@@ -232,9 +232,10 @@ export function useThreadMessageStore(): ThreadMessageStore {
       for (const time of firstReceived.values()) {
         earliest = Math.min(earliest, time.getTime());
       }
-      newMessages.forEach((message, index) => {
+      for (let index = 0; index < newMessages.length; index += 1) {
+        const message = newMessages[index];
         firstReceived.set(message.id, new Date(earliest - (newMessages.length - index)));
-      });
+      }
 
       let changed = false;
       const newlySeenIds: Array<ThreadMessage['id']> = [];
@@ -267,13 +268,14 @@ export function useThreadMessageStore(): ThreadMessageStore {
       // Strictly increasing first-received times, so the given order is the stored order.
       const base = Date.now() - incoming.length;
       const newlySeenIds: Array<ThreadMessage['id']> = [];
-      incoming.forEach((message, index) => {
+      for (let index = 0; index < incoming.length; index += 1) {
+        const message = incoming[index];
         map.set(message.id, message);
         firstReceived.set(message.id, new Date(base + index));
         if (markSeen(seenIdsRef.current, message.id)) {
           newlySeenIds.push(message.id);
         }
-      });
+      }
       commit(newlySeenIds);
     },
     [commit],

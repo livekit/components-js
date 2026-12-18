@@ -11,6 +11,9 @@ export function untilAborted<T>(
   if (!signal) {
     return promise;
   }
+  // Once the abort wins, nothing else observes `promise`: mark its rejection handled up front, so a
+  // later (or already-settled) rejection isn't reported as unhandled.
+  promise.catch(() => {});
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(onAbort());
     if (signal.aborted) {

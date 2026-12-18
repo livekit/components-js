@@ -7,59 +7,6 @@ import { useThreadMessages } from './useThreadMessages';
 import { useEvents } from './useEvents';
 import { TokenSource } from 'livekit-client';
 import { echoThreadSource, fakeToken } from './test-utils';
-import { A2ATransport } from '../a2a-transport/A2ATransport';
-
-// TEMPORARY CI DIAGNOSTICS — remove once the thread-switch flake is understood.
-let dbgOn = false;
-const dbgStart = Date.now();
-const dbg = (...args: Array<unknown>) => {
-  if (dbgOn) {
-    process.stderr.write(
-      `[DBG +${Date.now() - dbgStart}ms] ${args
-        .map((a) =>
-          typeof a === 'string'
-            ? a
-            : JSON.stringify(a, (_k, v) => (v instanceof Error ? `${v.name}: ${v.message}` : v)),
-        )
-        .join(' ')}\n`,
-    );
-  }
-};
-let dbgNextTransportId = 1;
-const dbgIds = new WeakMap<object, number>();
-const dbgId = (t: object) => {
-  if (!dbgIds.has(t)) {
-    dbgIds.set(t, dbgNextTransportId++);
-  }
-  return dbgIds.get(t);
-};
-const origCancelTask = A2ATransport.prototype.cancelTask;
-A2ATransport.prototype.cancelTask = function (this: A2ATransport, ...args) {
-  dbg('cancelTask called', { transport: dbgId(this), args: JSON.stringify(args) });
-  return origCancelTask.apply(this, args);
-};
-const origDisconnect = A2ATransport.prototype.disconnect;
-A2ATransport.prototype.disconnect = function (this: A2ATransport) {
-  dbg('disconnect called', {
-    transport: dbgId(this),
-    stack: new Error().stack?.split('\n').slice(1, 6).join(' | '),
-  });
-  return origDisconnect.apply(this);
-};
-const origRequest = A2ATransport.prototype.requestMessageStream;
-A2ATransport.prototype.requestMessageStream = function (this: A2ATransport, text, options = {}) {
-  const signal = options.signal;
-  dbg('requestMessageStream', {
-    transport: dbgId(this),
-    text,
-    threadId: this.threadId,
-    signalAborted: signal?.aborted,
-  });
-  signal?.addEventListener('abort', () =>
-    dbg('send signal aborted', { transport: dbgId(this), text, reason: String(signal.reason) }),
-  );
-  return origRequest.call(this, text, options);
-};
 
 /** One SSE frame of a `message/stream` response. */
 const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`;
@@ -82,11 +29,6 @@ function mockAgent() {
     'fetch',
     vi.fn(async (_input: URL | string, init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
-      dbg('fetch', {
-        url: String(_input),
-        method: body?.method ?? init?.method ?? 'GET',
-        params: JSON.stringify(body?.params ?? null),
-      });
       if (body?.method === 'tasks/cancel') {
         agent.cancelledTasks.push(body.params.id);
         return new Response('{}', { status: 200 });
@@ -105,10 +47,9 @@ function mockAgent() {
           start(controller) {
             agent.push = (data) => controller.enqueue(encoder.encode(data));
             agent.end = () => controller.close();
-            init?.signal?.addEventListener('abort', () => {
-              dbg('message/stream request aborted', { text: body.params.message.parts[0].text });
-              controller.error(new DOMException('aborted', 'AbortError'));
-            });
+            init?.signal?.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
           },
         });
         return new Response(stream, { status: 200 });
@@ -196,11 +137,9 @@ describe('useThread thread switching', () => {
   });
 
   test('switching to another thread cancels the send in progress, and the ones queued behind it', async () => {
-    dbgOn = true;
     const agent = mockAgent();
     const { result } = renderHook(() => usePage('AT_1'));
     await waitFor(() => expect(result.current.thread.threadId).toBe('AT_1'));
-    dbg('mounted', { status: result.current.thread.status });
 
     let sending!: Promise<unknown>;
     let queued!: Promise<unknown>;
@@ -221,32 +160,11 @@ describe('useThread thread switching', () => {
     // state), so the switch below has a task to cancel. Otherwise this races the stream read.
     await waitFor(() => expect(result.current.thread.internal.textAgentState).toBe('task-working'));
     expect(result.current.chat.queuedSends.map((q) => q.message)).toEqual(['and another thing']);
-    const current = result.current.thread.a2aTransport;
-    dbg('before switch', {
-      status: result.current.thread.status,
-      transport: current ? dbgId(current) : null,
-      textAgentState: result.current.thread.internal.textAgentState,
-      isSending: result.current.chat.isSending,
-      cancelledTasks: [...agent.cancelledTasks],
-    });
 
     act(() => result.current.setThreadId('AT_2'));
-    dbg('after switch act', { cancelledTasks: [...agent.cancelledTasks] });
 
-    await sendingRejection.catch((err) => {
-      dbg('sendingRejection mismatch', err);
-      throw err;
-    });
-    await sending.catch((err: { reasonName?: string; message?: string; cause?: unknown }) =>
-      dbg('sending rejected', {
-        reasonName: err.reasonName,
-        message: err.message,
-        cause: String(err.cause),
-      }),
-    );
+    await sendingRejection;
     await queuedRejection;
-    dbg('end', { cancelledTasks: [...agent.cancelledTasks] });
-    dbgOn = false;
     expect(agent.cancelledTasks).toEqual(['T1']);
     expect(result.current.chat.queuedSends).toEqual([]);
   });

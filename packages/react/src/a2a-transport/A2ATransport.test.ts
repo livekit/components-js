@@ -691,3 +691,71 @@ describe('A2ATransport endpoint', () => {
     await expect(transport.requestMessageStream('hi')).rejects.toThrow(/textEndpoint/);
   });
 });
+
+describe('A2ATransport JSON-RPC errors', () => {
+  function transport() {
+    return new A2ATransport(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://mock/agent' },
+    );
+  }
+
+  function stubResponse(body: string, contentType: string) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(body, { status: 200, headers: { 'content-type': contentType } }),
+      ),
+    );
+  }
+
+  const rpcError = { jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Task not found' } };
+
+  test('an SSE error frame rejects the stream with MessageStreamRpcError', async () => {
+    stubResponse(`data: ${JSON.stringify(rpcError)}\n\n`, 'text/event-stream');
+    const stream = await transport().requestMessageStream('hi');
+    await expect(collectTurn(stream)).rejects.toMatchObject({
+      name: 'A2ATransportError',
+      reason: A2ATransportErrorReason.MessageStreamRpcError,
+      rpcCode: -32001,
+      message: expect.stringContaining('Task not found'),
+    });
+  });
+
+  test('a plain JSON error response rejects the stream with MessageStreamRpcError', async () => {
+    stubResponse(JSON.stringify(rpcError), 'application/json');
+    const stream = await transport().requestMessageStream('hi');
+    await expect(collectTurn(stream)).rejects.toMatchObject({
+      reason: A2ATransportErrorReason.MessageStreamRpcError,
+      rpcCode: -32001,
+    });
+  });
+
+  test('a plain JSON result response is handled like a single SSE frame', async () => {
+    const result = {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        message: { messageId: 'm1', role: 'ROLE_AGENT', parts: [{ text: 'Hello.' }] },
+      },
+    };
+    stubResponse(JSON.stringify(result), 'application/json; charset=utf-8');
+    const { messages } = await collectTurn(await transport().requestMessageStream('hi'));
+    expect(messages).toEqual([{ id: 'm1', message: 'Hello.' }]);
+  });
+
+  test('cancelTask rejects with CancelTaskRpcError on an HTTP 200 JSON-RPC error', async () => {
+    stubResponse(JSON.stringify(rpcError), 'application/json');
+    await expect(transport().cancelTask('TASK_1')).rejects.toMatchObject({
+      name: 'A2ATransportError',
+      reason: A2ATransportErrorReason.CancelTaskRpcError,
+      rpcCode: -32001,
+      status: 200,
+    });
+  });
+
+  test('cancelTask resolves on a JSON-RPC result', async () => {
+    stubResponse(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), 'application/json');
+    await expect(transport().cancelTask('TASK_1')).resolves.toBeUndefined();
+  });
+});

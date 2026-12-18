@@ -34,6 +34,10 @@ export enum A2ATransportErrorReason {
   MessageStreamFailed = 2,
   CancelTaskFailed = 3,
   Aborted = 4,
+  /** The agent answered `message/stream` with a JSON-RPC error; see the error's `rpcCode`. */
+  MessageStreamRpcError = 5,
+  /** The agent answered `tasks/cancel` with a JSON-RPC error; see the error's `rpcCode`. */
+  CancelTaskRpcError = 6,
 }
 
 /** An error thrown by {@link A2ATransport} (and {@link agentEndpointUrl}). */
@@ -42,13 +46,20 @@ export class A2ATransportError extends Error {
   readonly reasonName: string;
   /** The HTTP status, when the error came from a response; otherwise undefined. */
   readonly status?: number;
+  /** The JSON-RPC error `code`, when the agent answered with a JSON-RPC error; otherwise undefined. */
+  readonly rpcCode?: number;
 
-  constructor(reason: A2ATransportErrorReason, message: string, options?: { status?: number }) {
+  constructor(
+    reason: A2ATransportErrorReason,
+    message: string,
+    options?: { status?: number; rpcCode?: number },
+  ) {
     super(message);
     this.name = 'A2ATransportError';
     this.reason = reason;
     this.reasonName = A2ATransportErrorReason[reason];
     this.status = options?.status;
+    this.rpcCode = options?.rpcCode;
   }
 }
 
@@ -302,21 +313,57 @@ const A2aStreamResponse = {
   },
 };
 
-// Each SSE `data:` frame is a JSON-RPC envelope wrapping a StreamResponse in `result`.
-type JsonRpcStreamFrame = {
-  id: number;
-  jsonrpc: '2.0';
-  result: A2aStreamResponse;
+/** A JSON-RPC 2.0 error object. */
+type JsonRpcError = {
+  code: number;
+  message: string;
+  data?: unknown;
 };
 
-type StreamFrame = JsonRpcStreamFrame | A2aStreamResponse;
+/**
+ * A JSON-RPC 2.0 response envelope: exactly one of `result` (success) or `error` (failure). Each SSE
+ * `data:` frame of `message/stream` is one, wrapping a StreamResponse in `result`.
+ */
+type JsonRpcResponse<Result> =
+  | { jsonrpc: '2.0'; id: number | string | null; result: Result }
+  | { jsonrpc: '2.0'; id: number | string | null; error: JsonRpcError };
+
+type StreamFrame = JsonRpcResponse<A2aStreamResponse> | A2aStreamResponse;
+
+/** A parsed JSON-RPC response: the result on success, else the error. */
+type JsonRpcOutcome<Result> =
+  { kind: 'result'; result: Result } | { kind: 'error'; error: JsonRpcError };
+
+function isJsonRpcError(value: unknown): value is JsonRpcError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as JsonRpcError).code === 'number' &&
+    typeof (value as JsonRpcError).message === 'string'
+  );
+}
 
 const StreamFrame = {
-  /* Each SSE frame is a JSON-RPC envelope: unwrap `result` (fall back to a bare frame). **/
-  extractA2AStreamResponse(frame: StreamFrame): A2aStreamResponse {
-    return 'result' in frame ? frame.result : frame;
+  /**
+   * Sort a frame into its JSON-RPC shape: an `error` envelope, or a `result` envelope (unwrapped). A
+   * frame that is neither is taken as a bare StreamResponse.
+   */
+  parse(frame: StreamFrame): JsonRpcOutcome<A2aStreamResponse> {
+    if ('error' in frame && isJsonRpcError(frame.error)) {
+      return { kind: 'error', error: frame.error };
+    }
+    if ('result' in frame) {
+      return { kind: 'result', result: frame.result };
+    }
+    return { kind: 'result', result: frame as A2aStreamResponse };
   },
 };
+
+/** Whether a response's `Content-Type` is JSON (`application/json`, or a `+json` type). */
+function isJsonContentType(contentType: string | null): boolean {
+  const mediaType = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  return mediaType === 'application/json' || mediaType.endsWith('+json');
+}
 
 /** Per-request parsing state, reset for each turn. */
 type TurnState = {
@@ -646,7 +693,10 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
       );
     }
 
-    return this.processMessageStreamBody(response.body, turn, cleanup, controller.signal);
+    // message/stream replies over SSE, but an agent may answer with one plain JSON-RPC response
+    // instead (typically an error); read that whole rather than looking for SSE events in it.
+    const format = isJsonContentType(response.headers.get('content-type')) ? 'json' : 'sse';
+    return this.processMessageStreamBody(response.body, format, turn, cleanup, controller.signal);
   }
 
   /**
@@ -706,10 +756,36 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
         { status: response.status },
       );
     }
+
+    // An HTTP 200 can still carry a JSON-RPC error (e.g. the task already finished): check the envelope.
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (err) {
+      throw options.signal?.aborted ? abortError() : err;
+    }
+    let envelope: Partial<JsonRpcResponse<unknown>> | undefined;
+    try {
+      envelope = text ? (JSON.parse(text) as Partial<JsonRpcResponse<unknown>>) : undefined;
+    } catch {
+      throw new A2ATransportError(
+        A2ATransportErrorReason.CancelTaskFailed,
+        'A2ATransport.cancelTask failed: the response is not valid JSON',
+        { status: response.status },
+      );
+    }
+    if (envelope && 'error' in envelope && isJsonRpcError(envelope.error)) {
+      throw new A2ATransportError(
+        A2ATransportErrorReason.CancelTaskRpcError,
+        `A2ATransport.cancelTask failed: ${envelope.error.message} (JSON-RPC error ${envelope.error.code})`,
+        { status: response.status, rpcCode: envelope.error.code },
+      );
+    }
   }
 
   private async *processMessageStreamBody(
     body: ReadableStream<Uint8Array<ArrayBufferLike>>,
+    format: 'sse' | 'json',
     turn: TurnState,
     cleanup: () => void,
     signal: AbortSignal,
@@ -735,6 +811,10 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
           break;
         }
         buffer += decoder.decode(value, { stream: true });
+        if (format === 'json') {
+          // One JSON document: read it all, then handle it below.
+          continue;
+        }
 
         // SSE events are separated by a blank line.
         let boundary: number;
@@ -744,7 +824,18 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
           yield* this.handleEvent(rawEvent, turn);
         }
       }
-      if (buffer.trim().length > 0) {
+      if (format === 'json') {
+        let frame: StreamFrame;
+        try {
+          frame = JSON.parse(buffer) as StreamFrame;
+        } catch {
+          throw new A2ATransportError(
+            A2ATransportErrorReason.MessageStreamFailed,
+            'A2ATransport.requestMessageStream failed: the response is not valid JSON',
+          );
+        }
+        yield* this.handleFrame(frame, turn);
+      } else if (buffer.trim().length > 0) {
         yield* this.handleEvent(buffer, turn);
       }
     } finally {
@@ -768,8 +859,19 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     } catch {
       return;
     }
+    yield* this.handleFrame(envelope, turn);
+  }
 
-    const response = StreamFrame.extractA2AStreamResponse(envelope);
+  private *handleFrame(envelope: StreamFrame, turn: TurnState): Generator<TextTurnStreamItem> {
+    const outcome = StreamFrame.parse(envelope);
+    if (outcome.kind === 'error') {
+      throw new A2ATransportError(
+        A2ATransportErrorReason.MessageStreamRpcError,
+        `A2ATransport.requestMessageStream failed: ${outcome.error.message} (JSON-RPC error ${outcome.error.code})`,
+        { rpcCode: outcome.error.code },
+      );
+    }
+    const response = outcome.result;
 
     // Capture the agent-assigned conversation id from the first frame that carries one, so later
     // turns reuse it. The agent creates a thread on the first (contextId-less) message.

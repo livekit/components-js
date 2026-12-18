@@ -378,8 +378,6 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   // in the constructor from whichever source it was given (a token source, or a server url + token).
   private readonly credentialsFetch: () => Promise<TokenSourceResponseObject>;
   private readonly buildThreadClient: (options: ThreadClientOptions) => ThreadClient;
-  private cachedToken: string | null = null;
-  private resolvedBaseUrl: string | null = null;
   private activeControllers = new Set<AbortController>();
   private nextRequestId = 1;
 
@@ -495,8 +493,12 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     return this._threadId;
   }
 
-  /** Prime the transport by fetching credentials and resolving the base URL. "Connecting" in text mode. */
-  async connect() {
+  /**
+   * Fetch the credentials and resolve the endpoint's base URL for one request. Deliberately not cached:
+   * every request asks the token source again, so an expired token is replaced by a fresh one — caching
+   * (and refreshing before expiry) is the token source's job.
+   */
+  private async resolveRequestTarget(): Promise<{ token: string; baseUrl: string }> {
     const { baseUrl, endpoint } = this;
     if (typeof baseUrl === 'undefined' && typeof endpoint === 'undefined') {
       throw new A2ATransportError(
@@ -505,7 +507,6 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
       );
     }
     const { serverUrl, participantToken } = await this.getCredentials();
-    this.cachedToken = participantToken;
     let raw: string;
     if (typeof baseUrl === 'function') {
       raw = baseUrl(projectIdFromServerUrl(serverUrl));
@@ -514,17 +515,24 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     } else {
       raw = agentEndpointUrl(serverUrl, participantToken, endpoint!);
     }
-    this.resolvedBaseUrl = raw.replace(/\/$/, '');
+    return { token: participantToken, baseUrl: raw.replace(/\/$/, '') };
   }
 
-  /** Abort any in-flight requests and drop the cached credentials. */
+  /**
+   * Check that the transport can reach its endpoint: fetch the credentials and resolve the base URL,
+   * rejecting if either fails. "Connecting" in text mode. Optional — every request resolves its own
+   * credentials — but it surfaces a misconfiguration before the first message is sent.
+   */
+  async connect() {
+    await this.resolveRequestTarget();
+  }
+
+  /** Abort any in-flight requests. */
   async disconnect() {
     for (const controller of this.activeControllers) {
       controller.abort();
     }
     this.activeControllers.clear();
-    this.cachedToken = null;
-    this.resolvedBaseUrl = null;
   }
 
   /**
@@ -533,16 +541,12 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
    * stream is fully consumed (or rejects if it fails / is aborted).
    */
   async requestMessageStream(text: string, options: RequestMessageStreamOptions = {}) {
-    if (!this.cachedToken || !this.resolvedBaseUrl) {
-      // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
-      await untilAborted(
-        this.connect(),
-        options.signal,
-        () => new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'),
-      );
-    }
-    const token = this.cachedToken!;
-    const baseUrl = this.resolvedBaseUrl!;
+    // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
+    const { token, baseUrl } = await untilAborted(
+      this.resolveRequestTarget(),
+      options.signal,
+      () => new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'),
+    );
 
     const controller = new AbortController();
     this.activeControllers.add(controller);
@@ -641,11 +645,7 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
    * response so the caller can log it.
    */
   async cancelTask(taskId: string, options: CancelTaskOptions = {}) {
-    if (!this.cachedToken || !this.resolvedBaseUrl) {
-      await this.connect();
-    }
-    const token = this.cachedToken!;
-    const baseUrl = this.resolvedBaseUrl!;
+    const { token, baseUrl } = await this.resolveRequestTarget();
 
     // The task methods identify the thread with `contextId` beside the task `id`; the server rejects a
     // task-only ref. Default to this transport's thread id (the task always belongs to it).

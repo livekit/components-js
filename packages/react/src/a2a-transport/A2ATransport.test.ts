@@ -491,6 +491,26 @@ describe('A2ATransport.requestMessageStream cancellation', () => {
 });
 
 describe('A2ATransport.requestMessageStream', () => {
+  test('resolves the token again for every request, so a refreshed token is used', async () => {
+    mockSseStream([]);
+    let current = 'tok-1';
+    const token = vi.fn(async () => current);
+    const transport = new A2ATransport('wss://my-app.livekit.cloud', token, {
+      baseUrl: 'http://mock/agent',
+    });
+
+    await collectTurn(await transport.requestMessageStream('one'));
+    current = 'tok-2';
+    await collectTurn(await transport.requestMessageStream('two'));
+    await transport.cancelTask('TASK_1');
+
+    const authorizations = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => (init?.headers as Record<string, string>).Authorization);
+    expect(authorizations).toEqual(['Bearer tok-1', 'Bearer tok-2', 'Bearer tok-2']);
+    expect(token).toHaveBeenCalledTimes(3);
+  });
+
   test('stops waiting for credentials when its signal aborts', async () => {
     // The token never arrives, as for a thread the user switched away from mid-fetch.
     const transport = new A2ATransport(

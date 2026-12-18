@@ -379,7 +379,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
           // The POST never completed, so the agent never accepted the turn.
           throw cancelError(taskAccepted);
         }
-        const reason = err instanceof Error ? err.message : 'Failed to send message.';
+        const reason = `Failed to send message: ${err}`;
         setTextAgentFailureReason(reason);
         throw new ThreadMessageSendError(ThreadMessageSendErrorReason.Failed, reason, {
           cause: err,
@@ -458,7 +458,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         if (isAbortError(err, signal)) {
           canceled = true;
         } else {
-          failureReason = err instanceof Error ? err.message : 'The message stream failed.';
+          failureReason = `The message stream failed: ${err}`;
           failureCause = err;
           log.warn('useThreadMessages: text message stream failed', err);
         }

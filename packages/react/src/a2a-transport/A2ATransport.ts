@@ -614,6 +614,17 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     const turn: TurnState = { artifactText: new Map() };
 
     const signal = options.signal;
+
+    // Tear the request down: stop the HTTP request (and with it any unread body), and drop it from this
+    // transport and the caller's signal. Idempotent. Runs when the stream ends however it ends — fully
+    // read, failed, or abandoned by a consumer that stopped iterating — and when the caller's signal
+    // aborts, which also covers a stream that was never iterated (its `finally` never runs).
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onExternalAbort);
+      this.activeControllers.delete(controller);
+      controller.abort();
+    };
+
     const onExternalAbort = () => {
       // Cancel the live A2A task (best effort, fire-and-forget) before aborting the stream, so the agent
       // actually stops working rather than only losing its listener. No task id yet (aborted before the
@@ -634,20 +645,13 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
           log.warn('A2ATransport: failed to cancel task on abort', err),
         );
       }
-      controller.abort();
+      cleanup();
     };
     signal?.addEventListener('abort', onExternalAbort);
     // Already aborted before we started → abort the request now (addEventListener wouldn't fire).
     if (signal?.aborted) {
       onExternalAbort();
     }
-
-    // Teardown runs when the stream is fully consumed (or the request fails) — NOT right after the POST —
-    // so an abort DURING streaming still reaches `onExternalAbort`.
-    const cleanup = () => {
-      signal?.removeEventListener('abort', onExternalAbort);
-      this.activeControllers.delete(controller);
-    };
 
     this.nextRequestId += 1;
     const messageId = crypto.randomUUID();
@@ -843,7 +847,9 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
         yield* this.handleEvent(buffer, turn);
       }
     } finally {
+      // Also reached when the consumer stops iterating early (`break`/`return`): stop reading the rest.
       cleanup();
+      reader.cancel().catch(() => {});
     }
   }
 

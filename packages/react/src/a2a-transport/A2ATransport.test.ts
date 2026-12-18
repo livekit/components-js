@@ -692,6 +692,72 @@ describe('A2ATransport endpoint', () => {
   });
 });
 
+describe('A2ATransport.requestMessageStream teardown', () => {
+  /** Stub fetch with a stream that sends one frame and then stays open; returns each request's signal. */
+  function stubOpenStream() {
+    const encoder = new TextEncoder();
+    const signals: Array<AbortSignal> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        signals.push(init!.signal!);
+        const frame = {
+          jsonrpc: '2.0',
+          id: 1,
+          result: { task: { id: 'T', contextId: 'AT_1', status: { state: 'TASK_STATE_WORKING' } } },
+        };
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+          },
+        });
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+      }),
+    );
+    return signals;
+  }
+
+  function transport() {
+    return new A2ATransport(
+      TokenSource.literal({ serverUrl: 'wss://my-app.livekit.cloud', participantToken: 'tok' }),
+      { baseUrl: 'http://mock/agent' },
+    );
+  }
+
+  test('a consumer that stops iterating early aborts the rest of the request', async () => {
+    const signals = stubOpenStream();
+    const stream = await transport().requestMessageStream('hi');
+
+    // eslint-disable-next-line no-unreachable-loop
+    for await (const item of stream) {
+      expect(item).toEqual({ kind: 'taskState', state: 'working' });
+      break;
+    }
+
+    expect(signals[0].aborted).toBe(true);
+  });
+
+  test('aborting a stream that was never iterated tears the request down', async () => {
+    const signals = stubOpenStream();
+    const controller = new AbortController();
+    const addListener = vi.spyOn(controller.signal, 'addEventListener');
+    const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
+    const a2a = transport();
+    await a2a.requestMessageStream('hi', { signal: controller.signal });
+    // The listener that stays on the caller's signal for the life of the turn (the last one added).
+    const turnListener = addListener.mock.calls.at(-1)![1];
+
+    controller.abort();
+
+    expect(signals[0].aborted).toBe(true);
+    expect(removeListener).toHaveBeenCalledWith('abort', turnListener);
+    // Nothing is left for a later disconnect() to abort.
+    expect(
+      (a2a as unknown as { activeControllers: Set<AbortController> }).activeControllers.size,
+    ).toBe(0);
+  });
+});
+
 describe('A2ATransport SSE parsing', () => {
   test('splits CRLF-separated events, even when a separator spans two reads', async () => {
     const encoder = new TextEncoder();

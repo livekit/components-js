@@ -132,7 +132,7 @@ describe('useThreadSendQueue', () => {
 
   test('ThreadSendQueueError carries reason, reasonName, and cause', () => {
     const cause = new Error('boom');
-    const err = new ThreadSendQueueError(ThreadSendQueueErrorReason.Aborted, 'canceled', { cause });
+    const err = ThreadSendQueueError.aborted(cause);
     expect(err.reason).toBe(ThreadSendQueueErrorReason.Aborted);
     expect(err.reasonName).toBe('Aborted');
     expect(err.cause).toBe(cause);

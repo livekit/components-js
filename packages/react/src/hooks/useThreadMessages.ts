@@ -290,12 +290,12 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
   // The shared send queue and pipeline (independent of the message store).
   const {
     queuedSends,
-    enqueueSend,
-    dequeueSend,
-    discardQueuedSend,
+    enqueue,
+    dequeue,
+    discard: discardQueuedSend,
     isSending,
-    claimSendPipeline,
-    releaseSendPipeline,
+    claimQueue,
+    releaseQueue,
   } = resolvedThread.internal.sendQueue;
   // The shared text-turn lifecycle (driven here), plus the task status and failure reason a turn sets.
   const {
@@ -507,16 +507,14 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       // is the entry's future, which resolves with the sent message once the queue reaches it and its
       // turn completes, or rejects if the entry is discarded, canceled, or its send fails. Taking the
       // pipeline is synchronous, so a concurrent send() this tick queues instead of starting a second one.
-      if (!claimSendPipeline()) {
+      if (!claimQueue()) {
         // Queue the caller's own signal (not the thread-action-combined one): a caller-cancel while
-        // queued rejects the entry, while a thread switch is handled by `clearQueuedSends`. The drain
+        // queued rejects the entry, while a thread switch is handled by the queue's `clear`. The drain
         // recombines with the thread-action signal when the entry actually starts sending. The queue
         // rejects with its own `ThreadSendQueueError`, which we re-raise as a `ThreadMessageSendError`.
-        return enqueueSend(message, options?.signal).internal.completionFuture.promise.catch(
-          (err) => {
-            throw toSendError(err);
-          },
-        );
+        return enqueue(message, options?.signal).internal.completionFuture.promise.catch((err) => {
+          throw toSendError(err);
+        });
       }
 
       // The first turn's completion (or failure/cancellation) is exactly what this call resolves to.
@@ -528,7 +526,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
         try {
           await firstTurn.catch(() => {});
           let next: QueuedSend | undefined;
-          while ((next = dequeueSend())) {
+          while ((next = dequeue())) {
             const entry = next;
             // Rebuild the send signal and cancel-error for this entry now that it is starting: combine
             // the caller's signal with the thread's current action signal, so a thread switch mid-send
@@ -551,20 +549,13 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
             }
           }
         } finally {
-          releaseSendPipeline();
+          releaseQueue();
         }
       })();
 
       return firstTurn;
     },
-    [
-      enqueueSend,
-      dequeueSend,
-      claimSendPipeline,
-      releaseSendPipeline,
-      runTurn,
-      getThreadActionSignal,
-    ],
+    [enqueue, dequeue, claimQueue, releaseQueue, runTurn, getThreadActionSignal],
   );
 
   return React.useMemo((): UseThreadMessagesReturn => {

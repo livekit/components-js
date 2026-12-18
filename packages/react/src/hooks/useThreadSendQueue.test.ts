@@ -11,27 +11,27 @@ describe('useThreadSendQueue', () => {
     const { result } = renderHook(() => useThreadSendQueue());
 
     act(() => {
-      result.current.enqueueSend('a');
-      result.current.enqueueSend('b');
+      result.current.enqueue('a');
+      result.current.enqueue('b');
     });
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['a', 'b']);
 
     let first: string | undefined;
     act(() => {
-      first = result.current.dequeueSend()?.message;
+      first = result.current.dequeue()?.message;
     });
     expect(first).toBe('a');
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['b']);
   });
 
-  test('clearQueuedSends rejects every entry with reason Cleared and empties the queue', async () => {
+  test('clear rejects every entry with reason Cleared and empties the queue', async () => {
     const { result } = renderHook(() => useThreadSendQueue());
 
     let p1!: Promise<unknown>;
     let p2!: Promise<unknown>;
     act(() => {
-      p1 = result.current.enqueueSend('a').internal.completionFuture.promise;
-      p2 = result.current.enqueueSend('b').internal.completionFuture.promise;
+      p1 = result.current.enqueue('a').internal.completionFuture.promise;
+      p2 = result.current.enqueue('b').internal.completionFuture.promise;
     });
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['a', 'b']);
 
@@ -43,30 +43,30 @@ describe('useThreadSendQueue', () => {
       name: 'ThreadSendQueueError',
       reasonName: 'Cleared',
     });
-    act(() => result.current.clearQueuedSends());
+    act(() => result.current.clear());
     await r1;
     await r2;
     expect(result.current.queuedSends).toEqual([]);
   });
 
-  test('discardQueuedSend drops one entry and rejects it with reason Discarded', async () => {
+  test('discard drops one entry and rejects it with reason Discarded', async () => {
     const { result } = renderHook(() => useThreadSendQueue());
 
     let entryId!: string;
     let discarded!: Promise<unknown>;
     let kept!: Promise<unknown>;
     act(() => {
-      const first = result.current.enqueueSend('a');
+      const first = result.current.enqueue('a');
       entryId = first.id;
       discarded = first.internal.completionFuture.promise;
-      kept = result.current.enqueueSend('b').internal.completionFuture.promise;
+      kept = result.current.enqueue('b').internal.completionFuture.promise;
     });
 
     const rejection = expect(discarded).rejects.toMatchObject({
       name: 'ThreadSendQueueError',
       reasonName: 'Discarded',
     });
-    act(() => result.current.discardQueuedSend(entryId));
+    act(() => result.current.discard(entryId));
     await rejection;
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['b']);
     // The other entry is untouched.
@@ -79,8 +79,7 @@ describe('useThreadSendQueue', () => {
     const controller = new AbortController();
     let aborted!: Promise<unknown>;
     act(() => {
-      aborted = result.current.enqueueSend('a', controller.signal).internal.completionFuture
-        .promise;
+      aborted = result.current.enqueue('a', controller.signal).internal.completionFuture.promise;
     });
     expect(result.current.queuedSends.map((q) => q.message)).toEqual(['a']);
 
@@ -100,8 +99,7 @@ describe('useThreadSendQueue', () => {
     controller.abort();
     let rejected!: Promise<unknown>;
     act(() => {
-      rejected = result.current.enqueueSend('a', controller.signal).internal.completionFuture
-        .promise;
+      rejected = result.current.enqueue('a', controller.signal).internal.completionFuture.promise;
     });
     await expect(rejected).rejects.toMatchObject({
       name: 'ThreadSendQueueError',
@@ -116,8 +114,8 @@ describe('useThreadSendQueue', () => {
     let firstClaim = false;
     let secondClaim = true;
     act(() => {
-      firstClaim = result.current.claimSendPipeline();
-      secondClaim = result.current.claimSendPipeline();
+      firstClaim = result.current.claimQueue();
+      secondClaim = result.current.claimQueue();
     });
     expect(firstClaim).toBe(true);
     expect(secondClaim).toBe(false);
@@ -125,8 +123,8 @@ describe('useThreadSendQueue', () => {
 
     let reclaim = false;
     act(() => {
-      result.current.releaseSendPipeline();
-      reclaim = result.current.claimSendPipeline();
+      result.current.releaseQueue();
+      reclaim = result.current.claimQueue();
     });
     expect(reclaim).toBe(true);
     expect(result.current.isSending).toBe(true);

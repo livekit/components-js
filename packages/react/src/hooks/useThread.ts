@@ -417,7 +417,7 @@ export function useThread(
   // happens on the initial mount (nothing to cancel yet).
   // Compares the fetch each setup saw rather than counting setups: StrictMode replays the effect with
   // the same fetch, which is not navigation.
-  const { clearQueuedSends } = sendQueue;
+  const { clear: clearSendQueue } = sendQueue;
   const actionTokenSourceFetchRef = React.useRef(tokenSourceFetch);
   React.useEffect(() => {
     if (actionTokenSourceFetchRef.current === tokenSourceFetch) {
@@ -432,10 +432,10 @@ export function useThread(
     // Drop any sends still queued for the old thread. The queue rejects them with its own
     // `ThreadSendQueueError` (reason `Cleared`), which `useThreadMessages` surfaces as a
     // `ThreadMessageSendError` (reason `ThreadSwitched`).
-    clearQueuedSends();
+    clearSendQueue();
     // `isPromotion` changing alone re-runs this, but the fetch is unchanged, so it returns early: only a
-    // change of conversation is navigation. `clearQueuedSends` is stable.
-  }, [tokenSourceFetch, isPromotion, clearQueuedSends]);
+    // change of conversation is navigation. `clearSendQueue` is stable.
+  }, [tokenSourceFetch, isPromotion, clearSendQueue]);
 
   // Cancel any pending action when the thread unmounts: nothing is left to receive its result. A fresh
   // controller is handed out in case the component comes back (StrictMode's effect replay tears down

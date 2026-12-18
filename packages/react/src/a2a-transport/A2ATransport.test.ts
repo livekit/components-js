@@ -758,6 +758,110 @@ describe('A2ATransport.requestMessageStream teardown', () => {
   });
 });
 
+describe('A2ATransport connect/disconnect ordering', () => {
+  /** A token that only arrives when `resolve` is called. */
+  function deferredToken() {
+    let resolve!: (token: string) => void;
+    const promise = new Promise<string>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  /** Stub fetch with an SSE stream that stays open, and that fails like fetch does when aborted. */
+  function stubAbortableFetch() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        const signal = init!.signal!;
+        if (signal.aborted) {
+          throw new DOMException('aborted', 'AbortError');
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            signal.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
+          },
+        });
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+      }),
+    );
+  }
+
+  test('disconnect() while a request fetches its token aborts that request', async () => {
+    stubAbortableFetch();
+    const token = deferredToken();
+    const transport = new A2ATransport('wss://my-app.livekit.cloud', () => token.promise, {
+      baseUrl: 'http://mock/agent',
+    });
+
+    const request = transport.requestMessageStream('hi').then((stream) => collectTurn(stream));
+    const disconnected = transport.disconnect();
+    token.resolve('tok');
+
+    await disconnected;
+    await expect(request).rejects.toMatchObject({ reason: A2ATransportErrorReason.Aborted });
+  });
+
+  test('a request waits for a connect() in flight before it starts', async () => {
+    stubSse();
+    const tokens: Array<ReturnType<typeof deferredToken>> = [];
+    const transport = new A2ATransport(
+      'wss://my-app.livekit.cloud',
+      () => {
+        const token = deferredToken();
+        tokens.push(token);
+        return token.promise;
+      },
+      { baseUrl: 'http://mock/agent' },
+    );
+
+    const connected = transport.connect();
+    const request = transport.requestMessageStream('hi');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Only connect() has asked for a token: the request is waiting for it to finish.
+    expect(tokens).toHaveLength(1);
+
+    tokens[0].resolve('tok');
+    await connected;
+    await vi.waitFor(() => expect(tokens).toHaveLength(2));
+    tokens[1].resolve('tok');
+    await collectTurn(await request);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('requests set up in parallel', async () => {
+    stubSse();
+    const tokens: Array<ReturnType<typeof deferredToken>> = [];
+    const transport = new A2ATransport(
+      'wss://my-app.livekit.cloud',
+      () => {
+        const token = deferredToken();
+        tokens.push(token);
+        return token.promise;
+      },
+      { baseUrl: 'http://mock/agent' },
+    );
+
+    const first = transport.requestMessageStream('one');
+    const second = transport.requestMessageStream('two');
+    // Both are fetching their token at once; neither waits for the other.
+    await vi.waitFor(() => expect(tokens).toHaveLength(2));
+    tokens.forEach((token) => token.resolve('tok'));
+    await collectTurn(await first);
+    await collectTurn(await second);
+  });
+
+  /** Stub fetch with an SSE stream that ends straight away. */
+  function stubSse() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { headers: { 'content-type': 'text/event-stream' } })),
+    );
+  }
+});
+
 describe('A2ATransport SSE parsing', () => {
   test('splits CRLF-separated events, even when a separator spans two reads', async () => {
     const encoder = new TextEncoder();

@@ -54,6 +54,7 @@
   "typings": "dist/index.d.ts",
   "dependencies": {
     "@livekit/components-core": "workspace:*",
+    "@livekit/mutex": "1.1.1",
     "clsx": "2.1.1",
     "events": "^3.3.0",
     "jose": "^6.0.12",

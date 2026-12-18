@@ -16,7 +16,7 @@ import {
   type ThreadClientOptions,
 } from '../thread-client/ThreadClient';
 import type { ThreadMessage } from '../thread-client/thread-message';
-import { projectIdFromServerUrl, untilAborted } from './utils';
+import { projectIdFromServerUrl, ReadWriteLock, untilAborted } from './utils';
 
 /**
  * The A2A "LiveKit agents" extension URI. Sending this in the `A2A-Extensions` request header
@@ -437,6 +437,13 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   private readonly credentialsFetch: () => Promise<TokenSourceResponseObject>;
   private readonly buildThreadClient: (options: ThreadClientOptions) => ThreadClient;
   private activeControllers = new Set<AbortController>();
+  /**
+   * Orders requests against connect()/disconnect(): those two take the exclusive side, one at a time,
+   * and a request sets up (fetches credentials, registers its controller) holding the shared side. So
+   * no request starts while a connect or disconnect is in flight or queued, a disconnect waits for the
+   * requests already setting up to register (and then aborts them), and requests run in parallel.
+   */
+  private requestLock = new ReadWriteLock();
   private nextRequestId = 1;
 
   // The conversation id. Undefined until the agent assigns one on the first message; reused after.
@@ -582,15 +589,54 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
    * credentials — but it surfaces a misconfiguration before the first message is sent.
    */
   async connect() {
-    await this.resolveRequestTarget();
+    const unlock = await this.requestLock.lockWrite();
+    try {
+      await this.resolveRequestTarget();
+    } finally {
+      unlock();
+    }
   }
 
-  /** Abort any in-flight requests. */
+  /**
+   * Abort any in-flight requests. Waits for requests still setting up to register first, so they are
+   * aborted too rather than slipping through.
+   */
   async disconnect() {
-    for (const controller of this.activeControllers) {
-      controller.abort();
+    const unlock = await this.requestLock.lockWrite();
+    try {
+      for (const controller of this.activeControllers) {
+        controller.abort();
+      }
+      this.activeControllers.clear();
+    } finally {
+      unlock();
     }
-    this.activeControllers.clear();
+  }
+
+  /**
+   * Run a request's setup holding the shared side of {@link requestLock}: it waits out any connect() or
+   * disconnect() in flight or queued, and keeps new ones waiting until `setup` settles, while other
+   * requests set up alongside it. If `signal` aborts while waiting for the lock, rejects with
+   * `abortError()` — and the hold, once it is granted anyway, is released straight away.
+   */
+  private async withRequestSetup<T>(
+    signal: AbortSignal | undefined,
+    abortError: () => Error,
+    setup: () => Promise<T>,
+  ): Promise<T> {
+    const lockRead = this.requestLock.lockRead();
+    let unlock: () => void;
+    try {
+      unlock = await untilAborted(lockRead, signal, abortError);
+    } catch (err) {
+      void lockRead.then((release) => release());
+      throw err;
+    }
+    try {
+      return await setup();
+    } finally {
+      unlock();
+    }
   }
 
   /**
@@ -599,15 +645,21 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
    * stream is fully consumed (or rejects if it fails / is aborted).
    */
   async requestMessageStream(text: string, options: RequestMessageStreamOptions = {}) {
-    // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
-    const { token, baseUrl } = await untilAborted(
-      this.resolveRequestTarget(),
+    const abortError = () =>
+      new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.');
+    const { token, baseUrl, controller } = await this.withRequestSetup(
       options.signal,
-      () => new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.'),
+      abortError,
+      async () => {
+        // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
+        const target = await untilAborted(this.resolveRequestTarget(), options.signal, abortError);
+        // Registered before the lock is released, so a disconnect() queued behind this request finds
+        // (and aborts) it.
+        const requestController = new AbortController();
+        this.activeControllers.add(requestController);
+        return { ...target, controller: requestController };
+      },
     );
-
-    const controller = new AbortController();
-    this.activeControllers.add(controller);
 
     // Per-turn parsing state. `turn.taskId` is filled in as frames arrive (see handleEvent), so the
     // abort handler below can cancel the agent's task — not just drop the HTTP stream.
@@ -714,10 +766,8 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   async cancelTask(taskId: string, options: CancelTaskOptions = {}) {
     const abortError = () =>
       new A2ATransportError(A2ATransportErrorReason.Aborted, 'The request was aborted.');
-    const { token, baseUrl } = await untilAborted(
-      this.resolveRequestTarget(),
-      options.signal,
-      abortError,
+    const { token, baseUrl } = await this.withRequestSetup(options.signal, abortError, () =>
+      untilAborted(this.resolveRequestTarget(), options.signal, abortError),
     );
 
     // The task methods identify the thread with `contextId` beside the task `id`; the server rejects a

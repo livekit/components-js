@@ -138,7 +138,15 @@ type SessionActions = {
 
   prepareConnection: () => Promise<void>;
 
-  /** Connect to the underlying room and dispatch any agents */
+  /**
+   * Connect to the underlying room and dispatch any agents. Resolves once the room is connected
+   * and, if the token dispatches an agent, the agent is too.
+   *
+   * Rejects if any step fails, including the agent failing to connect, and leaves the room
+   * disconnected. It also rejects if the room disconnects before then. When that's because
+   * `end()` was called, the error is a `DOMException` named `AbortError`, so a deliberate hang-up
+   * can be told apart from a failure.
+   */
   start: (options?: SessionConnectOptions) => Promise<void>;
 
   /** Disconnect from the underlying room */
@@ -675,47 +683,85 @@ export function useSession(
       };
       room.once(RoomEvent.Disconnected, onDisconnected);
 
-      let tokenDispatchesAgent = false;
-      await Promise.all([
-        tokenSourceFetch().then(({ serverUrl, participantToken }) => {
+      const waitController = new AbortController();
+      const onWaitSignalAbort = () => waitController.abort();
+      signal?.addEventListener('abort', onWaitSignalAbort);
+      let disconnectedWhileWaiting = false;
+      const onDisconnectedWhileWaiting = () => {
+        disconnectedWhileWaiting = true;
+        waitController.abort();
+      };
+
+      // `start()` is atomic: it either fully connects, or leaves nothing behind. If any step below
+      // fails (notably a denied microphone permission, which used to reject while the room stayed
+      // joined — a half-connected session with no agent), disconnect the room before rethrowing.
+      let connect: Promise<void> | undefined;
+      try {
+        let tokenDispatchesAgent = false;
+
+        connect = tokenSourceFetch().then(({ serverUrl, participantToken }) => {
           const participantTokenPayload = decodeTokenPayload(participantToken);
           const participantTokenAgentDispatchCount =
             participantTokenPayload.roomConfig?.agents?.length ?? 0;
           tokenDispatchesAgent = participantTokenAgentDispatchCount > 0;
 
           return room.connect(serverUrl, participantToken, roomConnectOptions);
-        }),
+        });
 
-        // Start microphone (with preconnect buffer) by default
-        tracks.microphone?.enabled
-          ? room.localParticipant.setMicrophoneEnabled(
-              true,
-              undefined,
-              tracks.microphone?.publishOptions ?? {},
-            )
-          : Promise.resolve(),
-        tracks.camera?.enabled
-          ? room.localParticipant.setCameraEnabled(
-              true,
-              undefined,
-              tracks.camera?.publishOptions ?? {},
-            )
-          : Promise.resolve(),
-        tracks.screenShare?.enabled
-          ? room.localParticipant.setScreenShareEnabled(
-              true,
-              undefined,
-              tracks.screenShare?.publishOptions ?? {},
-            )
-          : Promise.resolve(),
-      ]);
+        await Promise.all([
+          connect,
+          // Start microphone (with preconnect buffer) by default. This runs concurrently with connect;
+          // if it fails (e.g. permission denied), the catch below tears the room back down.
+          tracks.microphone?.enabled
+            ? room.localParticipant.setMicrophoneEnabled(
+                true,
+                undefined,
+                tracks.microphone?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
+          tracks.camera?.enabled
+            ? room.localParticipant.setCameraEnabled(
+                true,
+                undefined,
+                tracks.camera?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
+          tracks.screenShare?.enabled
+            ? room.localParticipant.setScreenShareEnabled(
+                true,
+                undefined,
+                tracks.screenShare?.publishOptions ?? {},
+              )
+            : Promise.resolve(),
+        ]);
 
-      await waitUntilConnected(signal);
-      if (tokenDispatchesAgent) {
-        await agent.waitUntilConnected(signal);
+        // These waits settle only once the room and the agent connect. If the room disconnects
+        // first (the session was ended, or the connection dropped), stop waiting so start() rejects
+        // rather than never settling.
+        room.once(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
+        await waitUntilConnected(waitController.signal);
+        if (tokenDispatchesAgent) {
+          await agent.waitUntilConnected(waitController.signal);
+        }
+      } catch (error) {
+        if (disconnectedWhileWaiting && !signal?.aborted) {
+          if (wasSessionEndCalledRef.current) {
+            throw new DOMException('The call was ended before it connected.', 'AbortError');
+          }
+          throw new Error('The room disconnected before the call connected.');
+        }
+        // Tear down a partial connection so a failed start never strands a joined room. The caller's
+        // own abort is already handled by `onSignalAbort`; this covers every other failure path.
+        // A track can fail before the connect does (a mic permission that was already denied rejects
+        // right away), so let the connect settle first: disconnecting before it starts does nothing.
+        await connect?.catch(() => {});
+        await room.disconnect().catch(() => {});
+        throw error;
+      } finally {
+        room.off(RoomEvent.Disconnected, onDisconnectedWhileWaiting);
+        signal?.removeEventListener('abort', onWaitSignalAbort);
+        signal?.removeEventListener('abort', onSignalAbort);
       }
-
-      signal?.removeEventListener('abort', onSignalAbort);
     },
     [room, waitUntilDisconnected, tokenSourceFetch, waitUntilConnected, agent.waitUntilConnected],
   );

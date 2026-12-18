@@ -56,7 +56,14 @@ export enum AgentEvent {
 export type AgentCallbacks = {
   [AgentEvent.CameraChanged]: (newTrack: TrackReference | undefined) => void;
   [AgentEvent.MicrophoneChanged]: (newTrack: TrackReference | undefined) => void;
-  [AgentEvent.StateChanged]: (newAgentState: AgentState) => void;
+  /**
+   * `failureReasons` is the agent's `failureReasons` when `newAgentState` is `'failed'`, and `null`
+   * otherwise.
+   */
+  [AgentEvent.StateChanged]: (
+    newAgentState: AgentState,
+    failureReasons: Array<string> | null,
+  ) => void;
 };
 
 type AgentStateCommon = {
@@ -252,7 +259,12 @@ type AgentStateFailed = AgentStateCommon & {
 };
 
 type AgentActions = {
-  /** Returns a promise that resolves once the agent is connected and available for user input */
+  /**
+   * Returns a promise that resolves once the agent is connected and available for user input.
+   *
+   * It rejects if the agent fails while waiting (for example, it doesn't join before the connect
+   * timeout), with an error whose message is the agent's `failureReasons`, or if `signal` aborts.
+   */
   waitUntilConnected: (signal?: AbortSignal) => Promise<void>;
 
   /**
@@ -393,7 +405,14 @@ function useAgentWaitUntilDerivedStates(
       }
 
       return new Promise<void>((resolve, reject) => {
-        const stateChangedHandler = (state: AgentState) => {
+        const stateChangedHandler = (state: AgentState, failureReasons: Array<string> | null) => {
+          // A failed agent won't connect, so waiting for it would never settle. Only a change to
+          // 'failed' counts: the state this wait starts from can lag a render behind the session's.
+          if (state === 'failed') {
+            cleanup();
+            reject(new Error(failureReasons?.join(' ') || 'Agent failed to connect.'));
+            return;
+          }
           const { isConnected } = generateDerivedStateValues(state);
           if (!isConnected) {
             return;
@@ -700,8 +719,11 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
   ]);
 
   React.useEffect(() => {
-    emitter.emit(AgentEvent.StateChanged, state);
+    emitter.emit(AgentEvent.StateChanged, state, state === 'failed' ? failureReasons : null);
     updateAgentTimeoutState(state);
+    // `failureReasons` is read from the render where `state` changed, so it's current. It isn't a
+    // dependency: a reason added while already 'failed' would fire StateChanged with no state change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emitter, state]);
   React.useEffect(() => {
     updateAgentTimeoutParticipantExists(agentParticipant !== null);

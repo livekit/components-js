@@ -105,34 +105,49 @@ describe('useSession waitUntilConnected', () => {
     return tracked;
   }
 
-  test('keeps waiting through a disconnected room by default', async () => {
+  test('keeps waiting through an already disconnected room by default', async () => {
     const { result, setRoomState } = renderSession();
 
     const connected = track(result.current.waitUntilConnected());
     await act(async () => {});
     expect(connected.settled).toBe(false);
 
+    setRoomState(ConnectionState.Connecting);
     setRoomState(ConnectionState.Connected);
     await act(async () => {});
     expect(connected.settled).toBe('resolved');
   });
 
-  test('with rejectOnDisconnect, rejects straight away when the room is disconnected', async () => {
+  test('rejects when the room disconnects while waiting', async () => {
+    const { result, setRoomState } = renderSession();
+
+    const connected = track(result.current.waitUntilConnected());
+    setRoomState(ConnectionState.Connecting);
+    await act(async () => {});
+    expect(connected.settled).toBe(false);
+
+    setRoomState(ConnectionState.Disconnected);
+    await expect(connected.promise).rejects.toThrow(
+      'The room disconnected before the call connected.',
+    );
+  });
+
+  test('with rejectIfAlreadyDisconnected, rejects straight away when the room is disconnected', async () => {
     const { result } = renderSession();
 
     await expect(
-      result.current.waitUntilConnected(undefined, { rejectOnDisconnect: true }),
+      result.current.waitUntilConnected(undefined, { rejectIfAlreadyDisconnected: true }),
     ).rejects.toThrow('The room disconnected before the call connected.');
   });
 
-  test('with rejectOnDisconnect, waits for a connected room to render as connected', async () => {
+  test('with rejectIfAlreadyDisconnected, waits for a connected room to render as connected', async () => {
     const { result, room } = renderSession();
     // The room has connected, but the session hasn't rendered it yet (as just after connect()).
     room.state = ConnectionState.Connected;
     expect(result.current.connectionState).toBe(ConnectionState.Disconnected);
 
     const connected = track(
-      result.current.waitUntilConnected(undefined, { rejectOnDisconnect: true }),
+      result.current.waitUntilConnected(undefined, { rejectIfAlreadyDisconnected: true }),
     );
     await act(async () => {});
     expect(connected.settled).toBe(false);
@@ -142,21 +157,5 @@ describe('useSession waitUntilConnected', () => {
     });
     await act(async () => {});
     expect(connected.settled).toBe('resolved');
-  });
-
-  test('with rejectOnDisconnect, rejects when the room disconnects while waiting', async () => {
-    const { result, setRoomState } = renderSession();
-    setRoomState(ConnectionState.Connecting);
-
-    const connected = track(
-      result.current.waitUntilConnected(undefined, { rejectOnDisconnect: true }),
-    );
-    await act(async () => {});
-    expect(connected.settled).toBe(false);
-
-    setRoomState(ConnectionState.Disconnected);
-    await expect(connected.promise).rejects.toThrow(
-      'The room disconnected before the call connected.',
-    );
   });
 });

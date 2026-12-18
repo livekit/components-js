@@ -132,21 +132,22 @@ type SessionStateDisconnected = SessionStateCommon & {
 
 type SessionActions = {
   /**
-   * Returns a promise that resolves once the room connects. It rejects if `signal` aborts.
+   * Returns a promise that resolves once the room connects.
    *
-   * By default it waits through a disconnected room, for example one that hasn't been started yet.
-   * Pass `rejectOnDisconnect: true` to reject instead if the room is disconnected when the wait
-   * starts, or disconnects before it connects. This is useful right after connecting, where a room
-   * that drops would otherwise leave the wait pending forever.
+   * It rejects if the room disconnects while waiting (the connection state changes to
+   * disconnected), or if `signal` aborts. A wait started while the room is already disconnected,
+   * for example before `start()`, keeps waiting for it to connect, unless
+   * `rejectIfAlreadyDisconnected` is set.
    */
   waitUntilConnected: (
     signal?: AbortSignal,
     options?: {
       /**
-       * Reject if the room is disconnected when the wait starts, or disconnects while waiting.
-       * Defaults to false.
+       * Reject straight away if the room is already disconnected when the wait starts, instead of
+       * waiting for it to connect. Useful right after connecting, where a room that has already
+       * dropped would otherwise leave the wait pending forever. Defaults to false.
        */
-      rejectOnDisconnect?: boolean;
+      rejectIfAlreadyDisconnected?: boolean;
     },
   ) => Promise<void>;
   /** Returns a promise that resolves once the room disconnects */
@@ -266,21 +267,35 @@ function useSessionWaitUntilConnectionState(
     async (
       state: UseSessionReturn['connectionState'],
       signal?: AbortSignal,
-      rejectOnDisconnect = false,
+      rejectIfAlreadyDisconnected = false,
     ) => {
       if (connectionStateRef.current === state) {
         return;
       }
 
+      // Only a wait for a connection can be cut short by a disconnect.
+      const rejectsOnDisconnect = state === ConnectionState.Connected;
+
       // Checks the live room state, not the rendered one: just after `room.connect()` resolves, the
       // rendered state can still lag at disconnected, and that room is about to render as connected.
-      if (rejectOnDisconnect && room.state === ConnectionState.Disconnected) {
+      if (
+        rejectsOnDisconnect &&
+        rejectIfAlreadyDisconnected &&
+        room.state === ConnectionState.Disconnected
+      ) {
         throw new Error('The room disconnected before the call connected.');
       }
 
       return new Promise<void>((resolve, reject) => {
+        let previousState = connectionStateRef.current;
         const onceEventOccurred = (newState: UseSessionReturn['connectionState']) => {
-          if (rejectOnDisconnect && newState === ConnectionState.Disconnected) {
+          // Only a change to disconnected counts: a wait started while already disconnected keeps
+          // waiting for the room to connect.
+          const changedToDisconnected =
+            newState === ConnectionState.Disconnected &&
+            previousState !== ConnectionState.Disconnected;
+          previousState = newState;
+          if (rejectsOnDisconnect && changedToDisconnected) {
             cleanup();
             reject(new Error('The room disconnected before the call connected.'));
             return;
@@ -654,11 +669,11 @@ export function useSession(
   );
 
   const waitUntilConnected = React.useCallback(
-    async (signal?: AbortSignal, options?: { rejectOnDisconnect?: boolean }) => {
+    async (signal?: AbortSignal, options?: { rejectIfAlreadyDisconnected?: boolean }) => {
       return waitUntilConnectionState(
         ConnectionState.Connected /* FIXME: should I check for other states too? */,
         signal,
-        options?.rejectOnDisconnect,
+        options?.rejectIfAlreadyDisconnected,
       );
     },
     [waitUntilConnectionState],
@@ -762,8 +777,8 @@ export function useSession(
 
         // These waits settle once the room and the agent connect. Each rejects if the room
         // disconnects first (the session was ended, or the connection dropped), or the agent fails.
-        // The room may already have dropped by now, which `rejectOnDisconnect` also catches.
-        await waitUntilConnected(signal, { rejectOnDisconnect: true });
+        // The room may already have dropped by now, which `rejectIfAlreadyDisconnected` catches.
+        await waitUntilConnected(signal, { rejectIfAlreadyDisconnected: true });
         if (tokenDispatchesAgent) {
           await agent.waitUntilConnected(signal);
         }

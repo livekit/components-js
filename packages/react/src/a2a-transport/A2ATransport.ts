@@ -106,12 +106,6 @@ export type LoadThreadMessagesPageOptions = {
   cursor?: string;
   /** Only this partition's items (the API calls it `agent`); omit for every partition's. */
   agent?: string;
-  /**
-   * The thread to read, when the transport has not yet established one itself (e.g. a resumed thread
-   * whose id came from the token rather than a send's response). Defaults to the transport's current
-   * thread.
-   */
-  threadId?: string;
   signal?: AbortSignal;
 };
 
@@ -475,13 +469,12 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
   async loadThreadMessagesPage(
     options: LoadThreadMessagesPageOptions,
   ): Promise<ThreadMessagesPage> {
-    const threadId = options.threadId ?? this._threadId;
-    if (!threadId) {
+    if (!this._threadId) {
       return { messages: [], olderCursor: null };
     }
     const threadClient = await this.getThreadClient();
     const page = await threadClient.items(
-      threadId,
+      this._threadId,
       {
         sortOrder: 'desc',
         limit: options.pageSize,

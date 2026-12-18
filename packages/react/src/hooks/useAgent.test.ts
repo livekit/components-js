@@ -1,5 +1,14 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { ConnectionState, Room, RoomEvent, TokenSource } from 'livekit-client';
+import { TrackInfo, TrackSource, TrackType } from '@livekit/protocol';
+import {
+  ConnectionState,
+  LocalTrackPublication,
+  ParticipantEvent,
+  Room,
+  RoomEvent,
+  TokenSource,
+  Track,
+} from 'livekit-client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   AgentEvent,
@@ -77,13 +86,50 @@ function renderAgent() {
     const agent = useAgent(session);
     return { session, agent };
   });
-  const connectRoom = () => {
+  const setRoomState = (state: ConnectionState) => {
     act(() => {
-      room.state = ConnectionState.Connected;
-      room.emit(RoomEvent.ConnectionStateChanged, ConnectionState.Connected);
+      room.state = state;
+      room.emit(RoomEvent.ConnectionStateChanged, state);
     });
   };
-  return { ...rendered, connectRoom };
+  const connectRoom = () => setRoomState(ConnectionState.Connected);
+  const disconnectRoom = () => setRoomState(ConnectionState.Disconnected);
+  /** Publishes a local microphone track, which puts the agent in 'pre-connect-buffering'. */
+  const publishMicrophone = () => {
+    const publication = new LocalTrackPublication(
+      Track.Kind.Audio,
+      new TrackInfo({
+        sid: 'microphone',
+        name: 'microphone',
+        type: TrackType.AUDIO,
+        source: TrackSource.MICROPHONE,
+      }),
+    );
+    act(() => {
+      room.localParticipant.trackPublications.set(publication.trackSid, publication);
+      room.localParticipant.emit(ParticipantEvent.LocalTrackPublished, publication);
+    });
+  };
+  return { ...rendered, connectRoom, disconnectRoom, publishMicrophone };
+}
+
+/** Tracks whether a promise has settled, marking it handled so an early rejection isn't reported. */
+function track(promise: Promise<void>) {
+  const tracked = { settled: false as false | 'resolved' | 'rejected', promise };
+  promise.then(
+    () => {
+      tracked.settled = 'resolved';
+    },
+    () => {
+      tracked.settled = 'rejected';
+    },
+  );
+  return tracked;
+}
+
+/** Lets pending promise callbacks run. */
+async function flush() {
+  await act(async () => {});
 }
 
 describe('useAgent when the agent fails', () => {
@@ -117,5 +163,60 @@ describe('useAgent when the agent fails', () => {
       ['connecting', null],
       ['failed', ['Agent did not join the room.']],
     ]);
+  });
+});
+
+describe('useAgent when the room disconnects', () => {
+  test('waitUntilConnected rejects when the room disconnects while connecting', async () => {
+    const { result, connectRoom, disconnectRoom } = renderAgent();
+    connectRoom();
+    expect(result.current.agent.state).toBe('connecting');
+
+    let connected!: Promise<void>;
+    act(() => {
+      connected = result.current.agent.waitUntilConnected();
+      connected.catch(() => {});
+    });
+    disconnectRoom();
+
+    expect(result.current.agent.state).toBe('disconnected');
+    await expect(connected).rejects.toThrow('The room disconnected before the agent connected.');
+  });
+
+  test('waitUntilCouldBeListening rejects when the room disconnects while connecting', async () => {
+    const { result, connectRoom, disconnectRoom } = renderAgent();
+    connectRoom();
+
+    let couldBeListening!: Promise<void>;
+    act(() => {
+      couldBeListening = result.current.agent.waitUntilCouldBeListening();
+      couldBeListening.catch(() => {});
+    });
+    disconnectRoom();
+
+    await expect(couldBeListening).rejects.toThrow(
+      'The room disconnected before the agent connected.',
+    );
+  });
+
+  test('a wait started while disconnected keeps waiting for the next connection', async () => {
+    const { result, connectRoom, publishMicrophone } = renderAgent();
+    expect(result.current.agent.state).toBe('disconnected');
+
+    const couldBeListening = track(result.current.agent.waitUntilCouldBeListening());
+    const connected = track(result.current.agent.waitUntilConnected());
+    await flush();
+    expect(couldBeListening.settled).toBe(false);
+    expect(connected.settled).toBe(false);
+
+    // The room connects, and the mic's pre-connect buffer means the client could be listening.
+    connectRoom();
+    publishMicrophone();
+    await flush();
+
+    expect(result.current.agent.state).toBe('pre-connect-buffering');
+    expect(couldBeListening.settled).toBe('resolved');
+    // No agent has joined, so this one is still waiting.
+    expect(connected.settled).toBe(false);
   });
 });

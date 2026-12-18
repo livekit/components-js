@@ -104,7 +104,7 @@ export type AgentMood = 'excited' | 'happy' | 'playful' | 'curious' | 'surprised
 // Warning: (ae-forgotten-export) The symbol "AgentSdkStates" needs to be exported by the entry point index.docs.d.ts
 //
 // @beta
-export type AgentState = 'disconnected' | 'connecting' | 'pre-connect-buffering' | 'failed' | AgentSdkStates;
+export type AgentState = 'disconnected' | 'connecting' | 'pre-connect-buffering' | 'failed' | 'task-submitted' | 'task-working' | 'task-input-required' | AgentSdkStates;
 
 // @public (undocumented)
 export interface AllowAudioPlaybackProps extends React_2.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -832,10 +832,11 @@ export interface TrackTranscriptionOptions {
 // @internal (undocumented)
 export const UnfocusToggleIcon: (props: SVGProps<SVGSVGElement>) => React_2.JSX.Element;
 
+// Warning: (ae-forgotten-export) The symbol "UseThreadReturn" needs to be exported by the entry point index.docs.d.ts
 // Warning: (ae-forgotten-export) The symbol "SessionStub" needs to be exported by the entry point index.docs.d.ts
 //
 // @beta
-export function useAgent(session?: SessionStub): UseAgentReturn;
+export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAgentReturn;
 
 // @beta
 export function useAgentExpression(opts?: UseAgentExpressionOptions): UseAgentExpressionReturn;

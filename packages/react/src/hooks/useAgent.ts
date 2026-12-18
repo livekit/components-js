@@ -14,10 +14,12 @@ import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
 
 import { useMaybeSessionContext } from '../context';
+import { useMaybeThreadContext } from '../context/thread-context';
 import { useParticipantInfo } from './useParticipantInfo';
 import { useParticipantTracks } from './useParticipantTracks';
 import { useRemoteParticipants } from './useRemoteParticipants';
 import { UseSessionReturn } from './useSession';
+import { isUseThreadReturn, type UseThreadReturn } from './useThread';
 
 // FIXME: make this 10 seconds once room dispatch booting info is discoverable
 export const DEFAULT_AGENT_CONNECT_TIMEOUT_MILLISECONDS = 20_000;
@@ -37,13 +39,29 @@ type AgentSdkStates = 'initializing' | 'idle' | 'listening' | 'thinking' | 'spea
  * If an agent fails to connect:
  *   connecting ➡️ pre-connect-buffering/initializing ➡️ failed
  *
+ * For a call-less (text-only) thread, there is no room to connect, so agent state reflects the text
+ * response lifecycle instead — the raw A2A task states, prefixed with `task-`:
+ *   disconnected ➡️ task-submitted ➡️ task-working ➡️ disconnected
+ * A turn can also pause awaiting more input (`task-input-required`), or fail (`failed`, surfaced via
+ * `failureReasons`). Unlike a voice failure, a text failure is not terminal — the next send clears it.
+ * (A2A's `auth-required` task state is not surfaced; `useThreadMessages().send()` only logs it.)
+ *
  * Legacy useVoiceAssistant hook:
  *   disconnected ➡️ connecting ➡️ initializing ➡️ listening/thinking/speaking
  *
  * @beta
  * */
 export type AgentState =
-  'disconnected' | 'connecting' | 'pre-connect-buffering' | 'failed' | AgentSdkStates;
+  // The `task-*` values are the text-mode (A2A task) states; the `task-` prefix namespaces them apart
+  // from the voice states below.
+  | 'disconnected'
+  | 'connecting'
+  | 'pre-connect-buffering'
+  | 'failed'
+  | 'task-submitted'
+  | 'task-working'
+  | 'task-input-required'
+  | AgentSdkStates;
 
 /** @beta */
 export enum AgentEvent {
@@ -63,6 +81,24 @@ type AgentStateCommon = {
   // FIXME: maybe add some sort of schema to this?
   attributes: Participant['attributes'];
 
+  /**
+   * Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)?
+   *
+   * This is the "busy" selector for a text thread: gate the composer / show a spinner while it is
+   * true. It is always `false` in voice mode (voice has its own `listening` / `thinking` / `speaking`
+   * states) and while paused awaiting the user (see {@link isAwaitingInput}).
+   * @internal
+   */
+  isResponding: boolean;
+
+  /**
+   * Is the text turn paused waiting on the user (the `task-input-required` state)? Unlike
+   * {@link isResponding}, the agent is not computing here — it is blocked until the user replies, so the
+   * composer should be enabled. Always `false` in voice mode.
+   * @internal
+   */
+  isAwaitingInput: boolean;
+
   internal: {
     emitter: TypedEventEmitter<AgentCallbacks>;
 
@@ -74,6 +110,8 @@ type AgentStateCommon = {
 type AgentStateAvailable = AgentStateCommon & {
   state: 'listening' | 'thinking' | 'speaking';
   failureReasons: null;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The agent's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -104,6 +142,8 @@ type AgentStateAvailable = AgentStateCommon & {
 type AgentStatePreConnectBuffering = AgentStateCommon & {
   state: 'pre-connect-buffering';
   failureReasons: null;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -134,6 +174,8 @@ type AgentStatePreConnectBuffering = AgentStateCommon & {
 type AgentStateUnAvailable = AgentStateCommon & {
   state: 'initializing' | 'idle';
   failureReasons: null;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: Participant['identity'];
@@ -164,6 +206,8 @@ type AgentStateUnAvailable = AgentStateCommon & {
 type AgentStateConnecting = AgentStateCommon & {
   state: 'connecting';
   failureReasons: null;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -194,6 +238,8 @@ type AgentStateConnecting = AgentStateCommon & {
 type AgentStateDisconnected = AgentStateCommon & {
   state: 'disconnected';
   failureReasons: null;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -224,6 +270,8 @@ type AgentStateDisconnected = AgentStateCommon & {
 type AgentStateFailed = AgentStateCommon & {
   state: 'failed';
   failureReasons: Array<string>;
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
 
   /** The client's assigned identity, coming from the JWT token. */
   identity: undefined;
@@ -249,6 +297,49 @@ type AgentStateFailed = AgentStateCommon & {
 
   cameraTrack: undefined;
   microphoneTrack: undefined;
+};
+
+/**
+ * The agent state while a call-less (text-only) thread has a text turn in flight. There is no live
+ * room, so there is no agent participant, no identity and no tracks, and none of the
+ * connection-oriented flags are set. The `state` reflects the text response lifecycle (the `task-*`
+ * A2A task states) driven by `useThreadMessages().send()`: task-submitted → task-working, pausing at
+ * `task-input-required`. At rest the thread is {@link AgentStateDisconnected}, and a failed text turn
+ * is reported as {@link AgentStateFailed} (via `failureReasons`).
+ */
+type AgentStateTextModeCommon = AgentStateCommon & {
+  failureReasons: null;
+
+  identity: undefined;
+  name: undefined;
+  metadata: undefined;
+
+  isConnected: false;
+  canListen: false;
+  isFinished: false;
+  isPending: false;
+
+  cameraTrack: undefined;
+  microphoneTrack: undefined;
+};
+
+type AgentStateTextMode = AgentStateTextModeCommon & {
+  state: 'task-submitted' | 'task-input-required';
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
+};
+
+/** The agent is working on a text turn. */
+type AgentStateTextModeWorking = AgentStateTextModeCommon & {
+  state: 'task-working';
+  /**
+   * What the agent last said it's doing, such as "Checking the calendar." (the text of an A2A
+   * `working` status update), or null if it hasn't said. It is null again once the answer starts.
+   *
+   * It isn't part of the conversation: the thread doesn't keep it, so it never appears in messages.
+   * @internal
+   */
+  taskStatus: string | null;
 };
 
 type AgentActions = {
@@ -279,7 +370,9 @@ type AgentStateCases =
   | AgentStateAvailable
   | AgentStatePreConnectBuffering
   | AgentStateUnAvailable
-  | AgentStateFailed;
+  | AgentStateFailed
+  | AgentStateTextMode
+  | AgentStateTextModeWorking;
 
 /** @beta */
 export type UseAgentReturn = AgentStateCases & AgentActions;
@@ -491,28 +584,57 @@ function useAgentWaitUntilDerivedStates(
  * useAgent encapculates all agent state, normalizing some quirks around how LiveKit Agents work.
  * @beta
  */
-export function useAgent(session?: SessionStub): UseAgentReturn {
+export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAgentReturn {
   const sessionFromContext = useMaybeSessionContext();
-  session = session ?? sessionFromContext;
-  if (!session) {
+  const threadFromContext = useMaybeThreadContext();
+
+  // Resolve either a thread or a session:
+  //  - an explicit thread is used directly. It has no call attached, so its agent state follows the
+  //    thread's text turns;
+  //  - an explicit session drives the voice lifecycle from its room and call;
+  //  - otherwise fall back to the thread context, then the session context.
+  let thread: UseThreadReturn | undefined;
+  let session: SessionStub | undefined;
+  if (threadOrSession && isUseThreadReturn(threadOrSession)) {
+    thread = threadOrSession;
+  } else if (threadOrSession) {
+    session = threadOrSession;
+  } else if (threadFromContext) {
+    thread = threadFromContext;
+  } else if (sessionFromContext) {
+    session = sessionFromContext;
+  }
+  if (!thread && !session) {
     throw new Error(
       'No session provided, make sure you are inside a Session context or pass the session explicitly',
     );
   }
 
-  const {
-    room,
-    internal: {
-      agentConnectTimeoutMilliseconds,
+  // A session brings its own room. A call-less thread exposes a disconnected placeholder, so every
+  // room-derived hook below runs against it unconditionally (a never-connected placeholder simply
+  // yields no participants/tracks).
+  const room = session ? session.room : thread!.internal.room;
 
-      agentTimeoutFailureReason,
-      startAgentTimeout,
-      clearAgentTimeout,
-      clearAgentTimeoutFailureReason,
-      updateAgentTimeoutState,
-      updateAgentTimeoutParticipantExists,
-    },
-  } = session;
+  // The text-mode response lifecycle, used when no call is connected. A session has no text turns.
+  const textAgentState = thread?.internal.textAgentState ?? 'idle';
+  // A failed text turn, folded into `failureReasons` below so it surfaces as `state: 'failed'`.
+  const textAgentFailureReason = thread?.internal.textAgentFailureReason ?? null;
+  const textAgentTaskStatus = thread?.internal.textAgentTaskStatus ?? null;
+
+  // The agent-timeout controls only exist when a call is attached; a text-only thread has no
+  // connection to time out, so they are absent and the timeout wiring below no-ops.
+  const callInternal = session?.internal;
+  const agentConnectTimeoutMilliseconds = callInternal?.agentConnectTimeoutMilliseconds;
+  const agentTimeoutFailureReason = callInternal?.agentTimeoutFailureReason ?? null;
+
+  // Read the call's controls through a ref, so the timeout effects below stay keyed on the connection
+  // state rather than on `callInternal`'s identity. (Once a call can be attached to a thread, that
+  // identity churns: arming the timeout updates the store, whose new callbacks round-trip back here,
+  // which would re-arm the timeout on every change.)
+  const callInternalRef = React.useRef(callInternal);
+  React.useEffect(() => {
+    callInternalRef.current = callInternal;
+  });
 
   const emitter = React.useMemo(() => new EventEmitter() as TypedEventEmitter<AgentCallbacks>, []);
 
@@ -593,7 +715,7 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
       return;
     }
 
-    clearAgentTimeoutFailureReason();
+    callInternalRef.current?.clearAgentTimeoutFailureReason();
   }, [agentParticipant]);
 
   // If the agent participant disconnects in the middle of a conversation unexpectedly, mark that as an explicit failure
@@ -658,6 +780,11 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     };
   }, [room.localParticipant]);
 
+  // A call "connected" (driving voice state) means there is one and it is not disconnected. A
+  // session's call can be disconnected (e.g. before `start()` or after `end()`).
+  const callConnected =
+    typeof session !== 'undefined' && session.connectionState !== ConnectionState.Disconnected;
+
   const failureReasons = React.useMemo(() => {
     const reasons = [];
     if (agentTimeoutFailureReason) {
@@ -666,12 +793,29 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     if (agentDisconnectedFailureReason) {
       reasons.push(agentDisconnectedFailureReason);
     }
+    // A failed text turn (no call connected) surfaces here too, so text and voice failures share the
+    // same `state: 'failed'` path. It stays set until the next text send, so a call connected since
+    // then ignores it: otherwise it would hide the call's own state.
+    if (textAgentFailureReason && !callConnected) {
+      reasons.push(textAgentFailureReason);
+    }
     return reasons;
-  }, [agentTimeoutFailureReason, agentDisconnectedFailureReason]);
+  }, [
+    agentTimeoutFailureReason,
+    agentDisconnectedFailureReason,
+    textAgentFailureReason,
+    callConnected,
+  ]);
 
-  const state = React.useMemo(() => {
+  const state = React.useMemo((): AgentState => {
     if (failureReasons.length > 0) {
       return 'failed';
+    }
+
+    // No connected call and a text turn in flight → reflect the thread's text response lifecycle (the
+    // `task-*` A2A task states). A text turn at rest falls through to `disconnected` below.
+    if (!callConnected && textAgentState !== 'idle') {
+      return textAgentState;
     }
 
     let state: AgentState = 'disconnected';
@@ -693,6 +837,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     return state;
   }, [
     failureReasons,
+    callConnected,
+    textAgentState,
     roomConnectionState,
     localMicTrack,
     agentParticipant,
@@ -701,24 +847,30 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
 
   React.useEffect(() => {
     emitter.emit(AgentEvent.StateChanged, state);
-    updateAgentTimeoutState(state);
+    callInternalRef.current?.updateAgentTimeoutState(state);
   }, [emitter, state]);
   React.useEffect(() => {
-    updateAgentTimeoutParticipantExists(agentParticipant !== null);
+    callInternalRef.current?.updateAgentTimeoutParticipantExists(agentParticipant !== null);
   }, [agentParticipant]);
 
-  // When the session room begins connecting, start the agent timeout
-  const isSessionDisconnected = session.connectionState === 'disconnected';
+  // When the call's room begins connecting, start the agent timeout. Without a call there is nothing
+  // to time out. Keyed on the connection state (via isHostDisconnected), NOT on callInternal's
+  // identity — see the callInternalRef note above.
+  const isHostDisconnected = !session || session.connectionState === ConnectionState.Disconnected;
   React.useEffect(() => {
-    if (isSessionDisconnected) {
+    if (isHostDisconnected) {
+      return;
+    }
+    const callInternalNow = callInternalRef.current;
+    if (!callInternalNow) {
       return;
     }
 
-    startAgentTimeout(agentConnectTimeoutMilliseconds);
+    callInternalNow.startAgentTimeout(agentConnectTimeoutMilliseconds);
     return () => {
-      clearAgentTimeout();
+      callInternalNow.clearAgentTimeout();
     };
-  }, [isSessionDisconnected, agentConnectTimeoutMilliseconds]);
+  }, [isHostDisconnected, agentConnectTimeoutMilliseconds]);
 
   const {
     identity: agentParticipantIdentity,
@@ -730,6 +882,11 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     const common: AgentStateCommon = {
       attributes: agentParticipantAttributes,
 
+      // Grouped text-turn selectors, derived from the resolved `state`. A failed turn resolves to
+      // `state: 'failed'` (both false), and voice states leave both false.
+      isResponding: state === 'task-submitted' || state === 'task-working',
+      isAwaitingInput: state === 'task-input-required',
+
       internal: {
         agentParticipant,
         workerParticipant,
@@ -738,6 +895,32 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     };
 
     switch (state) {
+      // A text turn in flight on a call-less thread: there is no agent participant, no identity, no
+      // tracks, and none of the connection flags are set.
+      case 'task-submitted':
+      case 'task-working':
+      case 'task-input-required': {
+        const textMode: AgentStateTextModeCommon = {
+          ...common,
+          identity: undefined,
+          name: undefined,
+          metadata: undefined,
+
+          failureReasons: null,
+          isConnected: false,
+          canListen: false,
+          isFinished: false,
+          isPending: false,
+
+          cameraTrack: undefined,
+          microphoneTrack: undefined,
+        };
+        if (state === 'task-working') {
+          return { ...textMode, state, taskStatus: textAgentTaskStatus };
+        }
+        return { ...textMode, state, taskStatus: undefined };
+      }
+
       case 'disconnected':
         return {
           ...common,
@@ -752,6 +935,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
           // Clear inner values if no longer connected
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
 
       case 'connecting':
@@ -768,6 +953,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
           // Clear inner values if no longer connected
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
 
       case 'initializing':
@@ -784,6 +971,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       case 'pre-connect-buffering':
@@ -799,6 +988,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       case 'listening':
@@ -816,6 +1007,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
 
           cameraTrack: videoTrack,
           microphoneTrack: audioTrack,
+
+          taskStatus: undefined,
         };
 
       case 'failed':
@@ -832,6 +1025,8 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
           // Clear inner values if no longer connected
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
     }
   }, [
@@ -841,7 +1036,10 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
     agentParticipantAttributes,
     emitter,
     agentParticipant,
+    workerParticipant,
+    failureReasons,
     state,
+    textAgentTaskStatus,
     videoTrack,
     audioTrack,
   ]);

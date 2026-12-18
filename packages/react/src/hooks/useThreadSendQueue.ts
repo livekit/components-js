@@ -36,6 +36,29 @@ export class ThreadSendQueueError<
     this.reason = reason;
     this.reasonName = ThreadSendQueueErrorReason[reason];
   }
+
+  static discarded() {
+    return new ThreadSendQueueError(
+      ThreadSendQueueErrorReason.Discarded,
+      'The queued message was discarded before it was sent.',
+    );
+  }
+
+  /** @param cause - the aborted signal's `reason` */
+  static aborted(cause: unknown) {
+    return new ThreadSendQueueError(
+      ThreadSendQueueErrorReason.Aborted,
+      'The message was canceled before it was sent.',
+      { cause },
+    );
+  }
+
+  static cleared() {
+    return new ThreadSendQueueError(
+      ThreadSendQueueErrorReason.Cleared,
+      'The queued message was dropped because the thread was switched.',
+    );
+  }
 }
 
 /**
@@ -165,12 +188,7 @@ export function useThreadSendQueue(): ThreadSendQueue {
       // Aborting the signal while the entry is still queued discards it (and rejects its future), so a
       // queued message can be canceled before it ever starts sending.
       if (signal) {
-        const abortError = () =>
-          new ThreadSendQueueError(
-            ThreadSendQueueErrorReason.Aborted,
-            'The message was canceled before it was sent.',
-            { cause: signal.reason },
-          );
+        const abortError = () => ThreadSendQueueError.aborted(signal.reason);
         if (signal.aborted) {
           // Already aborted → never enqueue it; reject right away.
           entry.internal.completionFuture.reject?.(abortError());
@@ -205,12 +223,7 @@ export function useThreadSendQueue(): ThreadSendQueue {
   const discard = React.useCallback(
     (id: string) => {
       const entry = removeQueuedById(id);
-      entry?.internal.completionFuture.reject?.(
-        new ThreadSendQueueError(
-          ThreadSendQueueErrorReason.Discarded,
-          'The queued message was discarded before it was sent.',
-        ),
-      );
+      entry?.internal.completionFuture.reject?.(ThreadSendQueueError.discarded());
     },
     [removeQueuedById],
   );
@@ -223,12 +236,7 @@ export function useThreadSendQueue(): ThreadSendQueue {
     commitQueue([]);
     for (const entry of entries) {
       entry.internal.abortCleanup?.();
-      entry.internal.completionFuture.reject?.(
-        new ThreadSendQueueError(
-          ThreadSendQueueErrorReason.Cleared,
-          'The queued message was dropped because the thread was switched.',
-        ),
-      );
+      entry.internal.completionFuture.reject?.(ThreadSendQueueError.cleared());
     }
   }, [commitQueue]);
 

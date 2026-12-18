@@ -6,6 +6,7 @@ import {
   type TokenSourceResponseObject,
 } from 'livekit-client';
 
+import { untilAborted } from '../a2a-transport/utils';
 import type { ThreadMessage, ThreadMessageRole } from './thread-message';
 import type { components } from './threads-api.generated';
 
@@ -202,8 +203,8 @@ export type ThreadClientConfigurableOptions = TokenSourceFetchOptions & ThreadCl
 
 /**
  * The canonical numeric gRPC status code for each wire status name (snake_case) — used to turn a
- * string `code` in an error body back into its numeric reason, so the names are the keys and the codes
- * the values. These code↔name pairs are fixed by gRPC and append-only, so an entry never changes.
+ * string `code` in an error body back into its numeric code (then a reason, via
+ * {@link REASON_BY_GRPC_CODE}), so the names are the keys and the codes the values. These code↔name pairs are fixed by gRPC and append-only, so an entry never changes.
  */
 const GRPC_CODE_BY_NAME: Record<string, number> = {
   ok: 0,
@@ -226,12 +227,12 @@ const GRPC_CODE_BY_NAME: Record<string, number> = {
 };
 
 /**
- * gRPC status codes by their canonical numeric value. A {@link ThreadClientError}'s `reason`; its
- * `reasonName` is the matching key (e.g. `PermissionDenied`), following livekit-client's
- * reasoned-error convention.
+ * Why a {@link ThreadClient} request failed: a {@link ThreadClientError}'s `reason`; its `reasonName` is
+ * the matching key (e.g. `PermissionDenied`), following livekit-client's reasoned-error convention.
+ * Most reasons are the gRPC status the Public API reported (or one inferred from the HTTP status), but
+ * the values are not gRPC codes: some reasons come from the client itself, such as `Aborted`.
  */
 export enum ThreadClientErrorReason {
-  Ok = 0,
   Canceled = 1,
   Unknown = 2,
   InvalidArgument = 3,
@@ -241,6 +242,7 @@ export enum ThreadClientErrorReason {
   PermissionDenied = 7,
   ResourceExhausted = 8,
   FailedPrecondition = 9,
+  /** The caller aborted the request with its `signal`. */
   Aborted = 10,
   OutOfRange = 11,
   Unimplemented = 12,
@@ -249,6 +251,30 @@ export enum ThreadClientErrorReason {
   DataLoss = 15,
   Unauthenticated = 16,
 }
+
+/**
+ * The reason for each gRPC status code a Public API error body may carry. `ok` never describes an
+ * error, and gRPC's `aborted` (a server-side concurrency conflict) is not the caller aborting, which is
+ * what {@link ThreadClientErrorReason.Aborted} means — so neither is listed, and an error naming one
+ * falls back on its HTTP status.
+ */
+const REASON_BY_GRPC_CODE: Partial<Record<number, ThreadClientErrorReason>> = {
+  1: ThreadClientErrorReason.Canceled,
+  2: ThreadClientErrorReason.Unknown,
+  3: ThreadClientErrorReason.InvalidArgument,
+  4: ThreadClientErrorReason.DeadlineExceeded,
+  5: ThreadClientErrorReason.NotFound,
+  6: ThreadClientErrorReason.AlreadyExists,
+  7: ThreadClientErrorReason.PermissionDenied,
+  8: ThreadClientErrorReason.ResourceExhausted,
+  9: ThreadClientErrorReason.FailedPrecondition,
+  11: ThreadClientErrorReason.OutOfRange,
+  12: ThreadClientErrorReason.Unimplemented,
+  13: ThreadClientErrorReason.Internal,
+  14: ThreadClientErrorReason.Unavailable,
+  15: ThreadClientErrorReason.DataLoss,
+  16: ThreadClientErrorReason.Unauthenticated,
+};
 
 /** The error code to fall back on when the response body doesn't name one. */
 function codeFromHttpStatus(status: number): ThreadClientErrorReason {
@@ -557,7 +583,22 @@ export class ThreadClient {
       signal?: AbortSignal;
     } = {},
   ): Promise<T> {
-    const { serverUrl, participantToken: token } = await this.credentials();
+    const abortedError = () =>
+      new ThreadClientError(
+        0,
+        ThreadClientErrorReason.Aborted,
+        `ThreadClient: ${method} ${path} was aborted`,
+      );
+    // An already-aborted signal never fires `abort`, so check it before doing anything.
+    if (options.signal?.aborted) {
+      throw abortedError();
+    }
+    // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
+    const { serverUrl, participantToken: token } = await untilAborted(
+      this.credentials(),
+      options.signal,
+      abortedError,
+    );
     const baseUrl = this.baseUrl ?? publicApiUrlFromServerUrl(serverUrl);
     const url = new URL(`${baseUrl}/v0/projects/${PROJECT}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
@@ -586,7 +627,10 @@ export class ThreadClient {
         signal: controller.signal,
       });
     } catch (err) {
-      if (controller.signal.aborted && !options.signal?.aborted) {
+      if (options.signal?.aborted) {
+        throw abortedError();
+      }
+      if (controller.signal.aborted) {
         throw new ThreadClientError(
           0,
           ThreadClientErrorReason.DeadlineExceeded,
@@ -632,13 +676,9 @@ function errorFromResponse(status: number, text: string): ThreadClientError {
     // Not JSON; keep the raw text as the message.
   }
   if (body) {
-    if (typeof body.code === 'number' && typeof ThreadClientErrorReason[body.code] === 'string') {
-      reason = body.code as ThreadClientErrorReason;
-    } else if (typeof body.code === 'string' && body.code.length > 0) {
-      const code = GRPC_CODE_BY_NAME[body.code];
-      if (typeof code === 'number') {
-        reason = code as ThreadClientErrorReason;
-      }
+    const grpcCode = typeof body.code === 'string' ? GRPC_CODE_BY_NAME[body.code] : body.code;
+    if (typeof grpcCode === 'number') {
+      reason = REASON_BY_GRPC_CODE[grpcCode] ?? null;
     }
     if (typeof body.message === 'string' && body.message.length > 0) {
       message = body.message;

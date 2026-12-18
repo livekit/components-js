@@ -193,6 +193,68 @@ describe('ThreadClient', () => {
     });
   });
 
+  test("a server's gRPC `aborted` or `ok` code falls back on the HTTP status", async () => {
+    mockFetch(
+      { status: 409, body: { code: 'aborted', message: 'conflict' } },
+      { status: 500, body: { code: 0, message: 'odd' } },
+    );
+    const client = new ThreadClient(serverUrl, 'tok');
+
+    await expect(client.get('AT_1')).rejects.toMatchObject({
+      reason: ThreadClientErrorReason.AlreadyExists,
+    });
+    await expect(client.get('AT_1')).rejects.toMatchObject({
+      reason: ThreadClientErrorReason.Internal,
+    });
+  });
+
+  test('an already-aborted signal rejects with Aborted without sending a request', async () => {
+    const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
+    const client = new ThreadClient(serverUrl, 'tok');
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(client.get('AT_1', { signal: controller.signal })).rejects.toMatchObject({
+      name: 'ThreadClientError',
+      reason: ThreadClientErrorReason.Aborted,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('aborting while the token is being fetched rejects with Aborted without a request', async () => {
+    const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
+    const client = new ThreadClient(serverUrl, () => new Promise<string>(() => {}));
+    const controller = new AbortController();
+
+    const request = client.delete('AT_1', { signal: controller.signal });
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ reason: ThreadClientErrorReason.Aborted });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('aborting an in-flight request rejects with Aborted', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: URL | string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+    const client = new ThreadClient(serverUrl, 'tok');
+    const controller = new AbortController();
+
+    const request = client.get('AT_1', { signal: controller.signal });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ reason: ThreadClientErrorReason.Aborted });
+  });
+
   test('baseUrl overrides the derived Public API url', async () => {
     const calls = mockFetch({ body: { items: [] } });
     const client = new ThreadClient(serverUrl, 'tok', { baseUrl: 'http://localhost:8787/' });

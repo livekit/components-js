@@ -391,8 +391,8 @@ export function useThread(
     // Drop any sends still queued for the old thread. The queue rejects them with its own
     // `ThreadSendQueueError` (reason `Cleared`), which `useThreadMessages` surfaces as a
     // `ThreadMessageSendError` (reason `ThreadSwitched`).
-    sendQueue.clearQueuedSends();
-    // Only the token inputs are navigation; `sendQueue.clearQueuedSends` is stable.
+    sendQueue.clear();
+    // Only the token inputs are navigation; `sendQueue.clear` is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenSource, requestedThreadId]);
 

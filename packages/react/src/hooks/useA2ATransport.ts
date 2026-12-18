@@ -16,20 +16,30 @@ type UseA2ATransportOptions = {
   threadId?: string;
 };
 
+/**
+ * Where the transport build is. Held as one state value, so the transport, the token's thread, and the
+ * error always change together.
+ * @internal
+ */
+export type A2ATransportBuildState =
+  /** A build is in flight: the first load, or a rebuild after the credentials or thread changed. */
+  | { status: 'loading'; a2aTransport: null }
+  | {
+      status: 'ready';
+      a2aTransport: A2ATransport;
+      /** The thread id the token this transport was built from names, or null if it names none. */
+      tokenThreadId: string | null;
+    }
+  /** The latest build failed (e.g. the token fetch rejected). */
+  | { status: 'error'; a2aTransport: null; error: Error };
+
 /** @internal */
-export type UseA2ATransportReturn = {
-  /** The current transport; null while a build is in flight (or after one failed). */
-  a2aTransport: A2ATransport | null;
+export type UseA2ATransportReturn = A2ATransportBuildState & {
   /** Resolves with the current transport, or waits for the next build. */
   getTransport: () => Promise<A2ATransport>;
-  /**
-   * The thread id named in the token the current transport was built from, or null if the token names
-   * none. Kept from the previous build while a rebuild is in flight.
-   */
-  tokenThreadId: string | null;
-  /** Why the latest build failed (e.g. the token fetch rejected); null otherwise. */
-  error: Error | null;
 };
+
+const LOADING: A2ATransportBuildState = { status: 'loading', a2aTransport: null };
 
 /** The thread id an issued token dispatches its agent with, if any. */
 function decodeTokenThreadId(participantToken: string): string | null {
@@ -49,9 +59,8 @@ function decodeTokenThreadId(participantToken: string): string | null {
  * transport. The token's thread is also returned (`tokenThreadId`), so `useThread` doesn't decode the
  * token a second time.
  *
- * Returns the current instance (null while a build is in flight — e.g. the first load, or a rebuild after
- * the credentials change) and `getTransport`, which resolves with the current transport or, if none is
- * built yet, waits for the next one. Both `useThread` (its public, reactive handle) and future consumers
+ * Returns the build's state (see {@link A2ATransportBuildState}) and `getTransport`, which resolves with
+ * the current transport or, if none is built yet, waits for the next one. Both `useThread` (its public, reactive handle) and future consumers
  * (its async accessor) build on this.
  *
  * @internal
@@ -60,9 +69,7 @@ export function useA2ATransport(
   tokenSourceFetch: ThreadTokenSourceFetch,
   { endpoint, threadId }: UseA2ATransportOptions,
 ): UseA2ATransportReturn {
-  const [a2aTransport, setA2aTransport] = React.useState<A2ATransport | null>(null);
-  const [tokenThreadId, setTokenThreadId] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<Error | null>(null);
+  const [state, setState] = React.useState<A2ATransportBuildState>(LOADING);
   // The current (or next) transport, as a deferred promise: `getTransport()` awaits it, the build below
   // settles it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the
   // next build resolves it rather than leaving it hung.
@@ -89,8 +96,7 @@ export function useA2ATransport(
     if (futureRef.current.isResolved) {
       futureRef.current = new Future<A2ATransport>();
     }
-    setA2aTransport(null);
-    setError(null);
+    setState(LOADING);
     void (async () => {
       try {
         const { serverUrl, participantToken } = await tokenSourceFetch();
@@ -112,15 +118,18 @@ export function useA2ATransport(
         );
         transportRef.current = created;
         transportRequestedThreadIdRef.current = threadId;
-        setTokenThreadId(decodedThreadId);
-        setA2aTransport(created);
+        setState({ status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId });
         futureRef.current.resolve?.(created);
       } catch (err) {
         if (cancelled) {
           return;
         }
         log.error('useA2ATransport: failed to build the transport', err);
-        setError(err instanceof Error ? err : new Error(String(err)));
+        setState({
+          status: 'error',
+          a2aTransport: null,
+          error: err instanceof Error ? err : new Error(String(err)),
+        });
         futureRef.current.reject?.(err);
       }
     })();
@@ -133,5 +142,5 @@ export function useA2ATransport(
   // on every rebuild — see `transportRef`.
   React.useEffect(() => () => void transportRef.current?.disconnect(), []);
 
-  return { a2aTransport, getTransport, tokenThreadId, error };
+  return React.useMemo(() => ({ ...state, getTransport }), [state, getTransport]);
 }

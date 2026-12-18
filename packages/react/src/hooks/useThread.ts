@@ -269,24 +269,22 @@ export function useThread(
   // requested thread, not `currentThreadId`: the latter changes when `threadStarted` establishes a
   // thread, which must not rebuild the transport mid-send. `requestedThreadId` is part of the fetch
   // options, so a change to it already rebuilds via `tokenSourceFetch`.
-  const {
-    a2aTransport,
-    getTransport,
-    tokenThreadId,
-    error: transportError,
-  } = useA2ATransport(tokenSourceFetch, {
+  const transport = useA2ATransport(tokenSourceFetch, {
     endpoint: textEndpoint,
     threadId: requestedThreadId,
   });
+  const { a2aTransport, getTransport } = transport;
 
-  // Resume the thread the token names once a build decodes it (React's "store info from previous
-  // renders" pattern). A token that names no thread leaves `threadId` as-is: a configurable source
-  // creates a new thread on the first message, surfaced later via `threadStarted`.
-  const [previousTokenThreadId, setPreviousTokenThreadId] = React.useState(tokenThreadId);
-  if (previousTokenThreadId !== tokenThreadId) {
-    setPreviousTokenThreadId(tokenThreadId);
-    if (tokenThreadId) {
-      setThreadId(tokenThreadId);
+  // Each completed build resumes the thread its token names (React's "store info from previous renders"
+  // pattern, keyed on the built transport). A token that names no thread leaves `threadId` as-is: a
+  // configurable source creates a new thread on the first message, surfaced later via `threadStarted`.
+  const [previousBuiltTransport, setPreviousBuiltTransport] = React.useState<A2ATransport | null>(
+    null,
+  );
+  if (transport.status === 'ready' && transport.a2aTransport !== previousBuiltTransport) {
+    setPreviousBuiltTransport(transport.a2aTransport);
+    if (transport.tokenThreadId) {
+      setThreadId(transport.tokenThreadId);
     }
   }
 
@@ -334,27 +332,22 @@ export function useThread(
     [onThreadStarted],
   );
 
-  // The credential/thread error behind `status: 'error'` (e.g. the token source refused the thread, or
-  // a fixed token carries no thread). Surfaced on the return rather than thrown, so a refused thread
-  // doesn't blank the page — the app can show a recoverable message, like other `status: 'error'` hooks.
-  const builtWithoutThread =
-    a2aTransport !== null &&
-    tokenThreadId === null &&
-    !(tokenSource instanceof TokenSourceConfigurable);
-  const tokenError = React.useMemo(() => {
-    if (transportError) {
-      return transportError;
+  // A fixed token source with no thread baked in can't resolve a thread, and — unlike a configurable
+  // source — can't create one, so its build surfaces as `status: 'error'`. Created once per build, so the
+  // error keeps its identity across renders.
+  const fixedTokenWithoutThreadError = React.useMemo(() => {
+    if (
+      transport.status !== 'ready' ||
+      transport.tokenThreadId !== null ||
+      tokenSource instanceof TokenSourceConfigurable
+    ) {
+      return null;
     }
-    if (builtWithoutThread) {
-      // A fixed token source with no thread baked in can't resolve a thread, and — unlike a
-      // configurable source — can't create one.
-      return new Error(
-        'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
-          'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
-      );
-    }
-    return null;
-  }, [transportError, builtWithoutThread]);
+    return new Error(
+      'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
+        'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
+    );
+  }, [transport, tokenSource]);
 
   // Cancel the old thread's pending actions when the user navigates to a different thread, so they do
   // not leak into the new one. Keyed on the token inputs ([tokenSource, requestedThreadId]) — the same
@@ -426,16 +419,24 @@ export function useThread(
       internal,
     };
 
-    if (tokenError) {
-      return { ...common, status: 'error', a2aTransport, error: tokenError };
+    switch (transport.status) {
+      case 'loading':
+        return { ...common, status: 'loading', a2aTransport: null };
+      case 'error':
+        return { ...common, status: 'error', a2aTransport: null, error: transport.error };
+      case 'ready':
+        // The build decoded the token: `ready`, unless it named no thread a fixed source can use.
+        if (fixedTokenWithoutThreadError) {
+          return {
+            ...common,
+            status: 'error',
+            a2aTransport: transport.a2aTransport,
+            error: fixedTokenWithoutThreadError,
+          };
+        }
+        return { ...common, status: 'ready', a2aTransport: transport.a2aTransport };
     }
-    // `ready` once the transport has been (re)built, which includes decoding the token's thread. While
-    // it (re)builds for new credentials, stay `loading`.
-    if (a2aTransport) {
-      return { ...common, status: 'ready', a2aTransport };
-    }
-    return { ...common, status: 'loading', a2aTransport };
-  }, [currentThreadId, a2aTransport, internal, tokenError]);
+  }, [transport, currentThreadId, internal, fixedTokenWithoutThreadError]);
 
   return result;
 }

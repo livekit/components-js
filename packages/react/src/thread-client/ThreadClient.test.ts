@@ -255,6 +255,80 @@ describe('ThreadClient', () => {
     await expect(request).rejects.toMatchObject({ reason: ThreadClientErrorReason.Aborted });
   });
 
+  /** Stub fetch with a response whose headers arrive but whose body never finishes (until aborted). */
+  function stubStalledBody() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: URL | string, init?: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"thread":'));
+            init?.signal?.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            );
+          },
+        });
+        return new Response(body, { status: 200 });
+      }),
+    );
+  }
+
+  test('a body that stalls after the headers still times out', async () => {
+    stubStalledBody();
+    const client = new ThreadClient(serverUrl, 'tok', { requestTimeoutMilliseconds: 20 });
+
+    await expect(client.get('AT_1')).rejects.toMatchObject({
+      name: 'ThreadClientError',
+      reason: ThreadClientErrorReason.DeadlineExceeded,
+      status: 200,
+    });
+  });
+
+  test('aborting while the body is being read rejects with Aborted', async () => {
+    stubStalledBody();
+    const client = new ThreadClient(serverUrl, 'tok');
+    const controller = new AbortController();
+
+    const request = client.get('AT_1', { signal: controller.signal });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ reason: ThreadClientErrorReason.Aborted });
+  });
+
+  test('a response that is not valid JSON rejects with BodyParseFailed', async () => {
+    mockFetch({ status: 200, body: 'not json' });
+    const client = new ThreadClient(serverUrl, 'tok');
+
+    const error = await client.get('AT_1').catch((e) => e);
+    expect(error).toMatchObject({
+      name: 'ThreadClientError',
+      reason: ThreadClientErrorReason.BodyParseFailed,
+      status: 200,
+    });
+    expect(error.cause).toBeInstanceOf(SyntaxError);
+  });
+
+  test('a network failure rejects with FetchFailed, keeping the fetch error as its cause', async () => {
+    const networkError = new TypeError('Failed to fetch');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw networkError;
+      }),
+    );
+    const client = new ThreadClient(serverUrl, 'tok');
+
+    const error = await client.get('AT_1').catch((e) => e);
+    expect(error).toMatchObject({
+      name: 'ThreadClientError',
+      reason: ThreadClientErrorReason.FetchFailed,
+      status: 0,
+    });
+    expect(error.cause).toBe(networkError);
+  });
+
   test('baseUrl overrides the derived Public API url', async () => {
     const calls = mockFetch({ body: { items: [] } });
     const client = new ThreadClient(serverUrl, 'tok', { baseUrl: 'http://localhost:8787/' });

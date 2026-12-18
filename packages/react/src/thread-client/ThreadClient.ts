@@ -250,6 +250,10 @@ export enum ThreadClientErrorReason {
   Unavailable = 14,
   DataLoss = 15,
   Unauthenticated = 16,
+  /** The request never got a response, such as a network failure; `cause` holds the fetch error. */
+  FetchFailed = 17,
+  /** The response body could not be read or is not valid JSON; `cause` holds the underlying error. */
+  BodyParseFailed = 18,
 }
 
 /**
@@ -312,8 +316,13 @@ export class ThreadClientError extends Error {
   readonly reason: ThreadClientErrorReason;
   readonly reasonName: string;
 
-  constructor(status: number, reason: ThreadClientErrorReason, message: string) {
-    super(message);
+  constructor(
+    status: number,
+    reason: ThreadClientErrorReason,
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
     this.name = 'ThreadClientError';
     this.status = status;
     this.reason = reason;
@@ -618,36 +627,59 @@ export class ThreadClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    let response: Response;
-    try {
-      response = await fetch(url.toString(), {
-        method,
-        headers,
-        body: typeof options.body !== 'undefined' ? JSON.stringify(options.body) : undefined,
-        signal: controller.signal,
-      });
-    } catch (err) {
+    // A failure while the timeout or the caller's signal is aborting the request is reported as that,
+    // whichever step it interrupted; anything else is wrapped in the step's own reason.
+    const requestError = (err: unknown, status: number, reason: ThreadClientErrorReason) => {
       if (options.signal?.aborted) {
-        throw abortedError();
+        return abortedError();
       }
       if (controller.signal.aborted) {
-        throw new ThreadClientError(
-          0,
+        return new ThreadClientError(
+          status,
           ThreadClientErrorReason.DeadlineExceeded,
           `ThreadClient: ${method} ${path} timed out after ${this.requestTimeoutMilliseconds}ms`,
         );
       }
-      throw err;
+      const detail = err instanceof Error ? err.message : String(err);
+      return new ThreadClientError(status, reason, `ThreadClient: ${method} ${path}: ${detail}`, {
+        cause: err,
+      });
+    };
+
+    // The timeout and the caller's signal stay armed until the body is read too: `fetch` resolves as
+    // soon as the headers arrive, and a body that stalls must still time out or be abortable.
+    try {
+      let response: Response;
+      try {
+        response = await fetch(url.toString(), {
+          method,
+          headers,
+          body: typeof options.body !== 'undefined' ? JSON.stringify(options.body) : undefined,
+          signal: controller.signal,
+        });
+      } catch (err) {
+        throw requestError(err, 0, ThreadClientErrorReason.FetchFailed);
+      }
+
+      let text: string;
+      let parsed: T | undefined;
+      try {
+        text = await response.text();
+        if (response.ok) {
+          parsed = (text ? JSON.parse(text) : {}) as T;
+        }
+      } catch (err) {
+        throw requestError(err, response.status, ThreadClientErrorReason.BodyParseFailed);
+      }
+
+      if (!response.ok) {
+        throw errorFromResponse(response.status, text);
+      }
+      return parsed as T;
     } finally {
       clearTimeout(timeout);
       options.signal?.removeEventListener('abort', onExternalAbort);
     }
-
-    const text = await response.text();
-    if (!response.ok) {
-      throw errorFromResponse(response.status, text);
-    }
-    return (text ? JSON.parse(text) : {}) as T;
   }
 }
 

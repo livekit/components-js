@@ -85,7 +85,7 @@ import { WidgetState } from '@livekit/components-core';
 export type AgentCallbacks = {
     [AgentEvent.CameraChanged]: (newTrack: TrackReference | undefined) => void;
     [AgentEvent.MicrophoneChanged]: (newTrack: TrackReference | undefined) => void;
-    [AgentEvent.StateChanged]: (newAgentState: AgentState) => void;
+    [AgentEvent.StateChanged]: (newAgentState: AgentState, failureReasons: Array<string> | null) => void;
 };
 
 // @beta (undocumented)

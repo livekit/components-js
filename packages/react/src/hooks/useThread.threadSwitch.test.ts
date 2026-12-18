@@ -165,7 +165,8 @@ describe('useThread thread switching', () => {
 
     await sendingRejection;
     await queuedRejection;
-    expect(agent.cancelledTasks).toEqual(['T1']);
+    // The transport sends `tasks/cancel` fire-and-forget, so it can land after the send rejects.
+    await waitFor(() => expect(agent.cancelledTasks).toEqual(['T1']));
     expect(result.current.chat.queuedSends).toEqual([]);
   });
 

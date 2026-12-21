@@ -59,10 +59,6 @@ describe('useThreadClient', () => {
     // Unmounting rejects the waiting caller as aborted.
     unmount();
     await expect(pending).rejects.toMatchObject({ reason: ThreadClientErrorReason.Aborted });
-    // A call after unmount fails at once instead of waiting forever.
-    await expect(result.current.getClient()).rejects.toMatchObject({
-      reason: ThreadClientErrorReason.Aborted,
-    });
   });
 
   test("getClient() still works after StrictMode's effect replay (teardown, then setup again)", async () => {

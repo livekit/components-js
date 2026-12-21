@@ -332,6 +332,11 @@ export function useThread(
           };
         }
         return { ...common, status: 'ready', a2aTransport: transport.a2aTransport, error: null };
+      default: {
+        // Fails to compile if a new build status is added but not mapped above.
+        const unhandled: never = transport;
+        throw new Error(`Unhandled transport build status: ${JSON.stringify(unhandled)}`);
+      }
     }
   }, [transport, currentThreadId, internal, fixedTokenWithoutThreadError]);
 

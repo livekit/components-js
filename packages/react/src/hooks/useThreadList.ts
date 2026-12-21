@@ -342,13 +342,16 @@ export function useThreadList(
           }
           const threads = stateRef.current.threads;
           const index = threads.findIndex((existing) => existing.threadId === threadId);
-          setState({
-            ...stateRef.current,
-            threads:
-              index >= 0
-                ? threads.map((existing, i) => (i === index ? thread : existing))
-                : [thread, ...threads],
-          });
+          let nextThreads: Array<AgentThread>;
+          if (index >= 0) {
+            // Replace the stub where it is.
+            nextThreads = threads.slice();
+            nextThreads[index] = thread;
+          } else {
+            // The stub is gone (e.g. a refresh replaced the list): add the thread back at the top.
+            nextThreads = [thread, ...threads];
+          }
+          setState({ ...stateRef.current, threads: nextThreads });
         })
         .catch((err) => {
           // Keep the stub: the thread exists even if its details couldn't be fetched right now.
@@ -380,6 +383,11 @@ export function useThreadList(
         return { ...common, status: 'refreshing', hasMore, error: null };
       case 'error':
         return { ...common, status: 'error', hasMore, error: state.error };
+      default: {
+        // Fails to compile if a new list status is added but not mapped above.
+        const unhandled: never = state;
+        throw new Error(`Unhandled thread list status: ${JSON.stringify(unhandled)}`);
+      }
     }
   }, [state, loadMore, refresh, optimisticPrepend]);
 }

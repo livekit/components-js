@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentComposer } from '@/components/agents-ui/agent-composer';
 import { useAgentComposerDraft } from '@/hooks/agents-ui/use-agent-composer-draft';
@@ -82,6 +82,25 @@ describe('useAgentComposerDraft', () => {
 
     rerender(<DraftComposer draftKey="thread-1" />);
     expect(getInput()).toHaveValue('For thread one');
+  });
+
+  it("keeps the new key's draft when a send under the old key finishes", async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem('thread-2', 'For thread two');
+    let finishSend!: () => void;
+    const onSend = () =>
+      new Promise<void>((resolve) => {
+        finishSend = resolve;
+      });
+    const { rerender } = render(<DraftComposer draftKey="thread-1" onSend={onSend} />);
+    await user.type(getInput(), 'Hello{Enter}');
+
+    rerender(<DraftComposer draftKey="thread-2" onSend={onSend} />);
+    await act(async () => finishSend());
+
+    expect(getInput()).toHaveValue('For thread two');
+    expect(window.sessionStorage.getItem('thread-1')).toBeNull();
+    expect(window.sessionStorage.getItem('thread-2')).toBe('For thread two');
   });
 
   it('still types when storage is unavailable', async () => {

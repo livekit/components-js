@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 export interface UseAgentComposerDraftReturn {
   /** The draft, to pass to `AgentComposer` as `value`. */
@@ -42,16 +42,20 @@ function writeDraft(key: string, value: string) {
  */
 export function useAgentComposerDraft(key: string): UseAgentComposerDraftReturn {
   const [value, setValue] = useState('');
+  const currentKeyRef = useRef(key);
 
   // A layout effect, so a reload doesn't paint an empty field before the draft
   useLayoutEffect(() => {
+    currentKeyRef.current = key;
     setValue(readDraft(key));
   }, [key]);
 
   const onValueChange = useCallback(
     (next: string) => {
-      setValue(next);
       writeDraft(key, next);
+      // A send that started under an earlier key finishes by clearing that key's draft. The field
+      // now shows the current key's draft, so it stays.
+      if (key === currentKeyRef.current) setValue(next);
     },
     [key],
   );

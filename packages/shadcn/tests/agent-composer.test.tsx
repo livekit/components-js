@@ -33,12 +33,7 @@ vi.mock('@livekit/components-react', () => ({
       toggle: toggleMicrophoneMock,
     };
   },
-  useLocalParticipant: () => ({ localParticipant: {}, microphoneTrack: undefined }),
   useLocalParticipantPermissions: () => permissions,
-}));
-
-vi.mock('@/components/agents-ui/agent-audio-visualizer-bar', () => ({
-  AgentAudioVisualizerBar: () => <div data-testid="level" />,
 }));
 
 function deferred() {
@@ -609,31 +604,17 @@ describe('AgentComposer', () => {
       );
     });
 
-    it("shows the microphone's level and a stop icon while listening", () => {
+    it('shows a stop icon while listening', () => {
       const icons = { microphone: icon('microphone'), stop: icon('stop') };
-      const microphoneTrack = {} as any;
       const { rerender } = render(
-        <AgentComposer
-          onSend={vi.fn()}
-          onListeningChange={vi.fn()}
-          microphoneTrack={microphoneTrack}
-          icons={icons}
-        />,
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} icons={icons} />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
-      expect(screen.queryByTestId('level')).not.toBeInTheDocument();
       expect(screen.queryByTestId('stop')).not.toBeInTheDocument();
 
       rerender(
-        <AgentComposer
-          onSend={vi.fn()}
-          onListeningChange={vi.fn()}
-          listening
-          microphoneTrack={microphoneTrack}
-          icons={icons}
-        />,
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} listening icons={icons} />,
       );
-      expect(getMicrophone()).toContainElement(screen.getByTestId('level'));
       expect(getMicrophone()).toContainElement(screen.getByTestId('stop'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });

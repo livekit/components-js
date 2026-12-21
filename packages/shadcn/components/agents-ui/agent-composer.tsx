@@ -17,7 +17,6 @@ import {
   useAgent,
   useChat,
   useConnectionState,
-  useLocalParticipant,
   useLocalParticipantPermissions,
   useTrackToggle,
 } from '@livekit/components-react';
@@ -34,7 +33,6 @@ import { Slot } from 'radix-ui';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
-import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import {
   useAgentComposer,
   type UseAgentComposerProps,
@@ -95,10 +93,7 @@ export interface AgentComposerIcons {
   sending: ReactNode;
   /** The microphone button. */
   microphone: ReactNode;
-  /**
-   * The microphone button while listening, which turns it off. It follows the microphone's level
-   * when the composer has a `microphoneTrack`.
-   */
+  /** The microphone button while listening, which turns it off. */
   stop: ReactNode;
   /** The microphone button while the microphone starts or stops. */
   microphonePending: ReactNode;
@@ -171,12 +166,9 @@ interface AgentComposerContextValue extends UseAgentComposerReturn {
   connecting: boolean;
   listening?: boolean;
   onListeningChange?: (listening: boolean) => void;
-  microphoneTrack?: MicrophoneTrack;
   microphonePending?: boolean;
   microphoneError?: unknown;
 }
-
-type MicrophoneTrack = ComponentProps<typeof AgentAudioVisualizerBar>['audioTrack'];
 
 // `FormEvent` in older React types and `SubmitEvent` in newer ones
 type FormSubmitEvent = Parameters<NonNullable<ComponentProps<'form'>['onSubmit']>>[0];
@@ -215,11 +207,6 @@ export interface AgentComposerProps
    * microphone on or off. With `onSend`, pass it to show the microphone.
    */
   onListeningChange?: (listening: boolean) => void;
-  /**
-   * The microphone's audio, so `AgentComposerMicrophone` can show its level while listening.
-   * Without `onSend`, it's the session's microphone.
-   */
-  microphoneTrack?: MicrophoneTrack;
   /** Whether the microphone is starting or stopping. Without `onSend`, it's set for you. */
   microphonePending?: boolean;
   /**
@@ -260,7 +247,6 @@ function AgentComposerRoot({
   draftKey,
   listening,
   onListeningChange,
-  microphoneTrack,
   microphonePending,
   microphoneError,
   placeholder,
@@ -313,7 +299,6 @@ function AgentComposerRoot({
         connecting,
         listening,
         onListeningChange,
-        microphoneTrack,
         microphonePending,
         microphoneError,
       }}
@@ -377,7 +362,6 @@ function SessionChatComposer({
     source: Track.Source.Microphone,
     onDeviceError: handleMicrophoneError,
   });
-  const { localParticipant, microphoneTrack } = useLocalParticipant();
   const permissions = useLocalParticipantPermissions();
   // Until the server sends permissions, assume the microphone is allowed, so it doesn't pop in later
   const canPublishMicrophone =
@@ -426,14 +410,6 @@ function SessionChatComposer({
               Promise.resolve(microphone.toggle(next)).catch(handleMicrophoneError);
             }
           : undefined
-      }
-      microphoneTrack={
-        props.microphoneTrack ??
-        (microphoneTrack && {
-          participant: localParticipant,
-          publication: microphoneTrack,
-          source: Track.Source.Microphone,
-        })
       }
       microphonePending={props.microphonePending ?? microphone.pending}
       microphoneError={props.microphoneError ?? microphoneError}
@@ -677,8 +653,7 @@ export type AgentComposerMicrophoneProps = Omit<
 
 /**
  * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and fills
- * in while listening with a stop icon that turns it off, after the microphone's level when the
- * composer has a `microphoneTrack`. It shows a spinner while the microphone starts, and a
+ * in with a stop icon while listening. It shows a spinner while the microphone starts, and a
  * crossed-out waveform when it can't, which you can click to try again. `AgentComposer`'s `icons`
  * replaces each of these icons, and children replace them all. Renders nothing when the composer
  * has no `onListeningChange`, which is set for you without `onSend`.
@@ -695,7 +670,6 @@ export function AgentComposerMicrophone({
   const {
     listening = false,
     onListeningChange,
-    microphoneTrack,
     microphonePending,
     microphoneError,
     labels,
@@ -728,7 +702,6 @@ export function AgentComposerMicrophone({
       className={cn(
         // A 44px hit area around the 36px button
         "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-        'data-[state=on]:gap-1.5',
         'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
         'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
         'data-error:text-destructive data-error:hover:text-destructive',
@@ -737,29 +710,13 @@ export function AgentComposerMicrophone({
       {...props}
     >
       {children ??
-        (microphonePending ? (
-          icons.microphonePending
-        ) : errorLabel ? (
-          icons.microphoneError
-        ) : listening ? (
-          <>
-            {microphoneTrack && (
-              <AgentAudioVisualizerBar
-                size="icon"
-                barCount={3}
-                state="speaking"
-                audioTrack={microphoneTrack}
-                aria-hidden
-                className="flex h-4 w-auto items-center gap-0.5"
-              >
-                <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
-              </AgentAudioVisualizerBar>
-            )}
-            {icons.stop}
-          </>
-        ) : (
-          icons.microphone
-        ))}
+        (microphonePending
+          ? icons.microphonePending
+          : errorLabel
+            ? icons.microphoneError
+            : listening
+              ? icons.stop
+              : icons.microphone)}
     </Toggle>
   );
 }

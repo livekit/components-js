@@ -86,8 +86,8 @@ function useMockChat({
 }
 
 /**
- * Opens your real microphone while listening, so the button shows its level, a spinner while it
- * starts, and an error if you block access.
+ * Opens your real microphone while listening, so the button shows a spinner while it starts and
+ * an error if you block access.
  */
 function useMockMicrophone(initialError?: unknown) {
   const [listening, setListening] = useState(false);
@@ -122,7 +122,7 @@ function useMockMicrophone(initialError?: unknown) {
     setListening(next);
   };
 
-  return { listening, onListeningChange: handleListeningChange, track, pending, error };
+  return { listening, onListeningChange: handleListeningChange, pending, error };
 }
 
 function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, ...props }: Args) {
@@ -143,7 +143,6 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
       <AgentComposer
         listening={microphone.listening}
         onListeningChange={microphone.onListeningChange}
-        microphoneTrack={microphone.track}
         microphonePending={microphone.pending}
         microphoneError={microphone.error}
         {...props}

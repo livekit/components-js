@@ -226,6 +226,8 @@ export function AgentControlBar({
     handleVideoDeviceChange,
     handleMicrophoneDeviceSelectError,
     handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
   } = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
@@ -285,6 +287,7 @@ export function AgentControlBar({
               onPressedChange={microphoneToggle.toggle}
               onActiveDeviceChange={handleAudioDeviceChange}
               onMediaDeviceError={handleMicrophoneDeviceSelectError}
+              error={microphoneError}
               className={cn(
                 variant === 'livekit' && [
                   LK_TOGGLE_VARIANT_1,
@@ -306,6 +309,7 @@ export function AgentControlBar({
               disabled={cameraToggle.pending}
               onPressedChange={cameraToggle.toggle}
               onMediaDeviceError={handleCameraDeviceSelectError}
+              error={cameraError}
               onActiveDeviceChange={handleVideoDeviceChange}
               className={cn(
                 variant === 'livekit' && [

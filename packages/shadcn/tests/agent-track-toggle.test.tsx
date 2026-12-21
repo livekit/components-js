@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentTrackToggle } from '@/components/agents-ui/agent-track-toggle';
 
@@ -203,6 +203,40 @@ describe('AgentTrackToggle', () => {
 
       const toggle = screen.getByRole('button');
       expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  describe('Errors', () => {
+    it('announces an error and shows its tooltip when a press fails', async () => {
+      const { rerender } = render(
+        <AgentTrackToggle source="microphone" pressed={false} onPressedChange={vi.fn()} />,
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('');
+
+      // A tap, with no hover or focus to open the tooltip
+      fireEvent.click(screen.getByRole('button'));
+      rerender(
+        <AgentTrackToggle
+          source="microphone"
+          pressed={false}
+          onPressedChange={vi.fn()}
+          error={new DOMException('Permission denied', 'NotAllowedError')}
+        />,
+      );
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "Microphone blocked. Allow it in your browser's site settings.",
+      );
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+      expect(screen.getByRole('button')).toHaveAttribute('data-error');
+    });
+
+    it('says the camera is unavailable for other errors', () => {
+      render(<AgentTrackToggle source="camera" error={new Error('NotReadableError')} />);
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Camera unavailable. Press to try again.',
+      );
     });
   });
 });

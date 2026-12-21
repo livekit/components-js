@@ -201,6 +201,32 @@ describe('useInputControls', () => {
     });
   });
 
+  it('keeps a microphone or camera error until the track is pressed again or starts', async () => {
+    const { result, rerender } = renderHook(() => useInputControls());
+    const onDeviceErrorFor = (source: Track.Source) =>
+      vi
+        .mocked(LiveKitComponents.useTrackToggle)
+        .mock.calls.findLast(([options]) => options.source === source)![0].onDeviceError!;
+    const microphoneError = new DOMException('Permission denied', 'NotAllowedError');
+    const cameraError = new Error('camera error');
+
+    act(() => {
+      onDeviceErrorFor(Track.Source.Microphone)(microphoneError);
+      onDeviceErrorFor(Track.Source.Camera)(cameraError);
+    });
+    expect(result.current.microphoneError).toBe(microphoneError);
+    expect(result.current.cameraError).toBe(cameraError);
+
+    await act(async () => {
+      await result.current.microphoneToggle.toggle(true);
+    });
+    expect(result.current.microphoneError).toBeUndefined();
+
+    toggleState.camera = { ...toggleState.camera, enabled: true };
+    rerender();
+    expect(result.current.cameraError).toBeUndefined();
+  });
+
   it('passes preventSave when saveUserChoices is false', () => {
     renderHook(() => useInputControls({ saveUserChoices: false }));
 

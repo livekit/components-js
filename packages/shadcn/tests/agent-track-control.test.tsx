@@ -20,14 +20,25 @@ vi.mock('@livekit/components-react', async () => {
 });
 
 vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
-  AgentTrackToggle: ({ source, pressed, pending, disabled, children, onPressedChange }: any) => (
+  AgentTrackToggle: ({
+    source,
+    pressed,
+    pending,
+    disabled,
+    'aria-disabled': ariaDisabled,
+    error,
+    children,
+    onPressedChange,
+  }: any) => (
     <button
       type="button"
       data-testid="track-toggle"
       data-source={source}
       data-pending={pending ? 'true' : 'false'}
+      data-error={error?.name}
       aria-pressed={pressed ? 'true' : 'false'}
       disabled={disabled}
+      aria-disabled={ariaDisabled}
       onClick={() => onPressedChange?.(!pressed)}
     >
       {children}
@@ -169,7 +180,7 @@ describe('AgentTrackControl', () => {
 
       render(<AgentTrackControl kind="audioinput" source="microphone" pressed={false} />);
 
-      expect(screen.getByTestId('track-toggle')).not.toBeDisabled();
+      expect(screen.getByTestId('track-toggle')).not.toHaveAttribute('aria-disabled');
     });
 
     it('disables and forces the toggle off once a permission-gated check confirms there are no devices', () => {
@@ -182,8 +193,30 @@ describe('AgentTrackControl', () => {
       render(<AgentTrackControl kind="audioinput" source="microphone" pressed />);
 
       const toggle = screen.getByTestId('track-toggle');
-      expect(toggle).toBeDisabled();
+      // aria-disabled, not disabled, so it keeps focus and its tooltip can say why
+      expect(toggle).toHaveAttribute('aria-disabled', 'true');
+      expect(toggle).not.toBeDisabled();
+      expect(toggle).toHaveAttribute('data-error', 'NotFoundError');
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('shows its own error over the no-devices one', () => {
+      vi.mocked(LiveKitComponents.useMediaDeviceSelect).mockReturnValue({
+        devices: [],
+        activeDeviceId: undefined,
+        setActiveMediaDevice: setActiveMediaDeviceMock,
+      } as any);
+
+      render(
+        <AgentTrackControl
+          kind="audioinput"
+          source="microphone"
+          pressed
+          error={new DOMException('Permission denied', 'NotAllowedError')}
+        />,
+      );
+
+      expect(screen.getByTestId('track-toggle')).toHaveAttribute('data-error', 'NotAllowedError');
     });
 
     it('never requests mic/camera permission for screen share, which has no device kind', () => {

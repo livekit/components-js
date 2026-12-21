@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Track } from 'livekit-client';
 import {
   type TrackReference,
@@ -63,6 +63,10 @@ export interface UseInputControlsReturn {
   handleVideoDeviceChange: (deviceId: string) => void;
   handleMicrophoneDeviceSelectError: (error: Error) => void;
   handleCameraDeviceSelectError: (error: Error) => void;
+  /** Why the microphone couldn't start. Cleared when it's pressed again or starts. */
+  microphoneError?: Error;
+  /** Why the camera couldn't start. Cleared when it's pressed again or starts. */
+  cameraError?: Error;
 }
 
 export function useInputControls({
@@ -73,15 +77,33 @@ export function useInputControls({
     local: { microphoneTrack },
   } = useSessionContext();
 
+  // Screen share isn't tracked: cancelling its picker is also a `NotAllowedError`
+  const [microphoneError, setMicrophoneError] = useState<Error>();
+  const [cameraError, setCameraError] = useState<Error>();
+
   const microphoneToggle = useTrackToggle({
     source: Track.Source.Microphone,
-    onDeviceError: (error) => onDeviceError?.({ source: Track.Source.Microphone, error }),
+    onDeviceError: (error) => {
+      setMicrophoneError(error);
+      onDeviceError?.({ source: Track.Source.Microphone, error });
+    },
   });
 
   const cameraToggle = useTrackToggle({
     source: Track.Source.Camera,
-    onDeviceError: (error) => onDeviceError?.({ source: Track.Source.Camera, error }),
+    onDeviceError: (error) => {
+      setCameraError(error);
+      onDeviceError?.({ source: Track.Source.Camera, error });
+    },
   });
+
+  // Clear an error once the track starts, even if something else started it
+  useEffect(() => {
+    if (microphoneToggle.enabled) setMicrophoneError(undefined);
+  }, [microphoneToggle.enabled]);
+  useEffect(() => {
+    if (cameraToggle.enabled) setCameraError(undefined);
+  }, [cameraToggle.enabled]);
 
   const screenShareToggle = useTrackToggle({
     source: Track.Source.ScreenShare,
@@ -111,6 +133,7 @@ export function useInputControls({
 
   const handleToggleCamera = useCallback(
     async (enabled?: boolean) => {
+      setCameraError(undefined);
       if (screenShareToggle.enabled) {
         screenShareToggle.toggle(false);
       }
@@ -123,6 +146,7 @@ export function useInputControls({
 
   const handleToggleMicrophone = useCallback(
     async (enabled?: boolean) => {
+      setMicrophoneError(undefined);
       await microphoneToggle.toggle(enabled);
       // persist audio input enabled preference
       saveAudioInputEnabled(!microphoneToggle.enabled);
@@ -167,5 +191,7 @@ export function useInputControls({
     handleVideoDeviceChange,
     handleMicrophoneDeviceSelectError,
     handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
   };
 }

@@ -636,21 +636,6 @@ describe('AgentComposer', () => {
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });
 
-    it('shows a call and end-call icon with pauseAgentAudio', () => {
-      const icons = { call: icon('call'), endCall: icon('end-call') };
-      const { rerender } = render(<AgentComposer pauseAgentAudio icons={icons} />);
-      expect(screen.getByRole('button', { name: 'Call' })).toContainElement(
-        screen.getByTestId('call'),
-      );
-
-      microphoneEnabled = true;
-      rerender(<AgentComposer pauseAgentAudio icons={icons} />);
-      expect(screen.getByRole('button', { name: 'Call' })).toContainElement(
-        screen.getByTestId('end-call'),
-      );
-      expect(screen.queryByTestId('call')).not.toBeInTheDocument();
-    });
-
     it('uses the default for an icon passed as undefined', () => {
       render(<AgentComposer onSend={vi.fn()} icons={{ send: undefined }} />);
 

@@ -9,6 +9,7 @@ import {
   ThreadErrorReason,
   type UseThreadReturn,
 } from './useThread';
+import { A2ATransport } from '../a2a-transport/A2ATransport';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
 /** Records the first error a child render throws, so an async render-throw can be asserted. */
@@ -34,25 +35,28 @@ describe('useThread', () => {
     const source = configurableSource();
     const { result } = renderHook(() => useThread(source, {}));
 
+    // It settles to ready with no thread yet.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.threadId).toBeNull();
-    // `ready` guarantees a non-null transport, and `getTransport` resolves to that same instance.
-    expect(result.current.a2aTransport).toBeDefined();
+    // `ready` comes with a transport, and `getTransport` resolves to that same instance.
+    expect(result.current.a2aTransport).toBeInstanceOf(A2ATransport);
     expect(result.current.internal.tokenSource).toBe(source);
     expect(typeof result.current.internal.getThreadActionSignal).toBe('function');
     expect(await result.current.internal.getTransport()).toBe(result.current.a2aTransport);
   });
 
   test('internal.getTransport resolves with the transport even when called before it is built', async () => {
+    // Mount a thread on a fixed token.
     const source = fixedSource('AT_resume');
     const { result } = renderHook(() => useThread(source, {}));
 
     // Ask for the transport during the initial loading window, before the async build has published it.
     const pending = result.current.internal.getTransport();
 
+    // Once the thread is ready, the early call resolves with the transport it exposes.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const transport = await pending;
-    expect(transport).toBeDefined();
+    expect(transport).toBeInstanceOf(A2ATransport);
     expect(transport).toBe(result.current.a2aTransport);
   });
 
@@ -101,12 +105,12 @@ describe('useThread', () => {
     const { result } = renderHook(() => useThread(source, {}), { wrapper });
 
     await waitFor(() => expect(result.current.status).toBe('error'));
-    expect(result.current.status === 'error' && result.current.error?.message).toBe(
-      'thread refused',
-    );
+    expect(result.current.error?.message).toBe('thread refused');
     expect(caught).toBeUndefined();
-    // The hook still returns its stable surface, so the app can recover rather than crash.
-    expect(result.current.a2aTransport).toBeDefined();
+    // There is no transport, but the hook still returns its stable surface (`internal`), so the app
+    // can recover rather than crash.
+    expect(result.current.a2aTransport).toBeNull();
+    expect(typeof result.current.internal.getTransport).toBe('function');
   });
 });
 
@@ -284,14 +288,15 @@ describe('useThread thread-switch cancellation', () => {
     await waitFor(() => expect(effects.some((e) => e.threadId === 'AT_B')).toBe(true));
     await waitFor(() => expect(renders.at(-1)?.status).toBe('ready'));
 
-    // No render pairs thread B with a ready transport for another thread...
-    for (const r of renders) {
-      if (r.status === 'ready') {
-        expect(r.transportThread).toBe(r.threadId);
-      }
-    }
+    // Every ready render paired a thread with its own transport, and both threads got one...
+    const readyPairs = new Set(
+      renders
+        .filter((r) => r.status === 'ready')
+        .map((r) => `${r.threadId} -> ${r.transportThread}`),
+    );
+    expect(readyPairs).toStrictEqual(new Set(['AT_A -> AT_A', 'AT_B -> AT_B']));
     // ...and the child effect for thread B got thread B's transport.
-    expect(effects).toEqual([
+    expect(effects).toStrictEqual([
       { threadId: 'AT_A', transportThread: 'AT_A' },
       { threadId: 'AT_B', transportThread: 'AT_B' },
     ]);

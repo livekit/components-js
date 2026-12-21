@@ -13,7 +13,8 @@ function tokenFetch(threadId?: string): ThreadTokenSourceFetch {
 
 /** Stand in for the transport establishing a thread from a send's response. */
 function establishThread(transport: A2ATransport, threadId: string) {
-  (transport as unknown as { _threadId: string })._threadId = threadId;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (transport as any)._threadId = threadId;
 }
 
 /** Narrow a build state to `ready`, failing the test if it isn't. */
@@ -26,12 +27,15 @@ function expectReady(state: UseA2ATransportReturn) {
 
 describe('useA2ATransport', () => {
   test("seeds the transport with the token's thread and returns it", async () => {
+    // Build from a token that names a thread.
     const fetch = tokenFetch('AT_resume');
     const { result } = renderHook(() => useA2ATransport(fetch, {}));
 
+    // It's loading, with no transport, until the build finishes.
     expect(result.current.status).toBe('loading');
     expect(result.current.a2aTransport).toBeNull();
 
+    // The built transport is on the token's thread, and getTransport() returns it.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const ready = expectReady(result.current);
     expect(ready.a2aTransport.threadId).toBe('AT_resume');
@@ -40,9 +44,11 @@ describe('useA2ATransport', () => {
   });
 
   test("a requested thread wins over the token's thread", async () => {
+    // Build from a token that names one thread, while requesting another.
     const fetch = tokenFetch('AT_token');
     const { result } = renderHook(() => useA2ATransport(fetch, { threadId: 'AT_requested' }));
 
+    // The transport is on the requested thread; the token's thread is still reported.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const ready = expectReady(result.current);
     expect(ready.a2aTransport.threadId).toBe('AT_requested');
@@ -62,13 +68,13 @@ describe('useA2ATransport', () => {
 
     // Only the endpoint changed: the rebuild goes back through `loading`, then a new transport that
     // stays on the established thread.
-    rerender({ endpoint: 'chat-v2' });
+    rerender({ endpoint: 'chat-v2' }); /* <-- DIFFERENCE: only the endpoint changes */
     expect(result.current.status).toBe('loading');
     expect(result.current.a2aTransport).toBeNull();
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const second = expectReady(result.current);
     expect(second.a2aTransport).not.toBe(first);
-    expect(second.a2aTransport.threadId).toBe('AT_started');
+    expect(second.a2aTransport.threadId).toBe('AT_started'); /* <-- DIFFERENCE: carried over */
     expect(second.tokenThreadId).toBeNull();
   });
 
@@ -101,15 +107,17 @@ describe('useA2ATransport', () => {
       ({ fetch }: { fetch: ThreadTokenSourceFetch }) => useA2ATransport(fetch, {}),
       { initialProps: { fetch: tokenFetch() } },
     );
+    // Build, and establish a thread on the transport.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const first = expectReady(result.current).a2aTransport;
     establishThread(first, 'AT_started');
 
-    rerender({ fetch: tokenFetch() });
+    // Rebuild for a new token fetch: a new transport that starts with no thread.
+    rerender({ fetch: tokenFetch() }); /* <-- DIFFERENCE: a new token fetch, not only an endpoint */
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const second = expectReady(result.current).a2aTransport;
     expect(second).not.toBe(first);
-    expect(second.threadId).toBeUndefined();
+    expect(second.threadId).toBeUndefined(); /* <-- DIFFERENCE: the thread is not carried over */
   });
 
   test('a rebuild for a different requested thread does not inherit the established thread', async () => {
@@ -123,21 +131,23 @@ describe('useA2ATransport', () => {
     expect(first.threadId).toBe('AT_1');
 
     // The caller stopped requesting a thread: a fresh conversation, not AT_1.
-    rerender({ threadId: undefined });
+    rerender({ threadId: undefined }); /* <-- DIFFERENCE: the requested thread changes */
     expect(result.current.status).toBe('loading');
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const second = expectReady(result.current).a2aTransport;
     expect(second).not.toBe(first);
-    expect(second.threadId).toBeUndefined();
+    expect(second.threadId).toBeUndefined(); /* <-- DIFFERENCE: the thread is not carried over */
   });
 
   test('a failed build surfaces the error and rejects getTransport', async () => {
+    // Build from a token fetch that fails.
     const failure = new Error('token refused');
     const fetch: ThreadTokenSourceFetch = async () => {
       throw failure;
     };
     const { result } = renderHook(() => useA2ATransport(fetch, {}));
 
+    // The state reports the failure with no transport, and getTransport() rejects with it.
     await waitFor(() => expect(result.current.status).toBe('error'));
     const state = result.current;
     if (state.status !== 'error') {

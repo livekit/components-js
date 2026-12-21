@@ -9,28 +9,15 @@ type UseThreadClientOptions = {
   publicApiUrl?: string;
 };
 
-/** The message a `getClient()` caller gets when the hook unmounts before (or while) it waits. */
-const UNMOUNTED_MESSAGE = 'useThreadClient: unmounted before the thread client was built';
-
-/**
- * A deferred client for `getClient()` callers to await. A build can fail with no caller waiting on it
- * yet, so the rejection is pre-handled to keep it from being reported as unhandled; a caller that awaits
- * `promise` still receives the error.
- */
-function createClientFuture() {
-  const future = new Future<ThreadClient, Error>();
-  future.promise.catch(() => {});
-  return future;
-}
-
 /**
  * Own a `ThreadClient` built from a thread's token source. Like `useA2ATransport`, the client takes a
  * server url that only exists after an async fetch, so an effect (keyed on `tokenSourceFetch` and the
  * client's own options) resolves the credentials and builds the client from the server url + a token
- * function, storing it in state.
+ * function.
  *
- * Returns `getClient`, which resolves with the current client or waits for the next one. `useThreadList`
- * reads threads through it.
+ * Returns `getClient`, which resolves with the client the latest build produces, waiting for it if
+ * needed. `useThreadList` reads threads through it. A caller still waiting when its build is canceled
+ * (the inputs changed, or the hook unmounted) is rejected with an `Aborted` `ThreadClientError`.
  *
  * @internal
  */
@@ -38,54 +25,64 @@ export function useThreadClient(
   tokenSourceFetch: ThreadTokenSourceFetch,
   { publicApiUrl }: UseThreadClientOptions,
 ): { getClient: () => Promise<ThreadClient> } {
-  // The current (or next) client, as a deferred promise: `getClient()` awaits it, the build below settles
-  // it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the next
-  // build resolves it rather than leaving it hung.
-  const futureRef = React.useRef(createClientFuture());
-  // Whether `futureRef`'s build failed. Tracked here because a `Future` only reports that it settled,
-  // not how (and only after a microtask).
-  const failedRef = React.useRef(false);
-  // Whether the hook is unmounted (see the unmount effect below).
-  const unmountedRef = React.useRef(false);
-
   // The latest inputs, read by `build` (from the effect below, or from a `getClient()` retry).
   const latestRef = React.useRef({ tokenSourceFetch, publicApiUrl });
   latestRef.current = { tokenSourceFetch, publicApiUrl };
 
-  // Each build gets a run number; starting another build (or unmounting) bumps it, which cancels the
-  // one in flight: its result is discarded.
-  const buildRunRef = React.useRef(0);
-
-  const build = React.useCallback(() => {
-    const run = ++buildRunRef.current;
-    const { tokenSourceFetch, publicApiUrl } = latestRef.current;
-    // A new build is starting. If the current future already settled (a previous build resolved, or
-    // failed), arm a fresh one so `getClient()` waits for this build rather than reading with stale
-    // credentials (or re-throwing a stale error).
-    if (futureRef.current.isResolved || failedRef.current) {
-      futureRef.current = createClientFuture();
-      failedRef.current = false;
+  // The client the current (or next) build produces, which `getClient()` awaits. Null once a build is
+  // canceled, until the next build (or caller) asks for a new one.
+  const futureRef = React.useRef<Future<ThreadClient, Error> | null>(null);
+  const currentFuture = React.useCallback(() => {
+    if (!futureRef.current) {
+      futureRef.current = new Future<ThreadClient, Error>();
+      // A build can fail with no caller waiting on it yet. Pre-handle the rejection so it isn't reported
+      // as unhandled; a caller that awaits `future.promise` still receives the error.
+      futureRef.current.promise.catch(() => {});
     }
-    const future = futureRef.current;
+    return futureRef.current;
+  }, []);
+  // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
+  // (and only after a microtask).
+  const failedFuturesRef = React.useRef(new WeakSet<Future<ThreadClient, Error>>());
+  // Cancels the latest build.
+  const cancelBuildRef = React.useRef<(() => void) | null>(null);
+
+  // Build a client for the latest inputs, settling the current future.
+  const build = React.useCallback(() => {
+    const { tokenSourceFetch, publicApiUrl } = latestRef.current;
+    const future = currentFuture();
+    let canceled = false;
+    cancelBuildRef.current = () => {
+      canceled = true;
+      // A caller still waiting on this build (the inputs changed, or the hook unmounted) gets an error
+      // rather than waiting forever. Does nothing if the build already settled.
+      future.reject?.(
+        ThreadClientError.aborted('useThreadClient: the thread client build was canceled'),
+      );
+      // The next build (or caller) gets a fresh future.
+      if (futureRef.current === future) {
+        futureRef.current = null;
+      }
+    };
     void (async () => {
       let serverUrl: string;
       try {
         serverUrl = (await tokenSourceFetch()).serverUrl;
       } catch (error) {
-        if (buildRunRef.current !== run) {
-          log.debug('useThreadClient: dropping the failure of a superseded thread client build', {
-            run,
+        if (canceled) {
+          log.debug(
+            'useThreadClient: dropping the failure of a canceled thread client build',
             error,
-          });
+          );
           return;
         }
         log.error('useThreadClient: failed to build the thread client', error);
-        failedRef.current = true;
+        failedFuturesRef.current.add(future);
         future.reject?.(error instanceof Error ? error : new Error(String(error)));
         return;
       }
-      if (buildRunRef.current !== run) {
-        log.debug('useThreadClient: dropping a superseded thread client build', { run });
+      if (canceled) {
+        log.debug('useThreadClient: dropping a canceled thread client build');
         return;
       }
       const client = new ThreadClient(
@@ -95,40 +92,26 @@ export function useThreadClient(
       );
       future.resolve?.(client);
     })();
-  }, []);
+  }, [currentFuture]);
 
-  // Build whenever the inputs change. Cleanup cancels the build in flight.
-  React.useEffect(() => {
+  // Build whenever the inputs change, canceling the previous build. A layout effect, so a child effect
+  // calling `getClient()` in the commit where the inputs change waits for the new build, never resolving
+  // the previous client.
+  React.useLayoutEffect(() => {
     build();
-    return () => {
-      buildRunRef.current += 1;
-    };
+    return () => cancelBuildRef.current?.();
   }, [tokenSourceFetch, publicApiUrl, build]);
 
-  // Resolve with the client. If the last build failed, build again first (e.g. the token service has
-  // recovered); a build that succeeded is reused. Callers that arrive during a retry share it.
-  const getClient = React.useCallback(() => {
-    if (unmountedRef.current) {
-      return Promise.reject(ThreadClientError.aborted(UNMOUNTED_MESSAGE));
-    }
-    if (failedRef.current) {
+  // Resolve with the client the latest build produces. If that build failed, build again first (e.g. the
+  // token service has recovered); callers that arrive during the retry share it, and a build that
+  // succeeded is reused.
+  const getClient = React.useCallback((): Promise<ThreadClient> => {
+    if (futureRef.current && failedFuturesRef.current.has(futureRef.current)) {
+      futureRef.current = null;
       build();
     }
-    return futureRef.current.promise;
-  }, [build]);
-
-  // When the hook unmounts, settle a caller still waiting for a build, since it won't finish now. A fresh
-  // future is armed in case the component comes back (StrictMode's effect replay tears down and sets up
-  // again on mount), so the build effect's next build settles that one.
-  React.useEffect(() => {
-    unmountedRef.current = false;
-    return () => {
-      unmountedRef.current = true;
-      futureRef.current.reject?.(ThreadClientError.aborted(UNMOUNTED_MESSAGE));
-      futureRef.current = createClientFuture();
-      failedRef.current = false;
-    };
-  }, []);
+    return currentFuture().promise;
+  }, [build, currentFuture]);
 
   return { getClient };
 }

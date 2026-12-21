@@ -73,6 +73,10 @@ export function useThreadClient(
         serverUrl = (await tokenSourceFetch()).serverUrl;
       } catch (error) {
         if (buildRunRef.current !== run) {
+          log.debug('useThreadClient: dropping the failure of a superseded thread client build', {
+            run,
+            error,
+          });
           return;
         }
         log.error('useThreadClient: failed to build the thread client', error);
@@ -81,6 +85,7 @@ export function useThreadClient(
         return;
       }
       if (buildRunRef.current !== run) {
+        log.debug('useThreadClient: dropping a superseded thread client build', { run });
         return;
       }
       const client = new ThreadClient(

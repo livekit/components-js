@@ -101,13 +101,14 @@ export function AgentIconToggle({
   ...props
 }: AgentIconToggleProps) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  // Tooltips don't open on touch, so show the error when it follows a press
-  const pressedRef = useRef(false);
-  const hasError = error !== undefined;
+  // Tooltips don't open on touch, so show an error that follows a press. A press settles once an
+  // error shows or `pressed` changes. Holds `pressed` from the time of the press until then.
+  const pressedFromRef = useRef<boolean | undefined>(undefined);
   useEffect(() => {
-    if (hasError && pressedRef.current) setTooltipOpen(true);
-    if (hasError || pressed) pressedRef.current = false;
-  }, [hasError, pressed]);
+    if (pressedFromRef.current === undefined) return;
+    if (error) setTooltipOpen(true);
+    if (error || pressed !== pressedFromRef.current) pressedFromRef.current = undefined;
+  });
 
   const content = error ? (
     <>
@@ -134,7 +135,7 @@ export function AgentIconToggle({
               pending
                 ? undefined
                 : (next) => {
-                    pressedRef.current = true;
+                    pressedFromRef.current = pressed;
                     onPressedChange?.(next);
                   }
             }

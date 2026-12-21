@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 
@@ -55,6 +56,51 @@ describe('AgentIconToggle', () => {
       "Microphone blocked. Allow it in your browser's site settings.",
     );
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+  });
+
+  it('shows the error again when a retry fails the same way', async () => {
+    function Toggle() {
+      const [error, setError] = useState<unknown>();
+      return (
+        <AgentIconToggle
+          aria-label="Microphone"
+          onPressedChange={() => setError(new DOMException('Permission denied', 'NotAllowedError'))}
+          error={describeMediaError('Microphone', error)}
+        />
+      );
+    }
+    render(<Toggle />);
+
+    fireEvent.click(screen.getByRole('button'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+  });
+
+  it("doesn't show a later error when the press that came before it succeeded", async () => {
+    const { rerender } = render(
+      <AgentIconToggle aria-label="Camera" pressed onPressedChange={vi.fn()} />,
+    );
+
+    // Turning it off settles the press
+    fireEvent.click(screen.getByRole('button'));
+    rerender(<AgentIconToggle aria-label="Camera" pressed={false} onPressedChange={vi.fn()} />);
+    rerender(
+      <AgentIconToggle
+        aria-label="Camera"
+        pressed={false}
+        onPressedChange={vi.fn()}
+        error={describeMediaError('Camera', new Error('Device lost'))}
+      />,
+    );
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Camera unavailable');
   });
 
   it('keeps focus and ignores presses while pending', async () => {

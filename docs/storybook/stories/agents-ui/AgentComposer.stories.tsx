@@ -215,7 +215,8 @@ export const Disabled: StoryObj<Args> = {
 };
 
 /**
- * The microphone couldn't start because access is blocked. Clicking it asks for your microphone
+ * The microphone couldn't start because access is blocked. Hovering or focusing it shows a tooltip
+ * that says to allow it in the browser's site settings, and clicking it asks for your microphone
  * again.
  */
 export const MicrophoneBlocked: StoryObj<Args> = {

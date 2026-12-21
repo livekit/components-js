@@ -473,6 +473,44 @@ describe('AgentComposer', () => {
       expect(screen.getByRole('button', { name: 'Microphone unavailable' })).toBeInTheDocument();
     });
 
+    it('says how to allow a blocked microphone in a tooltip', async () => {
+      const user = userEvent.setup();
+      render(
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphoneError={blocked} />,
+      );
+
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Microphone blocked' })).toHaveFocus();
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        "Microphone blockedAllow it in your browser's site settings.",
+      );
+    });
+
+    it('says to retry an unavailable microphone in a tooltip', async () => {
+      const user = userEvent.setup();
+      render(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneError={new Error('No device')}
+        />,
+      );
+
+      await user.hover(screen.getByRole('button', { name: 'Microphone unavailable' }));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Microphone unavailableClick to try again.',
+      );
+    });
+
+    it('has no tooltip without an error', async () => {
+      const user = userEvent.setup();
+      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
+
+      await user.hover(getMicrophone());
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
     it("reports the session's microphone failing to start, then clears it on retry", async () => {
       const user = userEvent.setup();
       const onMicrophoneError = vi.fn();

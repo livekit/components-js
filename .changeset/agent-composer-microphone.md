@@ -6,7 +6,8 @@ Add `AgentComposerMicrophone`, which turns the session's microphone on so the ag
 
 - It shows a waveform. While it's on, it fills in with a stop icon that turns it off, and the
   placeholder changes to "Listening…". It shows a spinner while the microphone starts, and a
-  crossed-out waveform that says when access is blocked or there's no microphone.
+  crossed-out waveform when access is blocked or the microphone is unavailable, with a tooltip that
+  says what to do.
 - With `onSend`, pass `listening`, `onListeningChange`, `microphonePending`, and `microphoneError`
   to use it.
 - Without `onSend`, it hides when the participant can't publish audio. With `pauseAgentAudio`, it

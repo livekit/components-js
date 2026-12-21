@@ -33,6 +33,7 @@ import { Slot } from 'radix-ui';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   useAgentComposer,
   type UseAgentComposerProps,
@@ -58,10 +59,17 @@ export interface AgentComposerLabels {
   sending: string;
   /** The microphone button's accessible name. */
   listen: string;
-  /** Shown when the browser or the user blocked microphone access. */
+  /** The microphone button's name when the browser or the user blocked microphone access. */
   microphoneBlocked: string;
-  /** Shown when the microphone couldn't start for another reason, such as having none. */
+  /** The microphone button's tooltip, under `microphoneBlocked`, saying how to allow access. */
+  microphoneBlockedHint: string;
+  /**
+   * The microphone button's name when the microphone couldn't start for another reason, such as
+   * having none or another app using it.
+   */
   microphoneUnavailable: string;
+  /** The microphone button's tooltip, under `microphoneUnavailable`, saying how to retry. */
+  microphoneUnavailableHint: string;
   /** Read by screen readers for the character count. */
   characterCount: (length: number, maxLength: number) => string;
   /** Read by screen readers for the character count past `maxLength`. */
@@ -77,7 +85,9 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   sending: 'Sending…',
   listen: 'Voice',
   microphoneBlocked: 'Microphone blocked',
+  microphoneBlockedHint: "Allow it in your browser's site settings.",
   microphoneUnavailable: 'Microphone unavailable',
+  microphoneUnavailableHint: 'Click to try again.',
   characterCount: (length, maxLength) => `${length} of ${maxLength} characters`,
   overLimit: (over, maxLength) => `${over} characters over the ${maxLength} limit`,
 };
@@ -143,8 +153,12 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     sending: labels.sending ?? defaultAgentComposerLabels.sending,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
+    microphoneBlockedHint:
+      labels.microphoneBlockedHint ?? defaultAgentComposerLabels.microphoneBlockedHint,
     microphoneUnavailable:
       labels.microphoneUnavailable ?? defaultAgentComposerLabels.microphoneUnavailable,
+    microphoneUnavailableHint:
+      labels.microphoneUnavailableHint ?? defaultAgentComposerLabels.microphoneUnavailableHint,
     characterCount: labels.characterCount ?? defaultAgentComposerLabels.characterCount,
     overLimit: labels.overLimit ?? defaultAgentComposerLabels.overLimit,
   };
@@ -654,9 +668,9 @@ export type AgentComposerMicrophoneProps = Omit<
 /**
  * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and fills
  * in with a stop icon while listening. It shows a spinner while the microphone starts, and a
- * crossed-out waveform when it can't, which you can click to try again. `AgentComposer`'s `icons`
- * replaces each of these icons, and children replace them all. Renders nothing when the composer
- * has no `onListeningChange`, which is set for you without `onSend`.
+ * crossed-out waveform when it can't, with a tooltip that says what to do. Clicking it tries again.
+ * `AgentComposer`'s `icons` replaces each of these icons, and children replace them all. Renders
+ * nothing when the composer has no `onListeningChange`, which is set for you without `onSend`.
  *
  * @extends ComponentProps<typeof Toggle>
  */
@@ -676,47 +690,61 @@ export function AgentComposerMicrophone({
     icons,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   if (!onListeningChange) return null;
 
+  // Browsers reject with a DOMException, which isn't always an `Error` subclass
+  const blocked =
+    typeof microphoneError === 'object' &&
+    microphoneError !== null &&
+    'name' in microphoneError &&
+    microphoneError.name === 'NotAllowedError';
   const errorLabel =
     microphoneError === undefined
       ? undefined
-      : // Browsers reject with a DOMException, which isn't always an `Error` subclass
-        typeof microphoneError === 'object' &&
-          microphoneError !== null &&
-          'name' in microphoneError &&
-          microphoneError.name === 'NotAllowedError'
+      : blocked
         ? labels.microphoneBlocked
         : labels.microphoneUnavailable;
+  const errorHint = blocked ? labels.microphoneBlockedHint : labels.microphoneUnavailableHint;
 
+  // The tooltip stays mounted so the button keeps focus when an error comes or goes
   return (
-    <Toggle
-      data-slot="agent-composer-microphone"
-      data-error={errorLabel ? '' : undefined}
-      pressed={listening && !errorLabel}
-      onPressedChange={onListeningChange}
-      disabled={disabled || composerDisabled || microphonePending}
-      aria-busy={microphonePending || undefined}
-      aria-label={ariaLabel ?? errorLabel ?? labels.listen}
-      title={errorLabel}
-      className={cn(
-        // A 44px hit area around the 36px button
-        "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-        'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
-        'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
-        className,
-      )}
-      {...props}
-    >
-      {children ??
-        (microphonePending
-          ? icons.microphonePending
-          : errorLabel
-            ? icons.microphoneError
-            : listening
-              ? icons.stop
-              : icons.microphone)}
-    </Toggle>
+    <TooltipProvider>
+      <Tooltip open={errorLabel !== undefined && tooltipOpen} onOpenChange={setTooltipOpen}>
+        <TooltipTrigger asChild>
+          <Toggle
+            data-slot="agent-composer-microphone"
+            data-error={errorLabel ? '' : undefined}
+            pressed={listening && !errorLabel}
+            onPressedChange={onListeningChange}
+            disabled={disabled || composerDisabled || microphonePending}
+            aria-busy={microphonePending || undefined}
+            aria-label={ariaLabel ?? errorLabel ?? labels.listen}
+            className={cn(
+              // A 44px hit area around the 36px button
+              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
+              'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
+              'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
+              className,
+            )}
+            {...props}
+          >
+            {children ??
+              (microphonePending
+                ? icons.microphonePending
+                : errorLabel
+                  ? icons.microphoneError
+                  : listening
+                    ? icons.stop
+                    : icons.microphone)}
+          </Toggle>
+        </TooltipTrigger>
+        <TooltipContent className="flex flex-col gap-0.5">
+          <span className="font-medium">{errorLabel}</span>
+          <span>{errorHint}</span>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 

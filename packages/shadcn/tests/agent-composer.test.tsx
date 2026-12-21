@@ -398,11 +398,18 @@ describe('AgentComposer', () => {
   describe('microphone states', () => {
     const blocked = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
 
-    it('shows a spinner and waits while the microphone starts', () => {
-      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphonePending />);
+    it('keeps focus and ignores presses while the microphone starts', async () => {
+      const user = userEvent.setup();
+      const onListeningChange = vi.fn();
+      render(
+        <AgentComposer onSend={vi.fn()} onListeningChange={onListeningChange} microphonePending />,
+      );
 
-      expect(getMicrophone()).toBeDisabled();
+      await user.click(getMicrophone());
+
+      expect(getMicrophone()).toHaveFocus();
       expect(getMicrophone()).toHaveAttribute('aria-busy', 'true');
+      expect(onListeningChange).not.toHaveBeenCalled();
     });
 
     it('says when the microphone is blocked, and tries again on click', async () => {
@@ -485,6 +492,20 @@ describe('AgentComposer', () => {
       await user.click(microphone);
       expect(getMicrophone()).toBeInTheDocument();
       expect(toggleMicrophoneMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears the session's microphone error once the microphone turns on elsewhere", async () => {
+      const user = userEvent.setup();
+      toggleMicrophoneMock.mockRejectedValueOnce(blocked);
+      const { rerender } = render(<AgentComposer />);
+
+      await user.click(getMicrophone());
+      await screen.findByRole('button', { name: 'Microphone blocked' });
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer />);
+
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
     });
   });
 

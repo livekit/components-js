@@ -348,6 +348,11 @@ function SessionChatComposer({
     source: Track.Source.Microphone,
     onDeviceError: handleMicrophoneError,
   });
+  // The microphone can turn on another way, such as a separate track toggle, so a working
+  // microphone clears an earlier error
+  useEffect(() => {
+    if (microphone.enabled) setMicrophoneError(undefined);
+  }, [microphone.enabled]);
   const permissions = useLocalParticipantPermissions();
   // Until the server sends permissions, assume the microphone is allowed, so it doesn't pop in later
   const canPublishMicrophone =
@@ -678,8 +683,10 @@ export function AgentComposerMicrophone({
             data-slot="agent-composer-microphone"
             data-error={errorLabel ? '' : undefined}
             pressed={listening && !errorLabel}
-            onPressedChange={onListeningChange}
-            disabled={disabled || composerDisabled || microphonePending}
+            // Ignore presses while the microphone starts, rather than disabling the button, which
+            // would drop keyboard focus
+            onPressedChange={microphonePending ? undefined : onListeningChange}
+            disabled={disabled || composerDisabled}
             aria-busy={microphonePending || undefined}
             aria-label={ariaLabel ?? errorLabel ?? labels.listen}
             className={cn(

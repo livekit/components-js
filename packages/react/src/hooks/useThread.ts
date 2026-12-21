@@ -252,14 +252,16 @@ export function useThread(
   // Cancel the old conversation's pending actions when it changes (see `isPromotion` above for what
   // counts), so they do not leak into the new one. Keyed on `tokenSourceFetch` — the same input that
   // rebuilds the transport — and NOT on `threadId` state, so creating a thread on the first send
-  // (`threadStarted` sets `threadId` without changing the fetch) does not cancel the create flow. Skips
-  // the initial mount (nothing to cancel yet).
-  const didMountThreadRef = React.useRef(false);
+  // (`threadStarted` sets `threadId` without changing the fetch) does not cancel the create flow. Nothing
+  // happens on the initial mount (nothing to cancel yet).
+  // Compares the fetch each setup saw rather than counting setups: StrictMode replays the effect with
+  // the same fetch, which is not navigation.
+  const actionTokenSourceFetchRef = React.useRef(tokenSourceFetch);
   React.useEffect(() => {
-    if (!didMountThreadRef.current) {
-      didMountThreadRef.current = true;
+    if (actionTokenSourceFetchRef.current === tokenSourceFetch) {
       return;
     }
+    actionTokenSourceFetchRef.current = tokenSourceFetch;
     if (isPromotion) {
       return;
     }

@@ -203,6 +203,30 @@ describe('useThread thread-switch cancellation', () => {
     expect(result.current.a2aTransport?.threadId).toBeUndefined();
   });
 
+  test("StrictMode's effect replay is not treated as a thread switch", async () => {
+    // StrictMode runs every effect's cleanup and setup a second time on mount. A child that captures
+    // the action signal in its (replayed) effect must not have it aborted by the parent's replay.
+    const captured: AbortSignal[] = [];
+    function Child({ thread }: { thread: UseThreadReturn }) {
+      React.useEffect(() => {
+        captured.push(thread.internal.getThreadActionSignal());
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return null;
+    }
+    const source = configurableSource();
+    function Page() {
+      const thread = useThread(source, {});
+      return React.createElement(Child, { thread });
+    }
+
+    render(React.createElement(React.StrictMode, null, React.createElement(Page)));
+    await waitFor(() => expect(captured.length).toBe(2));
+    // Let any deferred cleanup run.
+    await act(async () => {});
+    expect(captured.at(-1)!.aborted).toBe(false);
+  });
+
   test('unmounting aborts the action signal', async () => {
     const source = configurableSource();
     const { result, unmount } = renderHook(() => useThread(source, {}));

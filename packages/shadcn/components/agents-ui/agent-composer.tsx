@@ -14,13 +14,14 @@ import {
   type RefObject,
 } from 'react';
 import {
+  useAgent,
   useChat,
   useConnectionState,
   useLocalParticipant,
   useLocalParticipantPermissions,
   useTrackToggle,
 } from '@livekit/components-react';
-import { ConnectionState, Track } from 'livekit-client';
+import { ConnectionState, RemoteTrackPublication, Track } from 'livekit-client';
 import { LoaderIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
@@ -372,6 +373,19 @@ function SessionChatComposer({
       (permissions.canPublishSources.length === 0 ||
         permissions.canPublishSources.includes(MICROPHONE_SOURCE)));
 
+  // The call covers both directions, so the agent's voice only plays while the microphone is on.
+  // Pausing keeps the subscription, so the agent's track stays available to turn back on.
+  const inCall = listening ?? microphone.enabled;
+  const agentAudio = useAgent().microphoneTrack?.publication;
+  useEffect(() => {
+    if (agentAudio instanceof RemoteTrackPublication) agentAudio.setEnabled(inCall);
+  }, [agentAudio, inCall]);
+  useEffect(() => {
+    if (!(agentAudio instanceof RemoteTrackPublication)) return;
+    // Leave the agent's voice on for whatever plays it after the composer goes away
+    return () => agentAudio.setEnabled(true);
+  }, [agentAudio]);
+
   const handleSend = async (message: string) => {
     await send(message);
   };
@@ -386,7 +400,7 @@ function SessionChatComposer({
         connectionState === ConnectionState.Reconnecting ||
         connectionState === ConnectionState.SignalReconnecting
       }
-      listening={listening ?? microphone.enabled}
+      listening={inCall}
       // Leaving this out hides the microphone button when the token can't publish audio
       onListeningChange={
         canPublishMicrophone
@@ -424,7 +438,9 @@ function SessionChatComposer({
  * microphone is on.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
- * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
+ * The microphone button then starts and ends a call: while it's off, the agent's audio is paused, so
+ * you only hear the agent during a call. Pass `onSend` to use it anywhere, such as with your own
+ * transport or in tests.
  *
  * @extends ComponentProps<'form'>
  *

@@ -9,5 +9,6 @@ Add `AgentComposerMicrophone`, which turns the session's microphone on so the ag
   says when access is blocked or there's no microphone.
 - With `onSend`, pass `listening`, `onListeningChange`, `microphoneTrack`, `microphonePending`, and
   `microphoneError` to use it.
-- Without `onSend`, it hides when the participant can't publish audio.
+- Without `onSend`, it starts and ends a call: the agent's audio is paused while it's off, so you
+  only hear the agent during a call. It hides when the participant can't publish audio.
 - `icons` replaces its icons, and `labels` its text.

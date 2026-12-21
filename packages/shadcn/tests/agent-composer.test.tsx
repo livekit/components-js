@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConnectionState } from 'livekit-client';
+import { ConnectionState, RemoteTrackPublication } from 'livekit-client';
 import {
   AgentComposer,
   AgentComposerActions,
@@ -17,10 +17,12 @@ let connectionState = ConnectionState.Connected;
 let microphoneEnabled = false;
 let microphonePending = false;
 let permissions: { canPublish: boolean; canPublishSources: number[] } | undefined;
+let agentAudio: RemoteTrackPublication | undefined;
 // `useTrackToggle` keeps the first `onDeviceError` it's given, so the mock does too
 let firstOnDeviceError: ((error: unknown) => void) | undefined;
 
 vi.mock('@livekit/components-react', () => ({
+  useAgent: () => ({ microphoneTrack: agentAudio && { publication: agentAudio } }),
   useChat: () => ({ send: sendMock }),
   useConnectionState: () => connectionState,
   useTrackToggle: ({ onDeviceError }: { onDeviceError?: (error: unknown) => void }) => {
@@ -62,6 +64,7 @@ describe('AgentComposer', () => {
     microphoneEnabled = false;
     microphonePending = false;
     permissions = undefined;
+    agentAudio = undefined;
     firstOnDeviceError = undefined;
     window.sessionStorage.clear();
   });
@@ -333,6 +336,24 @@ describe('AgentComposer', () => {
 
       await user.click(getMicrophone());
       expect(toggleMicrophoneMock).toHaveBeenLastCalledWith(false);
+    });
+
+    it("plays the agent's audio only during a call", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender, unmount } = render(<AgentComposer />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer />);
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
+
+      microphoneEnabled = false;
+      rerender(<AgentComposer />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      unmount();
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
     });
   });
 

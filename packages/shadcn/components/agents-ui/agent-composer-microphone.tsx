@@ -95,7 +95,8 @@ export type AgentComposerMicrophoneProps = Omit<
 
 /**
  * Turns the microphone on and off. It shows a stop icon while listening, a spinner while starting,
- * and a crossed-out waveform with a tooltip when the microphone can't start. `icons` on
+ * and a crossed-out waveform when the microphone can't start. Its tooltip names it, or says what
+ * went wrong and how to fix it, and screen readers announce errors as they happen. `icons` on
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
  *
@@ -118,6 +119,12 @@ export function AgentComposerMicrophone({
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
   const [tooltipOpen, setTooltipOpen] = useState(false);
+  // Tooltips don't open on touch, so show the error when it follows a press
+  const pressedRef = useRef(false);
+  useEffect(() => {
+    if (microphoneError !== undefined && pressedRef.current) setTooltipOpen(true);
+    if (microphoneError !== undefined || isListening) pressedRef.current = false;
+  }, [microphoneError, isListening]);
   if (!onListeningChange) return null;
 
   // Browsers reject with a DOMException, which isn't always an `Error`
@@ -136,20 +143,27 @@ export function AgentComposerMicrophone({
   // The tooltip stays mounted so the button keeps focus when an error comes or goes
   return (
     <TooltipProvider>
-      <Tooltip open={error !== undefined && tooltipOpen} onOpenChange={setTooltipOpen}>
+      <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
         <TooltipTrigger asChild>
           <Toggle
             data-slot="agent-composer-microphone"
             data-error={error ? '' : undefined}
             pressed={isListening && !error}
             // Ignore presses while starting; disabling would drop keyboard focus
-            onPressedChange={isMicrophonePending ? undefined : onListeningChange}
+            onPressedChange={
+              isMicrophonePending
+                ? undefined
+                : (next) => {
+                    pressedRef.current = true;
+                    onListeningChange(next);
+                  }
+            }
             disabled={disabled || composerDisabled}
             aria-busy={isMicrophonePending || undefined}
             aria-label={ariaLabel ?? error?.label ?? labels.listen}
             className={cn(
               // A 44px hit area around the 36px button
-              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
+              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end aria-busy:cursor-progress after:absolute after:-inset-1 after:content-['']",
               // The tooltip trigger overwrites `data-state`
               'aria-pressed:text-foreground',
               className,
@@ -167,10 +181,20 @@ export function AgentComposerMicrophone({
           </Toggle>
         </TooltipTrigger>
         <TooltipContent className="flex flex-col gap-0.5">
-          <span className="font-medium">{error?.label}</span>
-          <span>{error?.hint}</span>
+          {error ? (
+            <>
+              <span className="font-medium">{error.label}</span>
+              <span>{error.hint}</span>
+            </>
+          ) : (
+            labels.listen
+          )}
         </TooltipContent>
       </Tooltip>
+      {/* Changing a focused button's name is rarely announced, so announce errors here */}
+      <span role="status" className="sr-only">
+        {error ? `${error.label}. ${error.hint}` : ''}
+      </span>
     </TooltipProvider>
   );
 }

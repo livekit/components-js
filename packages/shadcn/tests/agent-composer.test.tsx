@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { ConnectionState, RemoteTrackPublication } from 'livekit-client';
 import {
   AgentComposer,
@@ -479,12 +480,35 @@ describe('AgentComposer', () => {
       );
     });
 
-    it('has no tooltip without an error', async () => {
+    it('names the button in a tooltip without an error', async () => {
       const user = userEvent.setup();
       render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
 
       await user.hover(getMicrophone());
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Voice');
+    });
+
+    it('announces an error and shows its tooltip when a press fails', async () => {
+      function Composer() {
+        const [error, setError] = useState<unknown>();
+        return (
+          <AgentComposer
+            onSend={vi.fn()}
+            onListeningChange={() => setError(blocked)}
+            microphoneError={error}
+          />
+        );
+      }
+      render(<Composer />);
+      expect(screen.getByRole('status')).toHaveTextContent('');
+
+      // A tap, without the hover or focus that would open the tooltip anyway
+      fireEvent.click(getMicrophone());
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "Microphone blocked. Allow it in your browser's site settings.",
+      );
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
     });
 
     it("reports the session's microphone failing to start, then clears it on retry", async () => {

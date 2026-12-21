@@ -3,7 +3,7 @@ import { TokenSource, type TokenSourceConfigurable, type TokenSourceFixed } from
 // Shared test helpers for the thread hooks. Not part of the built library — nothing in `index.ts`
 // imports it, so Vite tree-shakes it out of the bundle (it is still type-checked by tsc).
 
-const SERVER_URL = 'wss://my-app.livekit.cloud';
+export const SERVER_URL = 'wss://my-app.livekit.cloud';
 
 /** Base64url-encode a JSON value with no padding (browser- and node-safe). */
 function base64urlJson(value: unknown): string {

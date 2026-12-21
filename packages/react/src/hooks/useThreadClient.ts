@@ -30,22 +30,34 @@ export function useThreadClient(
   // it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the next
   // build resolves it rather than leaving it hung.
   const futureRef = React.useRef(new Future<ThreadClient>());
+  // Whether `futureRef`'s build failed. Tracked here because a `Future` only reports that it settled,
+  // not how (and only after a microtask).
+  const failedRef = React.useRef(false);
 
-  const getClient = React.useCallback(() => futureRef.current.promise, []);
+  // The latest inputs, read by `build` (from the effect below, or from a `getClient()` retry).
+  const latestRef = React.useRef({ tokenSourceFetch, publicApiUrl });
+  latestRef.current = { tokenSourceFetch, publicApiUrl };
 
-  React.useEffect(() => {
-    let cancelled = false;
+  // Each build gets a run number; starting another build (or unmounting) bumps it, which cancels the
+  // one in flight: its result is discarded.
+  const buildRunRef = React.useRef(0);
+
+  const build = React.useCallback(() => {
+    const run = ++buildRunRef.current;
+    const { tokenSourceFetch, publicApiUrl } = latestRef.current;
     // A new build is starting. If the current future already settled (a previous build resolved, or
     // failed), arm a fresh one so `getClient()` waits for this build rather than reading with stale
     // credentials (or re-throwing a stale error).
-    if (futureRef.current.isResolved) {
+    if (futureRef.current.isResolved || failedRef.current) {
       futureRef.current = new Future<ThreadClient>();
+      failedRef.current = false;
     }
+    const future = futureRef.current;
     setThreadClient(null);
     void (async () => {
       try {
         const { serverUrl } = await tokenSourceFetch();
-        if (cancelled) {
+        if (buildRunRef.current !== run) {
           return;
         }
         const client = new ThreadClient(
@@ -54,19 +66,34 @@ export function useThreadClient(
           { baseUrl: publicApiUrl },
         );
         setThreadClient(client);
-        futureRef.current.resolve?.(client);
+        future.resolve?.(client);
       } catch (error) {
-        if (cancelled) {
+        if (buildRunRef.current !== run) {
           return;
         }
         log.error('useThreadClient: failed to build the thread client', error);
-        futureRef.current.reject?.(error);
+        failedRef.current = true;
+        future.reject?.(error);
       }
     })();
+  }, []);
+
+  // Build whenever the inputs change. Cleanup cancels the build in flight.
+  React.useEffect(() => {
+    build();
     return () => {
-      cancelled = true;
+      buildRunRef.current += 1;
     };
-  }, [tokenSourceFetch, publicApiUrl]);
+  }, [tokenSourceFetch, publicApiUrl, build]);
+
+  // Resolve with the client. If the last build failed, build again first (e.g. the token service has
+  // recovered); a build that succeeded is reused. Callers that arrive during a retry share it.
+  const getClient = React.useCallback(() => {
+    if (failedRef.current) {
+      build();
+    }
+    return futureRef.current.promise;
+  }, [build]);
 
   return { threadClient, getClient };
 }

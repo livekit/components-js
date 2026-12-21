@@ -2,7 +2,8 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThreadList } from './useThreadList';
-import { identitySource } from './test-utils';
+import { TokenSource } from 'livekit-client';
+import { fakeToken, identitySource, SERVER_URL } from './test-utils';
 
 /**
  * Stand in for the Public API's ListThreads over `count` threads (`t1` newest … `tN` oldest), honouring
@@ -133,6 +134,25 @@ describe('useThreadList', () => {
     await act(() => result.current.refresh());
     expect(result.current).toMatchObject({ status: 'ready', error: null });
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+  });
+
+  test('refresh retries setting up the client after the token source recovers', async () => {
+    const requests = mockThreadsApi(3);
+    let down = true;
+    const source = TokenSource.custom(async () => {
+      if (down) {
+        throw new Error('token service unavailable');
+      }
+      return { serverUrl: SERVER_URL, participantToken: fakeToken(undefined, 'user-1') };
+    });
+    const { result } = renderHook(() => useThreadList(source, {}));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(requests).toHaveLength(0);
+
+    down = false;
+    await act(() => result.current.refresh());
+    expect(result.current.status).toBe('ready');
+    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3']);
   });
 
   test('an explicit scope overrides the token identity', async () => {

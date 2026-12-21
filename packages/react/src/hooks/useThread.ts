@@ -162,8 +162,9 @@ type UseThreadCommonOptions = {
 export type UseThreadConfigurableOptions = UseThreadCommonOptions & TokenSourceFetchOptions;
 /**
  * A fixed token source carries its thread id inside the token it issues (there are no fetch options to
- * pass), so there is no `threadId` option here. `useThread` decodes the token to resolve the thread and
- * throws if the token has none — creating a new thread with a fixed source is the caller's job.
+ * pass), so there is no `threadId` option here. `useThread` decodes the token to resolve the thread, and
+ * settles to `status: 'error'` (a `ThreadError` with reason `NoThreadInFixedToken`) if the token has
+ * none — creating a new thread with a fixed source is the caller's job.
  * @beta
  */
 export type UseThreadFixedOptions = UseThreadCommonOptions;

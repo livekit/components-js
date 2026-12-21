@@ -14,8 +14,8 @@ import { threadOperationLock } from './threadOperationLock';
 type UseThreadListCommonOptions = {
   /**
    * The scope whose threads to list (required by the Public API). Defaults to the issued token's
-   * identity (`sub`), which is what a token endpoint typically mints as the `agentThread` scope — so the
-   * common "list my threads" case needs no `scope`. Overridable.
+   * `agentThread` grant scope, or else its identity (`sub`), which is what a token endpoint typically
+   * mints as that scope — so the common "list my threads" case needs no `scope`. Overridable.
    */
   scope?: string;
   /** Threads fetched per page (the list `limit`); omit to let the server choose. */
@@ -41,7 +41,8 @@ type UseThreadListCommon = {
   /** The listed threads, newest first; grows as `loadMore` pages further back. */
   threads: Array<AgentThread>;
   /**
-   * Fetch the next page and append it. Does nothing unless `status` is `ready` and `hasMore` is true.
+   * Fetch the next page and append it. Does nothing unless `status` is `ready` or `error` (a retry)
+   * and `hasMore` is true.
    * Rejects if the page can't be fetched (the error is also on `error`).
    */
   loadMore: () => Promise<void>;

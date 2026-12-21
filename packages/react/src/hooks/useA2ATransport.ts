@@ -70,8 +70,8 @@ const UNMOUNTED_MESSAGE = 'useA2ATransport: the thread unmounted before its tran
  * token a second time.
  *
  * Returns the build's state (see {@link A2ATransportBuildState}) and `getTransport`, which resolves with
- * the transport built for the latest inputs, waiting for that build if needed. Both `useThread` (its
- * public, reactive handle) and future consumers (its async accessor) build on this.
+ * the transport built for the latest inputs, waiting for that build if needed. `useThread` builds its
+ * public, reactive handle on the state, and exposes `getTransport` as its async accessor.
  *
  * Every build belongs to the inputs it was started for (its "build key"), and the latest key is known
  * during render. So in the render where the inputs change, the returned state is already `loading`

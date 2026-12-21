@@ -2,7 +2,13 @@ import { describe, test, expect } from 'vitest';
 import * as React from 'react';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { TokenSource, type TokenSourceConfigurable, type TokenSourceFixed } from 'livekit-client';
-import { useThread, isUseThreadReturn, type UseThreadReturn } from './useThread';
+import {
+  useThread,
+  isUseThreadReturn,
+  ThreadError,
+  ThreadErrorReason,
+  type UseThreadReturn,
+} from './useThread';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
 /** Records the first error a child render throws, so an async render-throw can be asserted. */
@@ -73,9 +79,12 @@ describe('useThread', () => {
     const { result } = renderHook(() => useThread(source, {}), { wrapper });
 
     await waitFor(() => expect(result.current.status).toBe('error'));
-    expect(result.current.status === 'error' && result.current.error?.message).toMatch(
-      /no thread id/,
+    // The error says why, as a reason a caller can check rather than only a message.
+    expect(result.current.error).toBeInstanceOf(ThreadError);
+    expect((result.current.error as ThreadError).reason).toBe(
+      ThreadErrorReason.NoThreadInFixedToken,
     );
+    expect(result.current.error?.message).toMatch(/no thread id/);
     // It did not blank the page via a render throw.
     expect(caught).toBeUndefined();
   });
@@ -129,8 +138,10 @@ describe('useThread thread-switch cancellation', () => {
     rerender({ threadId: 'AT_C' });
     await waitFor(() => expect(result.current.threadId).toBe('AT_C'));
 
-    // B's action signal is aborted, and a fresh one is handed out for C.
+    // B's action signal is aborted as a cancellation, and a fresh one is handed out for C.
     expect(signalB.aborted).toBe(true);
+    expect(signalB.reason).toBeInstanceOf(ThreadError);
+    expect((signalB.reason as ThreadError).reason).toBe(ThreadErrorReason.Aborted);
     expect(result.current.internal.getThreadActionSignal().aborted).toBe(false);
   });
 
@@ -235,6 +246,9 @@ describe('useThread thread-switch cancellation', () => {
 
     unmount();
     await waitFor(() => expect(signal.aborted).toBe(true));
+    // It is aborted as a cancellation, not a failure.
+    expect(signal.reason).toBeInstanceOf(ThreadError);
+    expect((signal.reason as ThreadError).reason).toBe(ThreadErrorReason.Aborted);
   });
 
   test("a child effect never sees the previous thread's transport after a switch", async () => {

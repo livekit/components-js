@@ -293,6 +293,11 @@ export class ThreadClientError extends Error {
     this.reason = reason;
     this.reasonName = ThreadClientErrorReason[reason];
   }
+
+  /** The request (or the wait for a client) was canceled before it got a response. */
+  static aborted(message: string): ThreadClientError {
+    return new ThreadClientError(0, ThreadClientErrorReason.Aborted, message);
+  }
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MILLISECONDS = 10_000;

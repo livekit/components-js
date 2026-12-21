@@ -50,6 +50,11 @@ export class A2ATransportError extends Error {
     this.reasonName = A2ATransportErrorReason[reason];
     this.status = options?.status;
   }
+
+  /** The request (or the wait for a transport) was canceled. */
+  static aborted(message: string): A2ATransportError {
+    return new A2ATransportError(A2ATransportErrorReason.Aborted, message);
+  }
 }
 
 /**

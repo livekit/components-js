@@ -19,6 +19,45 @@ export enum ThreadEvent {
 }
 
 /** @beta */
+export enum ThreadErrorReason {
+  /** A thread action was canceled because the app switched to another thread, or closed this one. */
+  Aborted = 0,
+  /** A fixed token source issued a token that names no thread, so there is no thread to resume. */
+  NoThreadInFixedToken = 1,
+}
+
+/**
+ * An error from {@link useThread}: its `error` when `status` is `error`, or the abort reason of a
+ * canceled thread action.
+ * @beta
+ */
+export class ThreadError extends Error {
+  readonly reason: ThreadErrorReason;
+  readonly reasonName: string;
+
+  constructor(reason: ThreadErrorReason, message: string) {
+    super(message);
+    this.name = 'ThreadError';
+    this.reason = reason;
+    this.reasonName = ThreadErrorReason[reason];
+  }
+
+  /** A thread action was canceled because the thread was switched or closed. */
+  static aborted(message: string): ThreadError {
+    return new ThreadError(ThreadErrorReason.Aborted, message);
+  }
+
+  /** A fixed token source issued a token that names no thread. */
+  static noThreadInFixedToken(): ThreadError {
+    return new ThreadError(
+      ThreadErrorReason.NoThreadInFixedToken,
+      'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
+        'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
+    );
+  }
+}
+
+/** @beta */
 export type ThreadCallbacks = {
   [ThreadEvent.ThreadStarted]: (threadId: string) => void;
 };
@@ -260,10 +299,7 @@ export function useThread(
     ) {
       return null;
     }
-    return new Error(
-      'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
-        'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
-    );
+    return ThreadError.noThreadInFixedToken();
   }, [transport, tokenSource]);
 
   // Cancel the old conversation's pending actions when it changes (see `isPromotion` above for what
@@ -282,7 +318,7 @@ export function useThread(
     if (isPromotion) {
       return;
     }
-    threadActionControllerRef.current.abort(new Error('The thread was switched.'));
+    threadActionControllerRef.current.abort(ThreadError.aborted('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
     // Only a change of conversation is navigation; `isPromotion` is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -294,7 +330,7 @@ export function useThread(
   // one.
   React.useEffect(
     () => () => {
-      threadActionControllerRef.current.abort(new Error('The thread was closed.'));
+      threadActionControllerRef.current.abort(ThreadError.aborted('The thread was closed.'));
       threadActionControllerRef.current = new AbortController();
     },
     [],

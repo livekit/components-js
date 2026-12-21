@@ -50,19 +50,20 @@ describe('useA2ATransport', () => {
     expect(ready.tokenThreadId).toBe('AT_token');
   });
 
-  test('a rebuild for the same requested thread keeps the thread the previous transport established', async () => {
+  test('an endpoint-only rebuild keeps the thread the previous transport established', async () => {
+    const fetch = tokenFetch();
     const { result, rerender } = renderHook(
-      ({ fetch }: { fetch: ThreadTokenSourceFetch }) => useA2ATransport(fetch, {}),
-      { initialProps: { fetch: tokenFetch() } },
+      ({ endpoint }: { endpoint: string }) => useA2ATransport(fetch, { endpoint }),
+      { initialProps: { endpoint: 'chat' } },
     );
     await waitFor(() => expect(result.current.status).toBe('ready'));
     const first = expectReady(result.current).a2aTransport;
     expect(first.threadId).toBeUndefined();
     establishThread(first, 'AT_started');
 
-    // Another fetch option changed: the rebuild goes back through `loading`, then a new transport that
+    // Only the endpoint changed: the rebuild goes back through `loading`, then a new transport that
     // stays on the established thread.
-    rerender({ fetch: tokenFetch() });
+    rerender({ endpoint: 'chat-v2' });
     expect(result.current.status).toBe('loading');
     expect(result.current.a2aTransport).toBeNull();
     await waitFor(() => expect(result.current.status).toBe('ready'));
@@ -70,6 +71,22 @@ describe('useA2ATransport', () => {
     expect(second.a2aTransport).not.toBe(first);
     expect(second.a2aTransport.threadId).toBe('AT_started');
     expect(second.tokenThreadId).toBeNull();
+  });
+
+  test('a rebuild for a new token fetch (a new conversation) does not inherit the established thread', async () => {
+    const { result, rerender } = renderHook(
+      ({ fetch }: { fetch: ThreadTokenSourceFetch }) => useA2ATransport(fetch, {}),
+      { initialProps: { fetch: tokenFetch() } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const first = expectReady(result.current).a2aTransport;
+    establishThread(first, 'AT_started');
+
+    rerender({ fetch: tokenFetch() });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const second = expectReady(result.current).a2aTransport;
+    expect(second).not.toBe(first);
+    expect(second.threadId).toBeUndefined();
   });
 
   test('a rebuild for a different requested thread does not inherit the established thread', async () => {

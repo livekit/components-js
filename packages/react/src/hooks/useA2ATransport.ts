@@ -54,9 +54,9 @@ function decodeTokenThreadId(participantToken: string): string | null {
  * server url + a token function, and stores it in state.
  *
  * The transport's thread is fixed when it is built: the requested `threadId` if there is one, else the
- * thread named in the token (a resumed thread), else — when a rebuild keeps the same requested thread —
- * the thread the previous transport established on its first send. A different thread means a new
- * transport. The token's thread is also returned (`tokenThreadId`), so `useThread` doesn't decode the
+ * thread named in the token (a resumed thread), else — when a rebuild is for the same conversation (the
+ * same token fetch and requested thread; only the endpoint changed) — the thread the previous transport established on its
+ * first send. A different thread means a new transport. The token's thread is also returned (`tokenThreadId`), so `useThread` doesn't decode the
  * token a second time.
  *
  * Returns the build's state (see {@link A2ATransportBuildState}) and `getTransport`, which resolves with
@@ -130,9 +130,13 @@ export function useA2ATransport(
   // switch cancels the old send through the thread-action signal instead; an abandoned transport is
   // garbage-collected once its last request settles.
   const transportRef = React.useRef<A2ATransport | null>(null);
-  // The requested thread the latest transport was built for, so a rebuild can tell whether the
-  // requested thread changed.
-  const transportRequestedThreadIdRef = React.useRef<string | undefined>(undefined);
+  // The token fetch and requested thread the latest transport was built for, so a rebuild can tell
+  // whether the conversation changed (a new source, fetch option, or requested thread) or only the
+  // endpoint did.
+  const transportInputsRef = React.useRef<{
+    tokenSourceFetch: ThreadTokenSourceFetch;
+    threadId: string | undefined;
+  } | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -156,11 +160,14 @@ export function useA2ATransport(
           return;
         }
         const decodedThreadId = decodeTokenThreadId(participantToken);
-        // A rebuild for the same requested thread (e.g. another fetch option changed) stays on the
-        // thread the previous transport established; a different requested thread does not inherit it.
+        // A rebuild for the same conversation (the same token fetch and requested thread; only the
+        // endpoint changed) stays on the thread the previous transport established. A new source, fetch
+        // option, or requested thread is a new conversation, which does not inherit it.
         const previous = transportRef.current;
         const carriedThreadId =
-          previous && transportRequestedThreadIdRef.current === threadId
+          previous &&
+          transportInputsRef.current?.tokenSourceFetch === tokenSourceFetch &&
+          transportInputsRef.current.threadId === threadId
             ? previous.threadId
             : undefined;
         const created = new A2ATransport(
@@ -169,7 +176,7 @@ export function useA2ATransport(
           { endpoint, threadId: threadId ?? decodedThreadId ?? carriedThreadId },
         );
         transportRef.current = created;
-        transportRequestedThreadIdRef.current = threadId;
+        transportInputsRef.current = { tokenSourceFetch, threadId };
         setBuilt({
           key: buildKey,
           state: { status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId },

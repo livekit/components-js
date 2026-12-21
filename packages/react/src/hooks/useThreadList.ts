@@ -17,10 +17,11 @@ import { TokenFetchTimeoutError, useThreadTokenSourceFetch } from './useThreadTo
 import { useThreadClient } from './useThreadClient';
 
 /**
- * Orders page loads against sends. Page loads take the shared (read) side, so they run in parallel; a
- * thread's send takes the exclusive (write) side while it creates a thread. So a refresh that starts
- * while a send is creating a thread waits for it, and sees the new thread instead of a snapshot from
- * before it existed; and a send waits for the page loads already in flight.
+ * Orders page loads against sends. Page loads (the thread list's, and a thread's history) take the
+ * shared (read) side, so they run in parallel; a thread's send takes the exclusive (write) side while it
+ * creates a thread. So a refresh that starts while a send is creating a thread waits for it, and sees
+ * the new thread instead of a snapshot from before it existed; and a send waits for the page loads
+ * already in flight.
  *
  * @internal
  */

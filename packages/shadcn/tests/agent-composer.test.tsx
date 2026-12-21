@@ -1,21 +1,39 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConnectionState } from 'livekit-client';
+import { ConnectionState, RemoteTrackPublication } from 'livekit-client';
 import {
   AgentComposer,
   AgentComposerActions,
   AgentComposerField,
   AgentComposerInput,
+  AgentComposerMicrophone,
   AgentComposerSubmit,
 } from '@/components/agents-ui/agent-composer';
 
 const sendMock = vi.fn();
+const toggleMicrophoneMock = vi.fn();
 let connectionState = ConnectionState.Connected;
+let microphoneEnabled = false;
+let microphonePending = false;
+let permissions: { canPublish: boolean; canPublishSources: number[] } | undefined;
+let agentAudio: RemoteTrackPublication | undefined;
+// `useTrackToggle` keeps the first `onDeviceError` it's given, so the mock does too
+let firstOnDeviceError: ((error: unknown) => void) | undefined;
 
 vi.mock('@livekit/components-react', () => ({
+  useAgent: () => ({ microphoneTrack: agentAudio && { publication: agentAudio } }),
   useChat: () => ({ send: sendMock }),
   useConnectionState: () => connectionState,
+  useTrackToggle: ({ onDeviceError }: { onDeviceError?: (error: unknown) => void }) => {
+    firstOnDeviceError ??= onDeviceError;
+    return {
+      enabled: microphoneEnabled,
+      pending: microphonePending,
+      toggle: toggleMicrophoneMock,
+    };
+  },
+  useLocalParticipantPermissions: () => permissions,
 }));
 
 function deferred() {
@@ -30,12 +48,19 @@ function deferred() {
 
 const getInput = () => screen.getByRole('textbox', { name: 'Message' });
 const getSubmit = () => screen.getByRole('button', { name: 'Send message' });
+const getMicrophone = () => screen.getByRole('button', { name: 'Voice' });
 const getForm = () => getInput().closest('form')!;
 
 describe('AgentComposer', () => {
   beforeEach(() => {
     sendMock.mockReset();
+    toggleMicrophoneMock.mockReset();
     connectionState = ConnectionState.Connected;
+    microphoneEnabled = false;
+    microphonePending = false;
+    permissions = undefined;
+    agentAudio = undefined;
+    firstOnDeviceError = undefined;
   });
 
   it('renders a labeled input and send button by default', () => {
@@ -239,6 +264,214 @@ describe('AgentComposer', () => {
 
       expect(getInput()).toBeDisabled();
       expect(getSubmit()).toBeDisabled();
+      expect(getMicrophone()).toBeDisabled();
+    });
+
+    it("turns the session's microphone on and off", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<AgentComposer />);
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(getMicrophone());
+      expect(toggleMicrophoneMock).toHaveBeenLastCalledWith(true);
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer />);
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(getMicrophone());
+      expect(toggleMicrophoneMock).toHaveBeenLastCalledWith(false);
+    });
+
+    it("leaves the agent's audio alone by default", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender, unmount } = render(<AgentComposer />);
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer />);
+      unmount();
+
+      expect(setEnabled).not.toHaveBeenCalled();
+    });
+
+    it("plays the agent's audio only during a call with pauseAgentAudio", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender, unmount } = render(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
+
+      microphoneEnabled = false;
+      rerender(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      unmount();
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
+    });
+
+    it("turns the agent's audio back on when pauseAgentAudio turns off", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender } = render(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      rerender(<AgentComposer />);
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
+    });
+  });
+
+  describe('microphone', () => {
+    it('is hidden without onListeningChange when using onSend', () => {
+      render(<AgentComposer onSend={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
+    });
+
+    it('reports listening changes', async () => {
+      const user = userEvent.setup();
+      const onListeningChange = vi.fn();
+      render(
+        <AgentComposer onSend={vi.fn()} listening={false} onListeningChange={onListeningChange} />,
+      );
+
+      await user.click(getMicrophone());
+
+      expect(onListeningChange).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it('changes the placeholder while listening', () => {
+      const { rerender, container } = render(
+        <AgentComposer
+          onSend={vi.fn()}
+          placeholder="Type something..."
+          listening={false}
+          onListeningChange={vi.fn()}
+        />,
+      );
+      expect(getInput()).toHaveAttribute('placeholder', 'Type something...');
+      expect(container.firstElementChild).not.toHaveAttribute('data-listening');
+
+      rerender(
+        <AgentComposer
+          onSend={vi.fn()}
+          placeholder="Type something..."
+          listening
+          onListeningChange={vi.fn()}
+        />,
+      );
+      expect(getInput()).toHaveAttribute('placeholder', 'Listening…');
+      expect(getInput()).toBeEnabled();
+      expect(container.firstElementChild).toHaveAttribute('data-listening');
+    });
+
+    it('can be placed in a custom layout', () => {
+      render(
+        <AgentComposer onSend={vi.fn()} listening onListeningChange={vi.fn()}>
+          <AgentComposerField>
+            <AgentComposerInput />
+            <AgentComposerMicrophone aria-label="Talk" />
+          </AgentComposerField>
+        </AgentComposer>,
+      );
+
+      expect(screen.getByRole('button', { name: 'Talk' })).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  describe('microphone states', () => {
+    const blocked = Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+
+    it('shows a spinner and waits while the microphone starts', () => {
+      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphonePending />);
+
+      expect(getMicrophone()).toBeDisabled();
+      expect(getMicrophone()).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('says when the microphone is blocked, and tries again on click', async () => {
+      const user = userEvent.setup();
+      const onListeningChange = vi.fn();
+      render(
+        <AgentComposer
+          onSend={vi.fn()}
+          listening
+          onListeningChange={onListeningChange}
+          microphoneError={blocked}
+        />,
+      );
+
+      const microphone = screen.getByRole('button', { name: 'Microphone blocked' });
+      expect(microphone).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(microphone);
+      expect(onListeningChange).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it('calls other failures unavailable', () => {
+      render(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneError={new Error('No device')}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Microphone unavailable' })).toBeInTheDocument();
+    });
+
+    it('says how to allow a blocked microphone in a tooltip', async () => {
+      const user = userEvent.setup();
+      render(
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphoneError={blocked} />,
+      );
+
+      await user.hover(screen.getByRole('button', { name: 'Microphone blocked' }));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        "Microphone blockedAllow it in your browser's site settings.",
+      );
+    });
+
+    it('says to retry an unavailable microphone in a tooltip', async () => {
+      const user = userEvent.setup();
+      render(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneError={new Error('No device')}
+        />,
+      );
+
+      await user.hover(screen.getByRole('button', { name: 'Microphone unavailable' }));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Microphone unavailableClick to try again.',
+      );
+    });
+
+    it('has no tooltip without an error', async () => {
+      const user = userEvent.setup();
+      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
+
+      await user.hover(getMicrophone());
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    });
+
+    it("reports the session's microphone failing to start, then clears it on retry", async () => {
+      const user = userEvent.setup();
+      const onMicrophoneError = vi.fn();
+      toggleMicrophoneMock.mockRejectedValueOnce(blocked);
+      render(<AgentComposer onMicrophoneError={onMicrophoneError} />);
+
+      await user.click(getMicrophone());
+      const microphone = await screen.findByRole('button', { name: 'Microphone blocked' });
+      expect(onMicrophoneError).toHaveBeenCalledExactlyOnceWith(blocked);
+
+      await user.click(microphone);
+      expect(getMicrophone()).toBeInTheDocument();
+      expect(toggleMicrophoneMock).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -287,15 +520,21 @@ describe('AgentComposer', () => {
     render(
       <AgentComposer
         onSend={vi.fn()}
+        listening
+        onListeningChange={vi.fn()}
         labels={{
           message: 'Mensaje',
           send: 'Enviar',
+          listen: 'Escuchar',
+          listening: 'Escuchando…',
         }}
       />,
     );
 
-    expect(screen.getByRole('textbox', { name: 'Mensaje' })).toBeInTheDocument();
+    const input = screen.getByRole('textbox', { name: 'Mensaje' });
+    expect(input).toHaveAttribute('placeholder', 'Escuchando…');
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Escuchar' })).toBeInTheDocument();
   });
 
   it('says it is connecting while the session connects', () => {
@@ -312,6 +551,55 @@ describe('AgentComposer', () => {
       render(<AgentComposer onSend={vi.fn()} icons={{ send: icon('send') }} />);
 
       expect(getSubmit()).toContainElement(screen.getByTestId('send'));
+    });
+
+    it('replaces each microphone icon', () => {
+      const icons = {
+        microphone: icon('microphone'),
+        microphonePending: icon('pending'),
+        microphoneError: icon('error'),
+      };
+      const { rerender } = render(
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} icons={icons} />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
+
+      rerender(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphonePending
+          icons={icons}
+        />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('pending'));
+
+      rerender(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneError={new Error('No device')}
+          icons={icons}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Microphone unavailable' })).toContainElement(
+        screen.getByTestId('error'),
+      );
+    });
+
+    it('shows a stop icon while listening', () => {
+      const icons = { microphone: icon('microphone'), stop: icon('stop') };
+      const { rerender } = render(
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} icons={icons} />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
+      expect(screen.queryByTestId('stop')).not.toBeInTheDocument();
+
+      rerender(
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} listening icons={icons} />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('stop'));
+      expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });
 
     it('uses the default for an icon passed as undefined', () => {
@@ -354,5 +642,33 @@ describe('AgentComposer', () => {
     render(<AgentComposer onSend={vi.fn()} labels={{ send: undefined }} />);
 
     expect(getSubmit()).toBeInTheDocument();
+  });
+
+  describe('microphone permission', () => {
+    it("hides the microphone when the token can't publish audio", () => {
+      permissions = { canPublish: true, canPublishSources: [1] };
+      render(<AgentComposer />);
+
+      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
+    });
+
+    it('shows the microphone when the token can publish audio', () => {
+      permissions = { canPublish: true, canPublishSources: [2] };
+      render(<AgentComposer />);
+
+      expect(getMicrophone()).toBeInTheDocument();
+    });
+  });
+
+  it('reports microphone errors to the latest onMicrophoneError', () => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = render(<AgentComposer onMicrophoneError={first} />);
+    rerender(<AgentComposer onMicrophoneError={latest} />);
+
+    act(() => firstOnDeviceError?.(new Error('No device')));
+
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledOnce();
   });
 });

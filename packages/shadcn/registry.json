@@ -95,7 +95,7 @@
         "lucide-react",
         "radix-ui"
       ],
-      "registryDependencies": ["utils", "button"]
+      "registryDependencies": ["utils", "button", "toggle", "tooltip"]
     },
     {
       "name": "agent-control-bar",

@@ -10,7 +10,8 @@ export type ThreadProviderProps = {
 
 /**
  * The `ThreadProvider` component instantiates a ThreadContext from the return of useThread, so that
- * `useThreadMessages` and `useAgent` can resolve the thread without it being passed explicitly.
+ * descendants can read the thread with `useThreadContext` / `useEnsureThread` instead of having it
+ * passed down explicitly.
  * @beta
  */
 export function ThreadProvider(props: ThreadProviderProps) {

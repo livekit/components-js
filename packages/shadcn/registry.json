@@ -73,6 +73,10 @@
         {
           "path": "hooks/agents-ui/use-agent-composer.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-composer-draft.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [

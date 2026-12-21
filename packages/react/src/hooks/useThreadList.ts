@@ -9,6 +9,7 @@ import type {
 import type { AgentThread } from '../thread-client/ThreadClient';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useThreadClient } from './useThreadClient';
+import { threadOperationLock } from './threadOperationLock';
 
 type UseThreadListCommonOptions = {
   /**
@@ -182,6 +183,25 @@ export function useThreadList(
     [getClient],
   );
 
+  // Fetch a page while holding the thread operation lock, so the list's page loads run in order with
+  // other thread operations (see `threadOperationLock`): a refresh that starts while a send is creating
+  // a thread waits for it, and so sees the new thread.
+  const fetchPageInOrder = React.useCallback(
+    async (cursor: string | undefined, signal: AbortSignal) => {
+      const unlock = await threadOperationLock.lock();
+      try {
+        if (signal.aborted) {
+          // Superseded while waiting for the lock: skip the request.
+          throw signal.reason;
+        }
+        return await fetchPage(cursor, signal);
+      } finally {
+        unlock();
+      }
+    },
+    [fetchPage],
+  );
+
   // Which query the list is showing: bumped each time it reloads for a new query (below), so a result
   // fetched for an earlier query can tell it no longer applies.
   const queryGenerationRef = React.useRef(0);
@@ -194,7 +214,7 @@ export function useThreadList(
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
       try {
-        const page = await fetchPage(undefined, controller.signal);
+        const page = await fetchPageInOrder(undefined, controller.signal);
         if (controller.signal.aborted) {
           return;
         }
@@ -215,7 +235,7 @@ export function useThreadList(
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
     // a fetch-option leaf) and the list's own options. Call `refresh()` to pick up a changed credential
     // without remounting.
-  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, begin, fetchPage, setState]);
+  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, begin, fetchPageInOrder, setState]);
 
   const loadMore = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
@@ -232,7 +252,7 @@ export function useThreadList(
     const controller = begin();
     setState({ ...current, status: 'loading-more', error: null });
     try {
-      const page = await fetchPage(cursor, controller.signal);
+      const page = await fetchPageInOrder(cursor, controller.signal);
       if (controller.signal.aborted) {
         return;
       }
@@ -249,7 +269,7 @@ export function useThreadList(
       // Keep the cursor so loadMore retries the same page.
       setState({ ...stateRef.current, status: 'error', error: toError(err) });
     }
-  }, [begin, fetchPage, setState]);
+  }, [begin, fetchPageInOrder, setState]);
 
   const refresh = React.useCallback(async (): Promise<void> => {
     const previous = stateRef.current;
@@ -257,7 +277,7 @@ export function useThreadList(
     // Keep the current list on screen while refreshing (replaced only on success).
     setState({ ...previous, status: 'refreshing', error: null });
     try {
-      const page = await fetchPage(undefined, controller.signal);
+      const page = await fetchPageInOrder(undefined, controller.signal);
       if (controller.signal.aborted) {
         return;
       }
@@ -273,7 +293,7 @@ export function useThreadList(
       }
       setState({ ...stateRef.current, status: 'error', error: toError(err) });
     }
-  }, [begin, fetchPage, setState]);
+  }, [begin, fetchPageInOrder, setState]);
 
   const optimisticPrepend = React.useCallback(
     (threadId: string): void => {
@@ -297,6 +317,8 @@ export function useThreadList(
       // started is. Not with `client.get`: a list token names no thread ids, and the API only returns
       // a single thread to a token that names it. Independent of the paging controller, and keyed off
       // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
+      // Outside the thread operation lock: it's usually called while the send that started the thread
+      // still holds the lock, and it only fills in a row, so it doesn't need to be ordered.
       void fetchPage(undefined)
         .then((page) => {
           if (queryGenerationRef.current !== queryGeneration) {

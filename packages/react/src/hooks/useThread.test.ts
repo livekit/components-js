@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import * as React from 'react';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
-import { TokenSource } from 'livekit-client';
+import { TokenSource, type TokenSourceConfigurable, type TokenSourceFixed } from 'livekit-client';
 import { useThread, isUseThreadReturn, type UseThreadReturn } from './useThread';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
@@ -145,6 +145,72 @@ describe('useThread thread-switch cancellation', () => {
     rerender();
     rerender();
     expect(signal.aborted).toBe(false);
+  });
+
+  test('changing another fetch option (participantIdentity) aborts the action signal', async () => {
+    const source = configurableSource();
+    const { result, rerender } = renderHook(
+      ({ participantIdentity }: { participantIdentity: string }) =>
+        useThread(source, { participantIdentity }),
+      { initialProps: { participantIdentity: 'A' } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const signalA = result.current.internal.getThreadActionSignal();
+
+    // A re-minted token can name another thread: this is a new conversation.
+    rerender({ participantIdentity: 'B' });
+    await waitFor(() => expect(signalA.aborted).toBe(true));
+    expect(result.current.internal.getThreadActionSignal().aborted).toBe(false);
+  });
+
+  test('requesting the thread the first send just created (promotion) keeps the action signal', async () => {
+    const source = echoThreadSource();
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId?: string }) => useThread(source, { threadId }),
+      { initialProps: {} as { threadId?: string } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const signal = result.current.internal.getThreadActionSignal();
+
+    // The first send creates AT_new; the app then asks for that same thread.
+    act(() => {
+      result.current.a2aTransport!.emit('threadStarted', 'AT_new');
+    });
+    expect(result.current.threadId).toBe('AT_new');
+    rerender({ threadId: 'AT_new' });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    expect(signal.aborted).toBe(false);
+    expect(result.current.threadId).toBe('AT_new');
+  });
+
+  test('switching to a source for a new conversation forgets the old thread id', async () => {
+    const { result, rerender } = renderHook(
+      ({ source }: { source: TokenSourceFixed | TokenSourceConfigurable }) => useThread(source, {}),
+      {
+        initialProps: {
+          source: fixedSource('AT_old') as TokenSourceFixed | TokenSourceConfigurable,
+        },
+      },
+    );
+    await waitFor(() => expect(result.current.threadId).toBe('AT_old'));
+
+    // The new source's token names no thread: a new conversation, not a continuation of AT_old.
+    rerender({ source: configurableSource() });
+    expect(result.current.threadId).toBeNull();
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.threadId).toBeNull();
+    expect(result.current.a2aTransport?.threadId).toBeUndefined();
+  });
+
+  test('unmounting aborts the action signal', async () => {
+    const source = configurableSource();
+    const { result, unmount } = renderHook(() => useThread(source, {}));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const signal = result.current.internal.getThreadActionSignal();
+
+    unmount();
+    await waitFor(() => expect(signal.aborted).toBe(true));
   });
 
   test("a child effect never sees the previous thread's transport after a switch", async () => {

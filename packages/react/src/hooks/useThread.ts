@@ -8,6 +8,7 @@ import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { useEvents } from './useEvents';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
+import { useUnmountEffect } from './useUnmountEffect';
 
 /** @beta */
 export enum ThreadEvent {
@@ -162,17 +163,27 @@ export function useThread(
   // option (undefined).
   const requestedThreadId = (unstableRestOptions as TokenSourceFetchOptions).threadId;
 
-  // When the caller stops requesting a thread (`threadId` goes from an id to undefined), they want a
-  // fresh conversation: forget the established thread too. Otherwise `currentThreadId` below would fall
-  // back to it, the token would be re-minted for the old thread, and the transport build would resume
-  // it. This adjusts state during render (React's "store info from previous renders" pattern). Only the
-  // defined -> undefined transition resets: a thread the transport created on the first send (with no
-  // thread ever requested) is kept.
-  const [previousRequestedThreadId, setPreviousRequestedThreadId] =
-    React.useState(requestedThreadId);
-  if (previousRequestedThreadId !== requestedThreadId) {
-    setPreviousRequestedThreadId(requestedThreadId);
-    if (typeof requestedThreadId === 'undefined') {
+  // A single fetch over the token source, fed with the latest token fetch options. Its identity changes
+  // only when the source or a fetch-option leaf changes, so the transport below rebuilds exactly then.
+  const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, unstableRestOptions);
+
+  // Changing the token source or any of its fetch options starts a new conversation: the token they mint
+  // decides which thread this is. The one exception is "promotion": after the first send creates a
+  // thread, an app that shows it asks for that same thread id, which changes the fetch options but not
+  // the conversation.
+  const isPromotion = typeof requestedThreadId !== 'undefined' && requestedThreadId === threadId;
+
+  // On a new conversation, forget the thread established in the old one (decoded from its token, or
+  // created by its first send). Otherwise `currentThreadId` below would keep advertising it until the
+  // new token is decoded — or forever, if the new token names no thread. This adjusts state during
+  // render (React's "store info from previous renders" pattern).
+  // (`tokenSourceFetch` is a function, so it is wrapped: `useState` would call a bare one.)
+  const [previousTokenSourceFetch, setPreviousTokenSourceFetch] = React.useState(
+    () => tokenSourceFetch,
+  );
+  if (previousTokenSourceFetch !== tokenSourceFetch) {
+    setPreviousTokenSourceFetch(() => tokenSourceFetch);
+    if (!isPromotion) {
       setThreadId(null);
     }
   }
@@ -182,10 +193,6 @@ export function useThread(
   // transport and the public `threadId` all follow it, so they switch threads together, in the same
   // render.
   const currentThreadId = requestedThreadId ?? threadId;
-
-  // A single fetch over the token source, fed with the latest token fetch options. Its identity changes
-  // only when the source or a fetch-option leaf changes, so the transport below rebuilds exactly then.
-  const tokenSourceFetch = useThreadTokenSourceFetch(tokenSource, unstableRestOptions);
 
   // The A2A text transport, built asynchronously from the fetched credentials (its server url is only
   // known after the fetch). `a2aTransport` is the current instance (null while a build is in flight);
@@ -242,29 +249,30 @@ export function useThread(
     );
   }, [transport, tokenSource]);
 
-  // Cancel the old thread's pending actions when the user navigates to a different thread, so they do
-  // not leak into the new one. Keyed on the token inputs ([tokenSource, requestedThreadId]) — the same
-  // navigation signal that rebuilds the transport — and NOT on `threadId` state, so creating a thread on the
-  // first send (`threadStarted` sets `threadId` without changing these inputs) does not cancel the
-  // create flow. Skips the initial mount (nothing to cancel yet).
-  //
-  // Asking for the thread that is already open is not navigation either: an app that shows a new
-  // conversation's thread (e.g. in its thread list) asks for it as soon as `ThreadStarted` fires, while
-  // the action that started it is still running.
+  // Cancel the old conversation's pending actions when it changes (see `isPromotion` above for what
+  // counts), so they do not leak into the new one. Keyed on `tokenSourceFetch` — the same input that
+  // rebuilds the transport — and NOT on `threadId` state, so creating a thread on the first send
+  // (`threadStarted` sets `threadId` without changing the fetch) does not cancel the create flow. Skips
+  // the initial mount (nothing to cancel yet).
   const didMountThreadRef = React.useRef(false);
   React.useEffect(() => {
     if (!didMountThreadRef.current) {
       didMountThreadRef.current = true;
       return;
     }
-    if (typeof requestedThreadId !== 'undefined' && requestedThreadId === threadId) {
+    if (isPromotion) {
       return;
     }
     threadActionControllerRef.current.abort(new Error('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    // Only the token inputs are navigation.
+    // Only a change of conversation is navigation; `isPromotion` is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tokenSource, requestedThreadId]);
+  }, [tokenSourceFetch]);
+
+  // Cancel any pending action when the thread unmounts: nothing is left to receive its result.
+  useUnmountEffect(() => {
+    threadActionControllerRef.current.abort(new Error('The thread was closed.'));
+  });
 
   const internal = React.useMemo(
     () => ({

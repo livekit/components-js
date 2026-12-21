@@ -3,6 +3,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThread } from './useThread';
 import { useThreadMessages } from './useThreadMessages';
+import { threadOperationLock } from './useThreadList';
 import { TokenSource } from 'livekit-client';
 import { configurableSource, echoThreadSource, fakeToken, fixedSource } from './test-utils';
 
@@ -96,6 +97,25 @@ describe('useThreadMessages history', () => {
     expect(result.current.b.messages).toBe(result.current.a.messages);
     expect(result.current.a.hasOlder).toBe(true);
     expect(result.current.a.error).toBeNull();
+  });
+
+  test('history loads wait for the thread operation lock', async () => {
+    const requests = mockItemsApi(4);
+    const source = fixedSource('AT_1');
+    // Stand in for a send that holds the lock.
+    const unlock = await threadOperationLock.lock();
+    const { result } = renderHook(() => {
+      const thread = useThread(source, { history: { pageSize: 2 } });
+      return useThreadMessages(thread);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(requests).toHaveLength(0);
+    expect(result.current.status).not.toBe('ready');
+
+    unlock();
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(requests).toHaveLength(1);
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m3', 'm4']);
   });
 
   test('loadOlder pages back, prepending, until there is nothing older', async () => {

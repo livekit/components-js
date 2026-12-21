@@ -12,9 +12,9 @@ import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useThreadClient } from './useThreadClient';
 
 /**
- * Held while the list loads a page, so page loads run one at a time, in the order they started. A
- * thread's send takes it too while it creates a thread, so a refresh that starts just before then
- * waits, and sees the new thread instead of a snapshot from before it existed.
+ * Held while the list or a thread's history loads a page, so page loads run one at a time, in the
+ * order they started. A thread's send takes it too while it creates a thread, so a refresh that starts
+ * just before then waits, and sees the new thread instead of a snapshot from before it existed.
  *
  * @internal
  */

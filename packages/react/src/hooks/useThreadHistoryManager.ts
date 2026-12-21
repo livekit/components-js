@@ -3,6 +3,7 @@ import type { ThreadMessage } from '../thread-client/thread-message';
 
 import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import type { ThreadMessageStore } from './useThreadMessageStore';
+import { threadOperationLock } from './useThreadList';
 
 /** The default number of history items fetched per page (matches the Rust SDK). */
 export const DEFAULT_THREAD_HISTORY_PAGE_SIZE = 100;
@@ -123,15 +124,26 @@ export function useThreadHistoryManager({
     return controller;
   }, []);
 
+  // Each page is fetched while holding the thread operation lock, so history loads run in order with
+  // the thread's sends and other thread operations (see `threadOperationLock`).
   const fetchPage = React.useCallback(async (cursor: string | undefined, signal: AbortSignal) => {
-    const { getTransport, pageSize, partition } = latestRef.current;
-    const transport = await getTransport();
-    return transport.loadThreadMessagesPage({
-      pageSize,
-      cursor,
-      agent: partition ?? undefined,
-      signal,
-    });
+    const unlock = await threadOperationLock.lock();
+    try {
+      if (signal.aborted) {
+        // Superseded while waiting for the lock: skip the request.
+        throw signal.reason;
+      }
+      const { getTransport, pageSize, partition } = latestRef.current;
+      const transport = await getTransport();
+      return await transport.loadThreadMessagesPage({
+        pageSize,
+        cursor,
+        agent: partition ?? undefined,
+        signal,
+      });
+    } finally {
+      unlock();
+    }
   }, []);
 
   // The single driver of the latest-page load. Keyed on the thread id and partition (plus page size

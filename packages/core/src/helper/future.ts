@@ -1,9 +1,4 @@
-/**
- * A deferred promise: `promise` can be awaited in one place and settled from another with `resolve` /
- * `reject`. `isResolved` reports whether it has settled.
- *
- * @internal
- */
+/** @internal */
 export class Future<T, E extends Error> {
   promise: Promise<T>;
 

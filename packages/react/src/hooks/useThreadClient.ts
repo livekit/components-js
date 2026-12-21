@@ -39,16 +39,15 @@ function createClientFuture() {
  * client's own options) resolves the credentials and builds the client from the server url + a token
  * function, storing it in state.
  *
- * Returns the current instance (null while a build is in flight) and `getClient`, which resolves with the
- * current client or waits for the next one. `useThreadList` reads threads through `getClient`.
+ * Returns `getClient`, which resolves with the current client or waits for the next one. `useThreadList`
+ * reads threads through it.
  *
  * @internal
  */
 export function useThreadClient(
   tokenSourceFetch: ThreadTokenSourceFetch,
   { publicApiUrl }: UseThreadClientOptions,
-): { threadClient: ThreadClient | null; getClient: () => Promise<ThreadClient> } {
-  const [threadClient, setThreadClient] = React.useState<ThreadClient | null>(null);
+): { getClient: () => Promise<ThreadClient> } {
   // The current (or next) client, as a deferred promise: `getClient()` awaits it, the build below settles
   // it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the next
   // build resolves it rather than leaving it hung.
@@ -78,7 +77,6 @@ export function useThreadClient(
       failedRef.current = false;
     }
     const future = futureRef.current;
-    setThreadClient(null);
     void (async () => {
       try {
         const { serverUrl } = await tokenSourceFetch();
@@ -90,7 +88,6 @@ export function useThreadClient(
           async () => (await tokenSourceFetch()).participantToken,
           { baseUrl: publicApiUrl },
         );
-        setThreadClient(client);
         future.resolve?.(client);
       } catch (error) {
         if (buildRunRef.current !== run) {
@@ -136,5 +133,5 @@ export function useThreadClient(
     };
   }, []);
 
-  return { threadClient, getClient };
+  return { getClient };
 }

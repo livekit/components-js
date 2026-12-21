@@ -9,7 +9,6 @@ import {
 } from '../a2a-transport/A2ATransport';
 import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
-import { useUnmountEffect } from './useUnmountEffect';
 
 type UseA2ATransportOptions = {
   /** The agent's text endpoint (`a2a_session(endpoint=...)`). */
@@ -120,7 +119,7 @@ export function useA2ATransport(
   // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
   // (and only after a microtask).
   const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport>>());
-  // Set once the hook unmounts (below): no build will run again.
+  // Whether the hook is unmounted (see the unmount effect below).
   const unmountedRef = React.useRef(false);
 
   // The latest-built transport, disconnected only on unmount (below). A rebuild (the credentials,
@@ -248,19 +247,25 @@ export function useA2ATransport(
 
   // When the hook unmounts: disconnect the active transport (aborting any in-flight request) — only
   // then, not on every rebuild; see `transportRef`. And settle every caller still waiting for a build,
-  // since none will finish now.
-  useUnmountEffect(() => {
-    unmountedRef.current = true;
-    for (const future of futuresRef.current.values()) {
-      if (!future.isResolved) {
-        future.reject?.(unmountedError());
+  // since none will finish now. If the component comes back (StrictMode's effect replay tears down and
+  // sets up again on mount), the build effect starts a new build.
+  React.useEffect(() => {
+    unmountedRef.current = false;
+    // The map itself is never replaced, so reading it here is the same as reading it at cleanup.
+    const futures = futuresRef.current;
+    return () => {
+      unmountedRef.current = true;
+      for (const future of futures.values()) {
+        if (!future.isResolved) {
+          future.reject?.(unmountedError());
+        }
       }
-    }
-    futuresRef.current.clear();
-    transportRef.current?.disconnect().catch((err) => {
-      log.warn('useA2ATransport: failed to disconnect the transport', err);
-    });
-  });
+      futures.clear();
+      transportRef.current?.disconnect().catch((err) => {
+        log.warn('useA2ATransport: failed to disconnect the transport', err);
+      });
+    };
+  }, []);
 
   // A build for older inputs is never exposed: until the latest inputs' build settles, it's `loading`.
   const state = built?.key === buildKey ? built.state : LOADING;

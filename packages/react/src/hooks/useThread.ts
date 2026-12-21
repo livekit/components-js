@@ -8,7 +8,6 @@ import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { useEvents } from './useEvents';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
-import { useUnmountEffect } from './useUnmountEffect';
 
 /** @beta */
 export enum ThreadEvent {
@@ -271,10 +270,17 @@ export function useThread(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenSourceFetch]);
 
-  // Cancel any pending action when the thread unmounts: nothing is left to receive its result.
-  useUnmountEffect(() => {
-    threadActionControllerRef.current.abort(new Error('The thread was closed.'));
-  });
+  // Cancel any pending action when the thread unmounts: nothing is left to receive its result. A fresh
+  // controller is handed out in case the component comes back (StrictMode's effect replay tears down
+  // and sets up again on mount), so a child capturing the signal in its own replayed setup gets a live
+  // one.
+  React.useEffect(
+    () => () => {
+      threadActionControllerRef.current.abort(new Error('The thread was closed.'));
+      threadActionControllerRef.current = new AbortController();
+    },
+    [],
+  );
 
   const internal = React.useMemo(
     () => ({

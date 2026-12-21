@@ -15,6 +15,7 @@ import type { A2ATransport } from '../a2a-transport/A2ATransport';
 import { abortSignalAny } from '../abort-signal-polyfill';
 import type { ThreadHistoryRefreshOptions } from './useThreadHistoryManager';
 import { useMaybeThreadContext } from '../context/thread-context';
+import { threadOperationLock } from './useThreadList';
 
 /**
  * Why a `useThreadMessages().send()` was rejected. A {@link ThreadMessageSendError}'s `reason`; its
@@ -381,11 +382,24 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       setTextAgentFailureReason(null);
       setTextAgentTaskStatus(null);
 
+      // Hold the thread operation lock until the agent accepts the turn (the stream's first frame,
+      // which names the thread a first send creates) or the send fails, so a thread list refresh that
+      // starts meanwhile runs after it and sees the new thread (see `threadOperationLock`).
+      const unlock = await threadOperationLock.lock();
+      let holdsLock = true;
+      const releaseLock = () => {
+        if (holdsLock) {
+          holdsLock = false;
+          unlock();
+        }
+      };
+
       let stream: Awaited<ReturnType<A2ATransport['requestMessageStream']>>;
       try {
         const transport = await getTransport();
         stream = await transport.requestMessageStream(message, { signal });
       } catch (err) {
+        releaseLock();
         setTextAgentState('idle');
         // A canceled POST is not an agent failure — don't surface a failure reason. The POST never
         // completed, so the agent never accepted the turn: roll the message back, then reject.
@@ -406,6 +420,7 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
       let canceled = false;
       try {
         for await (const item of stream) {
+          releaseLock();
           if (item.kind === 'taskState') {
             // Any task state means the agent accepted the turn (SUBMITTED is the first, carrying the
             // task id) — so a cancel from here on leaves the message, matching the agent's own history.
@@ -476,6 +491,8 @@ export function useThreadMessages(thread?: UseThreadReturn): UseThreadMessagesRe
           log.warn('useThreadMessages: text message stream failed', err);
         }
       } finally {
+        // The stream ended (or failed) without a frame.
+        releaseLock();
         setTextAgentTaskStatus(null);
         if (failureReason) {
           setTextAgentFailureReason(failureReason);

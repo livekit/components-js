@@ -22,7 +22,7 @@ import {
   useTrackToggle,
 } from '@livekit/components-react';
 import { ConnectionState, RemoteTrackPublication, Track } from 'livekit-client';
-import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
+import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal, XIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -87,11 +87,13 @@ export interface AgentComposerIcons {
   send: ReactNode;
   /** The send button while a message sends. */
   sending: ReactNode;
-  /**
-   * The microphone button. While listening, the microphone's level replaces it when the composer
-   * has a `microphoneTrack`.
-   */
+  /** The microphone button. */
   microphone: ReactNode;
+  /**
+   * The microphone button while listening, which turns it off. It follows the microphone's level
+   * when the composer has a `microphoneTrack`, and fills in on hover and focus.
+   */
+  stop: ReactNode;
   /** The microphone button while the microphone starts or stops. */
   microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
@@ -104,6 +106,7 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
   microphone: <AudioLinesIcon />,
+  stop: <XIcon />,
   microphonePending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
@@ -116,6 +119,7 @@ function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentCompose
     send: icons.send ?? defaultAgentComposerIcons.send,
     sending: icons.sending ?? defaultAgentComposerIcons.sending,
     microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
+    stop: icons.stop ?? defaultAgentComposerIcons.stop,
     microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
     microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
   };
@@ -667,11 +671,11 @@ export type AgentComposerMicrophoneProps = Omit<
 
 /**
  * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and fills
- * in while listening, with the microphone's level in its place when the composer has a
- * `microphoneTrack`. It shows a spinner while the microphone starts, and a crossed-out waveform
- * when it can't, which you can click to try again. `AgentComposer`'s `icons` replaces each of these
- * icons, and children replace them all. Renders nothing when the composer has no
- * `onListeningChange`, which is set for you without `onSend`.
+ * in while listening with an X that turns it off, after the microphone's level when the composer
+ * has a `microphoneTrack`. The X fills in on hover and focus. It shows a spinner while the
+ * microphone starts, and a crossed-out waveform when it can't, which you can click to try again.
+ * `AgentComposer`'s `icons` replaces each of these icons, and children replace them all. Renders
+ * nothing when the composer has no `onListeningChange`, which is set for you without `onSend`.
  *
  * @extends ComponentProps<typeof Toggle>
  */
@@ -717,7 +721,8 @@ export function AgentComposerMicrophone({
       title={errorLabel}
       className={cn(
         // A 44px hit area around the 36px button
-        "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
+        "group/microphone text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
+        'data-[state=on]:gap-1.5',
         'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
         'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
         'data-error:text-destructive data-error:hover:text-destructive',
@@ -730,18 +735,33 @@ export function AgentComposerMicrophone({
           icons.microphonePending
         ) : errorLabel ? (
           icons.microphoneError
-        ) : listening && microphoneTrack ? (
-          // The level replaces the waveform, so the button doesn't show two
-          <AgentAudioVisualizerBar
-            size="icon"
-            barCount={3}
-            state="speaking"
-            audioTrack={microphoneTrack}
-            aria-hidden
-            className="flex h-4 w-auto items-center gap-0.5"
-          >
-            <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
-          </AgentAudioVisualizerBar>
+        ) : listening ? (
+          <>
+            {microphoneTrack && (
+              <AgentAudioVisualizerBar
+                size="icon"
+                barCount={3}
+                state="speaking"
+                audioTrack={microphoneTrack}
+                aria-hidden
+                className="flex h-4 w-auto items-center gap-0.5"
+              >
+                <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
+              </AgentAudioVisualizerBar>
+            )}
+            {/* Fills in on hover and focus, so it reads as what the click does */}
+            <span
+              data-slot="agent-composer-microphone-stop"
+              className={cn(
+                'grid size-5 place-items-center rounded-full transition-colors',
+                'group-hover/microphone:bg-primary-foreground group-hover/microphone:text-primary',
+                'group-focus-visible/microphone:bg-primary-foreground',
+                'group-focus-visible/microphone:text-primary',
+              )}
+            >
+              {icons.stop}
+            </span>
+          </>
         ) : (
           icons.microphone
         ))}

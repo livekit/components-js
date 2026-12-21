@@ -609,8 +609,8 @@ describe('AgentComposer', () => {
       );
     });
 
-    it("shows the microphone's level in place of its icon while listening", () => {
-      const icons = { microphone: icon('microphone') };
+    it("shows the microphone's level and a stop icon while listening", () => {
+      const icons = { microphone: icon('microphone'), stop: icon('stop') };
       const microphoneTrack = {} as any;
       const { rerender } = render(
         <AgentComposer
@@ -622,6 +622,7 @@ describe('AgentComposer', () => {
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
       expect(screen.queryByTestId('level')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('stop')).not.toBeInTheDocument();
 
       rerender(
         <AgentComposer
@@ -633,6 +634,7 @@ describe('AgentComposer', () => {
         />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('level'));
+      expect(getMicrophone()).toContainElement(screen.getByTestId('stop'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });
 

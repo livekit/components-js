@@ -172,6 +172,10 @@ export function useA2ATransport(
         decodedThreadId = agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
       } catch (err) {
         if (buildRunRef.current !== run) {
+          log.debug('useA2ATransport: dropping the failure of a superseded transport build', {
+            run,
+            error: err,
+          });
           return;
         }
         log.error('useA2ATransport: failed to build the transport', err);
@@ -182,6 +186,7 @@ export function useA2ATransport(
         return;
       }
       if (buildRunRef.current !== run) {
+        log.debug('useA2ATransport: dropping a superseded transport build', { run });
         return;
       }
       // A rebuild for the same conversation (the same token fetch and requested thread; only the

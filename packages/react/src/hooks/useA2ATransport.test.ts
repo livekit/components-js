@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import type { A2ATransport } from '../a2a-transport/A2ATransport';
+import * as React from 'react';
+import { A2ATransportErrorReason, type A2ATransport } from '../a2a-transport/A2ATransport';
 import { useA2ATransport, type UseA2ATransportReturn } from './useA2ATransport';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { fakeToken } from './test-utils';
@@ -158,5 +159,36 @@ describe('useA2ATransport', () => {
     // A successful build is reused, not rebuilt.
     expect(await result.current.getTransport()).toBe(a);
     expect(fetches).toBe(3);
+  });
+
+  test('unmounting rejects a getTransport() still waiting for its build', async () => {
+    // A token fetch that never finishes.
+    const fetch: ThreadTokenSourceFetch = () => new Promise(() => {});
+    const { result, unmount } = renderHook(() => useA2ATransport(fetch, {}));
+    const pending = result.current.getTransport();
+
+    unmount();
+    await expect(pending).rejects.toMatchObject({ reason: A2ATransportErrorReason.Aborted });
+    // A call after unmount fails at once instead of waiting forever.
+    await expect(result.current.getTransport()).rejects.toMatchObject({
+      reason: A2ATransportErrorReason.Aborted,
+    });
+  });
+
+  test("StrictMode's effect replay doesn't reject a waiting getTransport()", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const fetch: ThreadTokenSourceFetch = async () => {
+      await gate;
+      return { serverUrl: SERVER_URL, participantToken: fakeToken('AT_resume') };
+    };
+    const { result } = renderHook(() => useA2ATransport(fetch, {}), { wrapper: React.StrictMode });
+    const pending = result.current.getTransport();
+    // Let the replay's deferred cleanup run before the build finishes.
+    await Promise.resolve();
+    finish();
+
+    const transport = await pending;
+    expect(transport.threadId).toBe('AT_resume');
   });
 });

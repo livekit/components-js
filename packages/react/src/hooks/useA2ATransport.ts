@@ -2,9 +2,14 @@ import * as React from 'react';
 import { log } from '@livekit/components-core';
 import { decodeTokenPayload } from 'livekit-client';
 
-import { A2ATransport } from '../a2a-transport/A2ATransport';
+import {
+  A2ATransport,
+  A2ATransportError,
+  A2ATransportErrorReason,
+} from '../a2a-transport/A2ATransport';
 import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
+import { useUnmountEffect } from './useUnmountEffect';
 
 type UseA2ATransportOptions = {
   /** The agent's text endpoint (`a2a_session(endpoint=...)`). */
@@ -45,6 +50,14 @@ const LOADING: A2ATransportBuildState = { status: 'loading', a2aTransport: null 
 function decodeTokenThreadId(participantToken: string): string | null {
   const payload = decodeTokenPayload(participantToken);
   return payload.roomConfig?.agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
+}
+
+/** The error a `getTransport()` caller gets when the hook unmounts before (or while) it waits. */
+function unmountedError() {
+  return new A2ATransportError(
+    A2ATransportErrorReason.Aborted,
+    'useA2ATransport: the thread unmounted before its transport was built',
+  );
 }
 
 /**
@@ -107,6 +120,8 @@ export function useA2ATransport(
   // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
   // (and only after a microtask).
   const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport>>());
+  // Set once the hook unmounts (below): no build will run again.
+  const unmountedRef = React.useRef(false);
 
   // The latest-built transport, disconnected only on unmount (below). A rebuild (the credentials,
   // endpoint, or requested thread changed) deliberately does NOT disconnect the previous transport:
@@ -209,6 +224,9 @@ export function useA2ATransport(
   // build that succeeded is reused. Callers that arrive during a retry share it.
   const getTransport = React.useCallback(async (): Promise<A2ATransport> => {
     for (;;) {
+      if (unmountedRef.current) {
+        throw unmountedError();
+      }
       const key = latestRef.current.key;
       if (failedFuturesRef.current.has(futureFor(key))) {
         futuresRef.current.delete(key);
@@ -228,9 +246,21 @@ export function useA2ATransport(
     }
   }, [futureFor, build]);
 
-  // Disconnect the active transport (aborting any in-flight request) only when the hook unmounts, not
-  // on every rebuild — see `transportRef`.
-  React.useEffect(() => () => void transportRef.current?.disconnect(), []);
+  // When the hook unmounts: disconnect the active transport (aborting any in-flight request) — only
+  // then, not on every rebuild; see `transportRef`. And settle every caller still waiting for a build,
+  // since none will finish now.
+  useUnmountEffect(() => {
+    unmountedRef.current = true;
+    for (const future of futuresRef.current.values()) {
+      if (!future.isResolved) {
+        future.reject?.(unmountedError());
+      }
+    }
+    futuresRef.current.clear();
+    transportRef.current?.disconnect().catch((err) => {
+      log.warn('useA2ATransport: failed to disconnect the transport', err);
+    });
+  });
 
   // A build for older inputs is never exposed: until the latest inputs' build settles, it's `loading`.
   const state = built?.key === buildKey ? built.state : LOADING;

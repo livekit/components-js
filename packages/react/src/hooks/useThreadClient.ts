@@ -1,14 +1,28 @@
 import * as React from 'react';
 import { log } from '@livekit/components-core';
 
-import { ThreadClient } from '../thread-client/ThreadClient';
+import {
+  ThreadClient,
+  ThreadClientError,
+  ThreadClientErrorReason,
+} from '../thread-client/ThreadClient';
 import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
+import { useUnmountEffect } from './useUnmountEffect';
 
 type UseThreadClientOptions = {
   /** Overrides the Public API base URL, otherwise derived from the credentials' server url. */
   publicApiUrl?: string;
 };
+
+/** The error a `getClient()` caller gets when the hook unmounts before (or while) it waits. */
+function unmountedError() {
+  return new ThreadClientError(
+    0,
+    ThreadClientErrorReason.Aborted,
+    'useThreadClient: unmounted before the thread client was built',
+  );
+}
 
 /**
  * Own a `ThreadClient` built from a thread's token source. Like `useA2ATransport`, the client takes a
@@ -33,6 +47,8 @@ export function useThreadClient(
   // Whether `futureRef`'s build failed. Tracked here because a `Future` only reports that it settled,
   // not how (and only after a microtask).
   const failedRef = React.useRef(false);
+  // Set once the hook unmounts (below): no build will run again.
+  const unmountedRef = React.useRef(false);
 
   // The latest inputs, read by `build` (from the effect below, or from a `getClient()` retry).
   const latestRef = React.useRef({ tokenSourceFetch, publicApiUrl });
@@ -89,11 +105,22 @@ export function useThreadClient(
   // Resolve with the client. If the last build failed, build again first (e.g. the token service has
   // recovered); a build that succeeded is reused. Callers that arrive during a retry share it.
   const getClient = React.useCallback(() => {
+    if (unmountedRef.current) {
+      return Promise.reject(unmountedError());
+    }
     if (failedRef.current) {
       build();
     }
     return futureRef.current.promise;
   }, [build]);
+
+  // When the hook unmounts, settle a caller still waiting for a build, since it won't finish now.
+  useUnmountEffect(() => {
+    unmountedRef.current = true;
+    if (!futureRef.current.isResolved) {
+      futureRef.current.reject?.(unmountedError());
+    }
+  });
 
   return { threadClient, getClient };
 }

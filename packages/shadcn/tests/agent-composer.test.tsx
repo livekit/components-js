@@ -338,21 +338,43 @@ describe('AgentComposer', () => {
       expect(toggleMicrophoneMock).toHaveBeenLastCalledWith(false);
     });
 
-    it("plays the agent's audio only during a call", () => {
+    it("leaves the agent's audio alone by default", () => {
       const setEnabled = vi.fn();
       agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
       const { rerender, unmount } = render(<AgentComposer />);
-      expect(setEnabled).toHaveBeenLastCalledWith(false);
 
       microphoneEnabled = true;
       rerender(<AgentComposer />);
+      unmount();
+
+      expect(setEnabled).not.toHaveBeenCalled();
+    });
+
+    it("plays the agent's audio only during a call with pauseAgentAudio", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender, unmount } = render(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer pauseAgentAudio />);
       expect(setEnabled).toHaveBeenLastCalledWith(true);
 
       microphoneEnabled = false;
-      rerender(<AgentComposer />);
+      rerender(<AgentComposer pauseAgentAudio />);
       expect(setEnabled).toHaveBeenLastCalledWith(false);
 
       unmount();
+      expect(setEnabled).toHaveBeenLastCalledWith(true);
+    });
+
+    it("turns the agent's audio back on when pauseAgentAudio turns off", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      const { rerender } = render(<AgentComposer pauseAgentAudio />);
+      expect(setEnabled).toHaveBeenLastCalledWith(false);
+
+      rerender(<AgentComposer />);
       expect(setEnabled).toHaveBeenLastCalledWith(true);
     });
   });

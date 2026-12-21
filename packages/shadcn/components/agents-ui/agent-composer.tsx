@@ -223,6 +223,12 @@ export interface AgentComposerProps
   microphoneError?: unknown;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
   onMicrophoneError?: (error: unknown) => void;
+  /**
+   * Pauses the agent's audio while the microphone is off, so the microphone button starts and ends
+   * a call and you only hear the agent during one. Off by default, so the agent stays audible and
+   * the button only turns your microphone on and off. Only used without `onSend`.
+   */
+  pauseAgentAudio?: boolean;
   /** Placeholder text for the default layout's input. Defaults to `labels.placeholder`. */
   placeholder?: string;
   /** Text the composer shows and announces. */
@@ -260,7 +266,7 @@ function AgentComposerRoot({
   children,
   onSubmit,
   ...props
-}: Omit<AgentComposerProps, 'onMicrophoneError'> &
+}: Omit<AgentComposerProps, 'onMicrophoneError' | 'pauseAgentAudio'> &
   Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const characterCountId = useId();
@@ -346,6 +352,7 @@ function SessionChatComposer({
   listening,
   onListeningChange,
   onMicrophoneError,
+  pauseAgentAudio = false,
   ...props
 }: AgentComposerProps) {
   const { send } = useChat();
@@ -373,18 +380,21 @@ function SessionChatComposer({
       (permissions.canPublishSources.length === 0 ||
         permissions.canPublishSources.includes(MICROPHONE_SOURCE)));
 
-  // The call covers both directions, so the agent's voice only plays while the microphone is on.
-  // Pausing keeps the subscription, so the agent's track stays available to turn back on.
+  // With `pauseAgentAudio`, the call covers both directions, so the agent's voice only plays while
+  // the microphone is on. Pausing keeps the subscription, so the agent's track stays available to
+  // turn back on.
   const inCall = listening ?? microphone.enabled;
   const agentAudio = useAgent().microphoneTrack?.publication;
   useEffect(() => {
-    if (agentAudio instanceof RemoteTrackPublication) agentAudio.setEnabled(inCall);
-  }, [agentAudio, inCall]);
+    if (pauseAgentAudio && agentAudio instanceof RemoteTrackPublication) {
+      agentAudio.setEnabled(inCall);
+    }
+  }, [pauseAgentAudio, agentAudio, inCall]);
   useEffect(() => {
-    if (!(agentAudio instanceof RemoteTrackPublication)) return;
-    // Leave the agent's voice on for whatever plays it after the composer goes away
+    if (!pauseAgentAudio || !(agentAudio instanceof RemoteTrackPublication)) return;
+    // Leave the agent's voice on when pausing stops or the composer goes away
     return () => agentAudio.setEnabled(true);
-  }, [agentAudio]);
+  }, [pauseAgentAudio, agentAudio]);
 
   const handleSend = async (message: string) => {
     await send(message);
@@ -438,9 +448,9 @@ function SessionChatComposer({
  * microphone is on.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
- * The microphone button then starts and ends a call: while it's off, the agent's audio is paused, so
- * you only hear the agent during a call. Pass `onSend` to use it anywhere, such as with your own
- * transport or in tests.
+ * With `pauseAgentAudio`, the microphone button then starts and ends a call: while it's off, the
+ * agent's audio is paused, so you only hear the agent during a call. Pass `onSend` to use it
+ * anywhere, such as with your own transport or in tests.
  *
  * @extends ComponentProps<'form'>
  *
@@ -462,12 +472,22 @@ function SessionChatComposer({
  * </AgentComposer>
  * ```
  */
-export function AgentComposer({ onMicrophoneError, ...props }: AgentComposerProps) {
+export function AgentComposer({
+  onMicrophoneError,
+  pauseAgentAudio,
+  ...props
+}: AgentComposerProps) {
   // Switching between the two remounts the composer, so pick one for its lifetime
   if (props.onSend) {
     return <AgentComposerRoot {...props} onSend={props.onSend} />;
   }
-  return <SessionChatComposer {...props} onMicrophoneError={onMicrophoneError} />;
+  return (
+    <SessionChatComposer
+      {...props}
+      onMicrophoneError={onMicrophoneError}
+      pauseAgentAudio={pauseAgentAudio}
+    />
+  );
 }
 
 /**

@@ -259,7 +259,7 @@ export const WithActions: StoryObj<Args> = {
   ),
 };
 
-function LiveAgentChat() {
+function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgentAudio'>) {
   const session = useSessionContext();
   const { messages } = useSessionMessages(session);
   const { state: agentState } = useAgent();
@@ -267,17 +267,19 @@ function LiveAgentChat() {
   return (
     <div className="flex h-[480px] w-96 flex-col gap-2">
       <AgentChatTranscript messages={messages} agentState={agentState} className="flex-1" />
-      <AgentComposer placeholder="Type something..." />
+      <AgentComposer placeholder="Type something..." pauseAgentAudio={pauseAgentAudio} />
     </div>
   );
 }
 
 /**
  * The composer with no props, talking to an agent in the shared LiveKit sandbox: typed messages go
- * to the session's chat and the microphone turns on the session's microphone. It stays disabled
- * until the session connects, which needs `VITE_PUBLIC_LK_SANDBOX_TOKEN_SERVER_ID` in `.env`.
+ * to the session's chat and the microphone turns on the session's microphone. Turn on
+ * `pauseAgentAudio` to hear the agent only while the microphone is on. It stays disabled until the
+ * session connects, which needs `VITE_PUBLIC_LK_SANDBOX_TOKEN_SERVER_ID` in `.env`.
  */
 export const LiveAgent: StoryObj<AgentComposerProps> = {
   decorators: [AgentSessionProvider],
-  render: () => <LiveAgentChat />,
+  args: { pauseAgentAudio: false },
+  render: ({ pauseAgentAudio }) => <LiveAgentChat pauseAgentAudio={pauseAgentAudio} />,
 };

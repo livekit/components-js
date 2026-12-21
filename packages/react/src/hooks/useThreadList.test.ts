@@ -1,8 +1,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
-import { useThreadList } from './useThreadList';
-import { threadOperationLock } from './threadOperationLock';
+import { threadOperationLock, useThreadList } from './useThreadList';
 import { TokenSource } from 'livekit-client';
 import { fakeToken, identitySource, SERVER_URL } from './test-utils';
 

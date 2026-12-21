@@ -1,12 +1,11 @@
 import * as React from 'react';
-import { log } from '@livekit/components-core';
+import { Future, log } from '@livekit/components-core';
 
 import {
   ThreadClient,
   ThreadClientError,
   ThreadClientErrorReason,
 } from '../thread-client/ThreadClient';
-import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseThreadClientOptions = {
@@ -21,6 +20,17 @@ function unmountedError() {
     ThreadClientErrorReason.Aborted,
     'useThreadClient: unmounted before the thread client was built',
   );
+}
+
+/**
+ * A deferred client for `getClient()` callers to await. A build can fail with no caller waiting on it
+ * yet, so the rejection is pre-handled to keep it from being reported as unhandled; a caller that awaits
+ * `promise` still receives the error.
+ */
+function createClientFuture() {
+  const future = new Future<ThreadClient, Error>();
+  future.promise.catch(() => {});
+  return future;
 }
 
 /**
@@ -42,7 +52,7 @@ export function useThreadClient(
   // The current (or next) client, as a deferred promise: `getClient()` awaits it, the build below settles
   // it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the next
   // build resolves it rather than leaving it hung.
-  const futureRef = React.useRef(new Future<ThreadClient>());
+  const futureRef = React.useRef(createClientFuture());
   // Whether `futureRef`'s build failed. Tracked here because a `Future` only reports that it settled,
   // not how (and only after a microtask).
   const failedRef = React.useRef(false);
@@ -64,7 +74,7 @@ export function useThreadClient(
     // failed), arm a fresh one so `getClient()` waits for this build rather than reading with stale
     // credentials (or re-throwing a stale error).
     if (futureRef.current.isResolved || failedRef.current) {
-      futureRef.current = new Future<ThreadClient>();
+      futureRef.current = createClientFuture();
       failedRef.current = false;
     }
     const future = futureRef.current;
@@ -88,7 +98,7 @@ export function useThreadClient(
         }
         log.error('useThreadClient: failed to build the thread client', error);
         failedRef.current = true;
-        future.reject?.(error);
+        future.reject?.(error instanceof Error ? error : new Error(String(error)));
       }
     })();
   }, []);
@@ -121,7 +131,7 @@ export function useThreadClient(
     return () => {
       unmountedRef.current = true;
       futureRef.current.reject?.(unmountedError());
-      futureRef.current = new Future<ThreadClient>();
+      futureRef.current = createClientFuture();
       failedRef.current = false;
     };
   }, []);

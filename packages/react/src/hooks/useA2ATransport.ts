@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { log } from '@livekit/components-core';
+import { Future, log } from '@livekit/components-core';
 import { decodeTokenPayload } from 'livekit-client';
 
 import {
@@ -7,7 +7,6 @@ import {
   A2ATransportError,
   A2ATransportErrorReason,
 } from '../a2a-transport/A2ATransport';
-import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseA2ATransportOptions = {
@@ -107,18 +106,21 @@ export function useA2ATransport(
 
   // One deferred transport per build key: `getTransport()` awaits the latest key's, and that key's
   // build settles it. Created on demand, so a caller can wait for a build that hasn't started yet.
-  const futuresRef = React.useRef(new Map<object, Future<A2ATransport>>());
+  const futuresRef = React.useRef(new Map<object, Future<A2ATransport, Error>>());
   const futureFor = React.useCallback((key: object) => {
     let future = futuresRef.current.get(key);
     if (!future) {
-      future = new Future<A2ATransport>();
+      future = new Future<A2ATransport, Error>();
+      // A build can fail with no caller waiting on it yet. Pre-handle the rejection so it isn't reported
+      // as unhandled; a caller that awaits `future.promise` still receives the error.
+      future.promise.catch(() => {});
       futuresRef.current.set(key, future);
     }
     return future;
   }, []);
   // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
   // (and only after a microtask).
-  const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport>>());
+  const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport, Error>>());
   // Whether the hook is unmounted (see the unmount effect below).
   const unmountedRef = React.useRef(false);
 
@@ -192,16 +194,10 @@ export function useA2ATransport(
           return;
         }
         log.error('useA2ATransport: failed to build the transport', err);
-        setBuilt({
-          key,
-          state: {
-            status: 'error',
-            a2aTransport: null,
-            error: err instanceof Error ? err : new Error(String(err)),
-          },
-        });
+        const error = err instanceof Error ? err : new Error(String(err));
+        setBuilt({ key, state: { status: 'error', a2aTransport: null, error } });
         failedFuturesRef.current.add(future);
-        future.reject?.(err);
+        future.reject?.(error);
       }
     })();
   }, [futureFor]);

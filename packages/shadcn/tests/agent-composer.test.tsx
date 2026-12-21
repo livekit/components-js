@@ -53,7 +53,7 @@ function deferred() {
 
 const getInput = () => screen.getByRole('textbox', { name: 'Message' });
 const getSubmit = () => screen.getByRole('button', { name: 'Send message' });
-const getMicrophone = () => screen.getByRole('button', { name: 'Call' });
+const getMicrophone = () => screen.getByRole('button', { name: 'Voice' });
 const getForm = () => getInput().closest('form')!;
 
 describe('AgentComposer', () => {
@@ -383,7 +383,7 @@ describe('AgentComposer', () => {
     it('is hidden without onListeningChange when using onSend', () => {
       render(<AgentComposer onSend={vi.fn()} />);
 
-      expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
     });
 
     it('reports listening changes', async () => {
@@ -609,8 +609,8 @@ describe('AgentComposer', () => {
       );
     });
 
-    it("shows the end-call icon after the microphone's level while listening", () => {
-      const icons = { microphone: icon('microphone'), microphoneOn: icon('microphone-on') };
+    it("shows the microphone's level in place of its icon while listening", () => {
+      const icons = { microphone: icon('microphone') };
       const microphoneTrack = {} as any;
       const { rerender } = render(
         <AgentComposer
@@ -621,7 +621,6 @@ describe('AgentComposer', () => {
         />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
-      expect(screen.queryByTestId('microphone-on')).not.toBeInTheDocument();
       expect(screen.queryByTestId('level')).not.toBeInTheDocument();
 
       rerender(
@@ -634,8 +633,22 @@ describe('AgentComposer', () => {
         />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('level'));
-      expect(getMicrophone()).toContainElement(screen.getByTestId('microphone-on'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
+    });
+
+    it('shows a call and end-call icon with pauseAgentAudio', () => {
+      const icons = { call: icon('call'), endCall: icon('end-call') };
+      const { rerender } = render(<AgentComposer pauseAgentAudio icons={icons} />);
+      expect(screen.getByRole('button', { name: 'Call' })).toContainElement(
+        screen.getByTestId('call'),
+      );
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer pauseAgentAudio icons={icons} />);
+      expect(screen.getByRole('button', { name: 'Call' })).toContainElement(
+        screen.getByTestId('end-call'),
+      );
+      expect(screen.queryByTestId('call')).not.toBeInTheDocument();
     });
 
     it('uses the default for an icon passed as undefined', () => {
@@ -726,7 +739,7 @@ describe('AgentComposer', () => {
       permissions = { canPublish: true, canPublishSources: [1] };
       render(<AgentComposer />);
 
-      expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
     });
 
     it('shows the microphone when the token can publish audio', () => {

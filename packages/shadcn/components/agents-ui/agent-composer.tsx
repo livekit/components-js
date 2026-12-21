@@ -22,7 +22,14 @@ import {
   useTrackToggle,
 } from '@livekit/components-react';
 import { ConnectionState, RemoteTrackPublication, Track } from 'livekit-client';
-import { LoaderIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, SendHorizontal } from 'lucide-react';
+import {
+  AudioLinesIcon,
+  LoaderIcon,
+  MicOffIcon,
+  PhoneIcon,
+  PhoneOffIcon,
+  SendHorizontal,
+} from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -54,6 +61,8 @@ export interface AgentComposerLabels {
   sending: string;
   /** The microphone button's accessible name. */
   listen: string;
+  /** The microphone button's accessible name with `pauseAgentAudio`, which starts and ends a call. */
+  call: string;
   /** Shown when the browser or the user blocked microphone access. */
   microphoneBlocked: string;
   /** Shown when the microphone couldn't start for another reason, such as having none. */
@@ -71,7 +80,8 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
-  listen: 'Call',
+  listen: 'Voice',
+  call: 'Call',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
   characterCount: (length, maxLength) => `${length} of ${maxLength} characters`,
@@ -87,13 +97,18 @@ export interface AgentComposerIcons {
   send: ReactNode;
   /** The send button while a message sends. */
   sending: ReactNode;
-  /** The microphone button. */
-  microphone: ReactNode;
   /**
-   * The microphone button while listening, which ends the call. The microphone's level shows before
-   * it when the composer has a `microphoneTrack`.
+   * The microphone button. While listening, the microphone's level replaces it when the composer
+   * has a `microphoneTrack`.
    */
-  microphoneOn: ReactNode;
+  microphone: ReactNode;
+  /** The microphone button with `pauseAgentAudio`, which starts a call. */
+  call: ReactNode;
+  /**
+   * The microphone button with `pauseAgentAudio` while listening, which ends the call. The
+   * microphone's level shows before it when the composer has a `microphoneTrack`.
+   */
+  endCall: ReactNode;
   /** The microphone button while the microphone starts or stops. */
   microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
@@ -105,8 +120,9 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
   sending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
-  microphone: <PhoneIcon />,
-  microphoneOn: <PhoneOffIcon />,
+  microphone: <AudioLinesIcon />,
+  call: <PhoneIcon />,
+  endCall: <PhoneOffIcon />,
   microphonePending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
@@ -119,7 +135,8 @@ function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentCompose
     send: icons.send ?? defaultAgentComposerIcons.send,
     sending: icons.sending ?? defaultAgentComposerIcons.sending,
     microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
-    microphoneOn: icons.microphoneOn ?? defaultAgentComposerIcons.microphoneOn,
+    call: icons.call ?? defaultAgentComposerIcons.call,
+    endCall: icons.endCall ?? defaultAgentComposerIcons.endCall,
     microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
     microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
   };
@@ -141,6 +158,7 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     send: labels.send ?? defaultAgentComposerLabels.send,
     sending: labels.sending ?? defaultAgentComposerLabels.sending,
     listen: labels.listen ?? defaultAgentComposerLabels.listen,
+    call: labels.call ?? defaultAgentComposerLabels.call,
     microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
     microphoneUnavailable:
       labels.microphoneUnavailable ?? defaultAgentComposerLabels.microphoneUnavailable,
@@ -163,6 +181,7 @@ interface AgentComposerContextValue extends UseAgentComposerReturn {
   labels: AgentComposerLabels;
   icons: AgentComposerIcons;
   connecting: boolean;
+  call: boolean;
   listening?: boolean;
   onListeningChange?: (listening: boolean) => void;
   microphoneTrack?: MicrophoneTrack;
@@ -225,8 +244,9 @@ export interface AgentComposerProps
   onMicrophoneError?: (error: unknown) => void;
   /**
    * Pauses the agent's audio while the microphone is off, so the microphone button starts and ends
-   * a call and you only hear the agent during one. Off by default, so the agent stays audible and
-   * the button only turns your microphone on and off. Only used without `onSend`.
+   * a call and you only hear the agent during one. The button then shows a phone, and an end-call
+   * icon during a call. Off by default, so the agent stays audible and the button only turns your
+   * microphone on and off. Only used without `onSend`.
    */
   pauseAgentAudio?: boolean;
   /** Placeholder text for the default layout's input. Defaults to `labels.placeholder`. */
@@ -261,13 +281,14 @@ function AgentComposerRoot({
   labels: labelsProp,
   icons: iconsProp,
   connecting = false,
+  call = false,
   asChild = false,
   className,
   children,
   onSubmit,
   ...props
 }: Omit<AgentComposerProps, 'onMicrophoneError' | 'pauseAgentAudio'> &
-  Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
+  Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean; call?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const characterCountId = useId();
   const composer = useAgentComposer({
@@ -305,6 +326,7 @@ function AgentComposerRoot({
         labels,
         icons,
         connecting,
+        call,
         listening,
         onListeningChange,
         microphoneTrack,
@@ -404,6 +426,7 @@ function SessionChatComposer({
     <AgentComposerRoot
       {...props}
       onSend={handleSend}
+      call={pauseAgentAudio}
       disabled={disabled || connectionState !== ConnectionState.Connected}
       connecting={
         connectionState === ConnectionState.Connecting ||
@@ -670,12 +693,14 @@ export type AgentComposerMicrophoneProps = Omit<
 >;
 
 /**
- * Turns the microphone on so the agent can hear you, and off again. It shows a phone while off.
- * While listening, it fills in red with an end-call icon, after the microphone's level when the
- * composer has a `microphoneTrack`. It shows a spinner while the microphone starts, and a
- * crossed-out icon when it can't, which you can click to try again. `AgentComposer`'s `icons`
- * replaces each of these icons, and children replace them all. Renders nothing when the composer
- * has no `onListeningChange`, which is set for you without `onSend`.
+ * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and fills
+ * in while listening, with the microphone's level in its place when the composer has a
+ * `microphoneTrack`. With `pauseAgentAudio`, it starts and ends a call instead: it shows a phone,
+ * and while listening it fills in red with an end-call icon after the level. It shows a spinner
+ * while the microphone starts, and a crossed-out icon when it can't, which you can click to try
+ * again. `AgentComposer`'s `icons` replaces each of these icons, and children replace them all.
+ * Renders nothing when the composer has no `onListeningChange`, which is set for you without
+ * `onSend`.
  *
  * @extends ComponentProps<typeof Toggle>
  */
@@ -694,6 +719,7 @@ export function AgentComposerMicrophone({
     microphoneError,
     labels,
     icons,
+    call,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
   if (!onListeningChange) return null;
@@ -717,13 +743,22 @@ export function AgentComposerMicrophone({
       onPressedChange={onListeningChange}
       disabled={disabled || composerDisabled || microphonePending}
       aria-busy={microphonePending || undefined}
-      aria-label={ariaLabel ?? errorLabel ?? labels.listen}
+      aria-label={ariaLabel ?? errorLabel ?? (call ? labels.call : labels.listen)}
       title={errorLabel}
       className={cn(
         // A 44px hit area around the 36px button
         "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-        'data-[state=on]:bg-destructive data-[state=on]:text-white dark:data-[state=on]:bg-destructive/60',
-        'data-[state=on]:hover:bg-destructive/90 data-[state=on]:hover:text-white',
+        // Red while a call is on, as the end-call button it is
+        call
+          ? [
+              'data-[state=on]:bg-destructive dark:data-[state=on]:bg-destructive/60',
+              'data-[state=on]:hover:bg-destructive/90 data-[state=on]:text-white',
+              'data-[state=on]:hover:text-white',
+            ]
+          : [
+              'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
+              'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
+            ],
         'data-error:text-destructive data-error:hover:text-destructive',
         className,
       )}
@@ -734,9 +769,9 @@ export function AgentComposerMicrophone({
           icons.microphonePending
         ) : errorLabel ? (
           icons.microphoneError
-        ) : listening ? (
+        ) : (
           <>
-            {microphoneTrack && (
+            {listening && microphoneTrack && (
               <AgentAudioVisualizerBar
                 size="icon"
                 barCount={3}
@@ -748,10 +783,13 @@ export function AgentComposerMicrophone({
                 <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
               </AgentAudioVisualizerBar>
             )}
-            {icons.microphoneOn}
+            {call
+              ? listening
+                ? icons.endCall
+                : icons.call
+              : // The level replaces the waveform, so the button doesn't show two
+                !(listening && microphoneTrack) && icons.microphone}
           </>
-        ) : (
-          icons.microphone
         ))}
     </Toggle>
   );

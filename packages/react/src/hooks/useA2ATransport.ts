@@ -60,8 +60,14 @@ function decodeTokenThreadId(participantToken: string): string | null {
  * token a second time.
  *
  * Returns the build's state (see {@link A2ATransportBuildState}) and `getTransport`, which resolves with
- * the current transport or, if none is built yet, waits for the next one. Both `useThread` (its public, reactive handle) and future consumers
- * (its async accessor) build on this.
+ * the transport built for the latest inputs, waiting for that build if needed. Both `useThread` (its
+ * public, reactive handle) and future consumers (its async accessor) build on this.
+ *
+ * Every build belongs to the inputs it was started for (its "build key"), and the latest key is known
+ * during render. So in the render where the inputs change, the returned state is already `loading`
+ * rather than the previous build, and a `getTransport()` called from a child effect in that same commit
+ * (child effects run before this hook's own) waits for the new build instead of resolving the previous
+ * one.
  *
  * @internal
  */
@@ -69,13 +75,53 @@ export function useA2ATransport(
   tokenSourceFetch: ThreadTokenSourceFetch,
   { endpoint, threadId }: UseA2ATransportOptions,
 ): UseA2ATransportReturn {
-  const [state, setState] = React.useState<A2ATransportBuildState>(LOADING);
-  // The current (or next) transport, as a deferred promise: `getTransport()` awaits it, the build below
-  // settles it. A caller that awaits across a rebuild stays attached to the same unsettled future, so the
-  // next build resolves it rather than leaving it hung.
-  const futureRef = React.useRef(new Future<A2ATransport>());
+  // Identifies the inputs a build is for: a new key whenever they change. Recorded during render, so
+  // the state and `getTransport()` know about new inputs before this hook's effect starts their build.
+  const buildKey = React.useMemo(
+    () => ({}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tokenSourceFetch, endpoint, threadId],
+  );
+  const latestBuildKeyRef = React.useRef(buildKey);
+  latestBuildKeyRef.current = buildKey;
 
-  const getTransport = React.useCallback(() => futureRef.current.promise, []);
+  // The latest settled build, with the key it was built for.
+  const [built, setBuilt] = React.useState<{
+    key: object;
+    state: A2ATransportBuildState;
+  } | null>(null);
+
+  // One deferred transport per build key: `getTransport()` awaits the latest key's, and that key's
+  // build settles it. Created on demand, so a caller can wait for a build that hasn't started yet.
+  const futuresRef = React.useRef(new Map<object, Future<A2ATransport>>());
+  const futureFor = React.useCallback((key: object) => {
+    let future = futuresRef.current.get(key);
+    if (!future) {
+      future = new Future<A2ATransport>();
+      futuresRef.current.set(key, future);
+    }
+    return future;
+  }, []);
+
+  // Resolve with the transport built for the latest inputs. If the inputs change while waiting (or the
+  // awaited build turns out to be for inputs that are no longer the latest), wait again for the latest
+  // build, so a caller never receives a transport for a thread the app has moved away from. Each retry
+  // waits on a build that hasn't settled yet, so this never spins.
+  const getTransport = React.useCallback(async (): Promise<A2ATransport> => {
+    for (;;) {
+      const key = latestBuildKeyRef.current;
+      try {
+        const transport = await futureFor(key).promise;
+        if (latestBuildKeyRef.current === key) {
+          return transport;
+        }
+      } catch (err) {
+        if (latestBuildKeyRef.current === key) {
+          throw err;
+        }
+      }
+    }
+  }, [futureFor]);
 
   // The latest-built transport, disconnected only on unmount (below). A rebuild (the credentials,
   // endpoint, or requested thread changed) deliberately does NOT disconnect the previous transport:
@@ -90,13 +136,19 @@ export function useA2ATransport(
 
   React.useEffect(() => {
     let cancelled = false;
-    // A new build is starting. If the current future already settled (a previous build resolved, or
-    // failed), arm a fresh one so `getTransport()` and the public handle wait for this build rather than
-    // replaying a transport built with stale credentials (or re-throwing a stale error).
-    if (futureRef.current.isResolved) {
-      futureRef.current = new Future<A2ATransport>();
+    const future = futureFor(buildKey);
+    // A new build is starting. Any other key's build that never settled (superseded, or from a render
+    // React discarded) won't settle now; hand its waiters this build's outcome, so they wake up and
+    // `getTransport()` can check whether it is still the latest. Settled ones are no longer needed.
+    for (const [key, other] of futuresRef.current) {
+      if (key === buildKey) {
+        continue;
+      }
+      if (!other.isResolved) {
+        future.promise.then(other.resolve, other.reject);
+      }
+      futuresRef.current.delete(key);
     }
-    setState(LOADING);
     void (async () => {
       try {
         const { serverUrl, participantToken } = await tokenSourceFetch();
@@ -118,29 +170,38 @@ export function useA2ATransport(
         );
         transportRef.current = created;
         transportRequestedThreadIdRef.current = threadId;
-        setState({ status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId });
-        futureRef.current.resolve?.(created);
+        setBuilt({
+          key: buildKey,
+          state: { status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId },
+        });
+        future.resolve?.(created);
       } catch (err) {
         if (cancelled) {
           return;
         }
         log.error('useA2ATransport: failed to build the transport', err);
-        setState({
-          status: 'error',
-          a2aTransport: null,
-          error: err instanceof Error ? err : new Error(String(err)),
+        setBuilt({
+          key: buildKey,
+          state: {
+            status: 'error',
+            a2aTransport: null,
+            error: err instanceof Error ? err : new Error(String(err)),
+          },
         });
-        futureRef.current.reject?.(err);
+        future.reject?.(err);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [tokenSourceFetch, endpoint, threadId]);
+    // `buildKey` changes exactly when these inputs do.
+  }, [buildKey, futureFor, tokenSourceFetch, endpoint, threadId]);
 
   // Disconnect the active transport (aborting any in-flight request) only when the hook unmounts, not
   // on every rebuild — see `transportRef`.
   React.useEffect(() => () => void transportRef.current?.disconnect(), []);
 
+  // A build for older inputs is never exposed: until the latest inputs' build settles, it's `loading`.
+  const state = built?.key === buildKey ? built.state : LOADING;
   return React.useMemo(() => ({ ...state, getTransport }), [state, getTransport]);
 }

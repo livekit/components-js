@@ -81,24 +81,6 @@ type AgentStateCommon = {
   // FIXME: maybe add some sort of schema to this?
   attributes: Participant['attributes'];
 
-  /**
-   * Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)?
-   *
-   * This is the "busy" selector for a text thread: gate the composer / show a spinner while it is
-   * true. It is always `false` in voice mode (voice has its own `listening` / `thinking` / `speaking`
-   * states) and while paused awaiting the user (see {@link isAwaitingInput}).
-   * @internal
-   */
-  isResponding: boolean;
-
-  /**
-   * Is the text turn paused waiting on the user (the `task-input-required` state)? Unlike
-   * {@link isResponding}, the agent is not computing here — it is blocked until the user replies, so the
-   * composer should be enabled. Always `false` in voice mode.
-   * @internal
-   */
-  isAwaitingInput: boolean;
-
   internal: {
     emitter: TypedEventEmitter<AgentCallbacks>;
 
@@ -134,6 +116,8 @@ type AgentStateAvailable = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: false;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack?: TrackReference;
   microphoneTrack?: TrackReference;
@@ -166,6 +150,8 @@ type AgentStatePreConnectBuffering = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: false;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack?: TrackReference;
   microphoneTrack?: TrackReference;
@@ -198,6 +184,8 @@ type AgentStateUnAvailable = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: true;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack?: TrackReference;
   microphoneTrack?: TrackReference;
@@ -230,6 +218,8 @@ type AgentStateConnecting = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: true;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack: undefined;
   microphoneTrack: undefined;
@@ -262,6 +252,8 @@ type AgentStateDisconnected = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: false;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack: undefined;
   microphoneTrack: undefined;
@@ -294,6 +286,8 @@ type AgentStateFailed = AgentStateCommon & {
 
   /** Is the agent currently connecting or setting itself up? */
   isPending: false;
+  isResponding: false;
+  isAwaitingInput: false;
 
   cameraTrack: undefined;
   microphoneTrack: undefined;
@@ -323,8 +317,40 @@ type AgentStateTextModeCommon = AgentStateCommon & {
   microphoneTrack: undefined;
 };
 
-type AgentStateTextMode = AgentStateTextModeCommon & {
-  state: 'task-submitted' | 'task-input-required';
+/** The agent has accepted a text turn but hasn't started working on it yet. */
+type AgentStateTextModeSubmitted = AgentStateTextModeCommon & {
+  state: 'task-submitted';
+
+  /**
+   * Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)?
+   *
+   * This is the "busy" selector for a text thread: gate the composer / show a spinner while it is
+   * true. It is always `false` in voice mode (voice has its own `listening` / `thinking` / `speaking`
+   * states) and while paused awaiting the user (see `isAwaitingInput`).
+   * @internal
+   */
+  isResponding: true;
+  /** Is the text turn paused waiting on the user (the `task-input-required` state)? @internal */
+  isAwaitingInput: false;
+
+  /** Only set in the `task-working` state. @internal */
+  taskStatus: undefined;
+};
+
+/** The text turn is paused, waiting on the user. */
+type AgentStateTextModeInputRequired = AgentStateTextModeCommon & {
+  state: 'task-input-required';
+
+  /** Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)? @internal */
+  isResponding: false;
+  /**
+   * Is the text turn paused waiting on the user (the `task-input-required` state)? Unlike
+   * `isResponding`, the agent is not computing here — it is blocked until the user replies, so the
+   * composer should be enabled. Always `false` in voice mode.
+   * @internal
+   */
+  isAwaitingInput: true;
+
   /** Only set in the `task-working` state. @internal */
   taskStatus: undefined;
 };
@@ -332,6 +358,12 @@ type AgentStateTextMode = AgentStateTextModeCommon & {
 /** The agent is working on a text turn. */
 type AgentStateTextModeWorking = AgentStateTextModeCommon & {
   state: 'task-working';
+
+  /** Is the agent actively working on a text turn (the `task-submitted` / `task-working` states)? @internal */
+  isResponding: true;
+  /** Is the text turn paused waiting on the user (the `task-input-required` state)? @internal */
+  isAwaitingInput: false;
+
   /**
    * What the agent last said it's doing, such as "Checking the calendar." (the text of an A2A
    * `working` status update), or null if it hasn't said. It is null again once the answer starts.
@@ -371,7 +403,8 @@ type AgentStateCases =
   | AgentStatePreConnectBuffering
   | AgentStateUnAvailable
   | AgentStateFailed
-  | AgentStateTextMode
+  | AgentStateTextModeSubmitted
+  | AgentStateTextModeInputRequired
   | AgentStateTextModeWorking;
 
 /** @beta */
@@ -387,6 +420,8 @@ const generateDerivedStateValues = <State extends AgentState>(state: State) =>
       state === 'speaking',
     isFinished: state === 'disconnected' || state === 'failed',
     isPending: state === 'connecting' || state === 'initializing' || state === 'idle',
+    isResponding: state === 'task-submitted' || state === 'task-working',
+    isAwaitingInput: state === 'task-input-required',
   }) as {
     isConnected: State extends 'listening' | 'thinking' | 'speaking' ? true : false;
     canListen: State extends 'pre-connect-buffering' | 'listening' | 'thinking' | 'speaking'
@@ -394,6 +429,8 @@ const generateDerivedStateValues = <State extends AgentState>(state: State) =>
       : false;
     isFinished: State extends 'disconnected' | 'failed' ? true : false;
     isPending: State extends 'connecting' | 'initializing' | 'idle' ? true : false;
+    isResponding: State extends 'task-submitted' | 'task-working' ? true : false;
+    isAwaitingInput: State extends 'task-input-required' ? true : false;
   };
 
 /** Internal hook used by useSession to store global agent state */
@@ -882,11 +919,6 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
     const common: AgentStateCommon = {
       attributes: agentParticipantAttributes,
 
-      // Grouped text-turn selectors, derived from the resolved `state`. A failed turn resolves to
-      // `state: 'failed'` (both false), and voice states leave both false.
-      isResponding: state === 'task-submitted' || state === 'task-working',
-      isAwaitingInput: state === 'task-input-required',
-
       internal: {
         agentParticipant,
         workerParticipant,
@@ -898,28 +930,55 @@ export function useAgent(threadOrSession?: UseThreadReturn | SessionStub): UseAg
       // A text turn in flight on a call-less thread: there is no agent participant, no identity, no
       // tracks, and none of the connection flags are set.
       case 'task-submitted':
-      case 'task-working':
-      case 'task-input-required': {
-        const textMode: AgentStateTextModeCommon = {
+        return {
           ...common,
           identity: undefined,
           name: undefined,
           metadata: undefined,
 
+          state,
+          ...generateDerivedStateValues(state),
           failureReasons: null,
-          isConnected: false,
-          canListen: false,
-          isFinished: false,
-          isPending: false,
 
           cameraTrack: undefined,
           microphoneTrack: undefined,
+
+          taskStatus: undefined,
         };
-        if (state === 'task-working') {
-          return { ...textMode, state, taskStatus: textAgentTaskStatus };
-        }
-        return { ...textMode, state, taskStatus: undefined };
-      }
+
+      case 'task-input-required':
+        return {
+          ...common,
+          identity: undefined,
+          name: undefined,
+          metadata: undefined,
+
+          state,
+          ...generateDerivedStateValues(state),
+          failureReasons: null,
+
+          cameraTrack: undefined,
+          microphoneTrack: undefined,
+
+          taskStatus: undefined,
+        };
+
+      case 'task-working':
+        return {
+          ...common,
+          identity: undefined,
+          name: undefined,
+          metadata: undefined,
+
+          state,
+          ...generateDerivedStateValues(state),
+          failureReasons: null,
+
+          cameraTrack: undefined,
+          microphoneTrack: undefined,
+
+          taskStatus: textAgentTaskStatus,
+        };
 
       case 'disconnected':
         return {

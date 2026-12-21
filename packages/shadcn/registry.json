@@ -23,6 +23,20 @@
       "registryDependencies": ["button"]
     },
     {
+      "name": "agent-icon-toggle",
+      "type": "registry:component",
+      "title": "Agent Icon Toggle",
+      "description": "An icon toggle with a tooltip that says what went wrong, announces errors to screen readers, and shows a spinner while pending.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-icon-toggle.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "dependencies": ["lucide-react"],
+      "registryDependencies": ["toggle", "tooltip", "utils"]
+    },
+    {
       "name": "agent-track-toggle",
       "type": "registry:component",
       "title": "Agent Track Toggle",
@@ -39,7 +53,7 @@
         "class-variance-authority",
         "lucide-react"
       ],
-      "registryDependencies": ["toggle", "utils"]
+      "registryDependencies": ["@agents-ui/agent-icon-toggle", "utils"]
     },
     {
       "name": "agent-track-control",
@@ -108,7 +122,7 @@
       "registryDependencies": [
         "utils",
         "button",
-        "toggle",
+        "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-track-control",
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-disconnect-button",
@@ -435,6 +449,7 @@
       "files": [],
       "registryDependencies": [
         "@agents-ui/agent-disconnect-button",
+        "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-track-control",
         "@agents-ui/agent-control-bar",

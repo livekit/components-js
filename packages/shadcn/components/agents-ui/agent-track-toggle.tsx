@@ -6,11 +6,10 @@ import {
   MicOffIcon,
   MonitorUpIcon,
   MonitorOffIcon,
-  LoaderIcon,
   VideoIcon,
   VideoOffIcon,
 } from 'lucide-react';
-import { Toggle } from '@/components/ui/toggle';
+import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
 import { cn } from '@/lib/utils';
 
 export const agentTrackToggleVariants = cva(['size-9'], {
@@ -43,11 +42,7 @@ export const agentTrackToggleVariants = cva(['size-9'], {
   },
 });
 
-function getSourceIcon(source: Track.Source, enabled: boolean, pending = false) {
-  if (pending) {
-    return LoaderIcon;
-  }
-
+function getSourceIcon(source: Track.Source, enabled: boolean) {
   switch (source) {
     case Track.Source.Microphone:
       return enabled ? MicIcon : MicOffIcon;
@@ -80,7 +75,7 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
     source: 'camera' | 'microphone' | 'screen_share';
     /**
      * Whether the toggle is in a pending/loading state.
-     * When true, displays a loading spinner icon.
+     * When true, displays a loading spinner icon and ignores presses.
      * @defaultValue false
      */
     pending?: boolean;
@@ -132,7 +127,7 @@ export function AgentTrackToggle({
     () => (isControlled ? pressed : uncontrolledPressed) ?? false,
     [isControlled, pressed, uncontrolledPressed],
   );
-  const IconComponent = getSourceIcon(source as Track.Source, resolvedPressed, pending);
+  const IconComponent = getSourceIcon(source as Track.Source, resolvedPressed);
   const handlePressedChange = (nextPressed: boolean) => {
     if (!isControlled) {
       setUncontrolledPressed(nextPressed);
@@ -141,11 +136,12 @@ export function AgentTrackToggle({
   };
 
   return (
-    <Toggle
+    <AgentIconToggle
       size={size}
       variant={variant}
-      pressed={isControlled ? pressed : undefined}
-      defaultPressed={isControlled ? undefined : defaultPressed}
+      pressed={resolvedPressed}
+      pending={pending}
+      icon={<IconComponent />}
       aria-label={`Toggle ${source}`}
       onPressedChange={handlePressedChange}
       className={cn(
@@ -156,9 +152,6 @@ export function AgentTrackToggle({
         }),
       )}
       {...props}
-    >
-      <IconComponent className={cn(pending && 'animate-spin')} />
-      {props.children}
-    </Toggle>
+    />
   );
 }

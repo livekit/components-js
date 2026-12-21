@@ -2,6 +2,7 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 import { useThreadList } from './useThreadList';
+import { threadOperationLock } from './threadOperationLock';
 import { TokenSource } from 'livekit-client';
 import { fakeToken, identitySource, SERVER_URL } from './test-utils';
 
@@ -153,6 +154,31 @@ describe('useThreadList', () => {
     await act(() => result.current.refresh());
     expect(result.current.status).toBe('ready');
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3']);
+  });
+
+  test('page loads wait for the thread operation lock, so a refresh runs after a send that holds it', async () => {
+    const requests = mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    requests.length = 0;
+
+    // Stand in for a send that is creating a thread.
+    const unlock = await threadOperationLock.lock();
+    let refreshed = false;
+    act(() => {
+      void result.current.refresh().then(() => (refreshed = true));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(requests).toHaveLength(0);
+    expect(refreshed).toBe(false);
+
+    // The send's thread now exists; the refresh runs and sees it.
+    requests.threads.unshift({ threadId: 'tnew', scope: 'user-1' });
+    unlock();
+    await waitFor(() => expect(refreshed).toBe(true));
+    expect(requests).toHaveLength(1);
+    expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1']);
   });
 
   test('an explicit scope overrides the token identity', async () => {

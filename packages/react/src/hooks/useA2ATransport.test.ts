@@ -8,7 +8,7 @@ import { fakeToken, SERVER_URL } from './test-utils';
 
 /** A token fetch whose token names `threadId` (or no thread when omitted). */
 function tokenFetch(threadId?: string): ThreadTokenSourceFetch {
-  return async () => ({ serverUrl: SERVER_URL, participantToken: fakeToken(threadId) });
+  return async () => ({ serverUrl: SERVER_URL, participantToken: fakeToken({ threadId }) });
 }
 
 /** Stand in for the transport establishing a thread from a send's response. */
@@ -132,7 +132,7 @@ describe('useA2ATransport', () => {
       if (down) {
         throw new Error('token service unavailable');
       }
-      return { serverUrl: SERVER_URL, participantToken: fakeToken('AT_resume') };
+      return { serverUrl: SERVER_URL, participantToken: fakeToken({ threadId: 'AT_resume' }) };
     };
     const { result } = renderHook(() => useA2ATransport(fetch, {}));
     await waitFor(() => expect(result.current.status).toBe('error'));
@@ -178,7 +178,7 @@ describe('useA2ATransport', () => {
     const gate = new Promise<void>((resolve) => (finish = resolve));
     const fetch: ThreadTokenSourceFetch = async () => {
       await gate;
-      return { serverUrl: SERVER_URL, participantToken: fakeToken('AT_resume') };
+      return { serverUrl: SERVER_URL, participantToken: fakeToken({ threadId: 'AT_resume' }) };
     };
     const { result } = renderHook(() => useA2ATransport(fetch, {}), { wrapper: React.StrictMode });
     const pending = result.current.getTransport();

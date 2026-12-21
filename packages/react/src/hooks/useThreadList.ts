@@ -177,7 +177,7 @@ export function useThreadList(
   }, []);
 
   const fetchPage = React.useCallback(
-    (cursor: string | undefined, signal?: AbortSignal) => {
+    ({ cursor, signal }: { cursor?: string; signal?: AbortSignal } = {}) => {
       const { scopeOption, pageSize } = latestRef.current;
       return getClient().then((client) =>
         client.list({ scope: scopeOption, pageToken: cursor, limit: pageSize }, { signal }),
@@ -190,14 +190,14 @@ export function useThreadList(
   // other thread operations (see `threadOperationLock`): a refresh that starts while a send is creating
   // a thread waits for it, and so sees the new thread.
   const fetchPageInOrder = React.useCallback(
-    async (cursor: string | undefined, signal: AbortSignal) => {
+    async ({ cursor, signal }: { cursor?: string; signal: AbortSignal }) => {
       const unlock = await threadOperationLock.lock();
       try {
         if (signal.aborted) {
           // Superseded while waiting for the lock: skip the request.
           throw signal.reason;
         }
-        return await fetchPage(cursor, signal);
+        return await fetchPage({ cursor, signal });
       } finally {
         unlock();
       }
@@ -217,7 +217,7 @@ export function useThreadList(
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
       try {
-        const page = await fetchPageInOrder(undefined, controller.signal);
+        const page = await fetchPageInOrder({ signal: controller.signal });
         if (controller.signal.aborted) {
           return;
         }
@@ -255,7 +255,7 @@ export function useThreadList(
     const controller = begin();
     setState({ ...current, status: 'loading-more', error: null });
     try {
-      const page = await fetchPageInOrder(cursor, controller.signal);
+      const page = await fetchPageInOrder({ cursor, signal: controller.signal });
       if (controller.signal.aborted) {
         return;
       }
@@ -280,7 +280,7 @@ export function useThreadList(
     // Keep the current list on screen while refreshing (replaced only on success).
     setState({ ...previous, status: 'refreshing', error: null });
     try {
-      const page = await fetchPageInOrder(undefined, controller.signal);
+      const page = await fetchPageInOrder({ signal: controller.signal });
       if (controller.signal.aborted) {
         return;
       }
@@ -322,7 +322,7 @@ export function useThreadList(
       // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
       // Outside the thread operation lock: it's usually called while the send that started the thread
       // still holds the lock, and it only fills in a row, so it doesn't need to be ordered.
-      void fetchPage(undefined)
+      void fetchPage()
         .then((page) => {
           if (queryGenerationRef.current !== queryGeneration) {
             // The list now shows another query (its reload dropped the stub): this thread may not

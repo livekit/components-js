@@ -335,7 +335,11 @@ describe('AgentComposer', () => {
       const user = userEvent.setup();
       const onListeningChange = vi.fn();
       render(
-        <AgentComposer onSend={vi.fn()} listening={false} onListeningChange={onListeningChange} />,
+        <AgentComposer
+          onSend={vi.fn()}
+          isListening={false}
+          onListeningChange={onListeningChange}
+        />,
       );
 
       await user.click(getMicrophone());
@@ -348,7 +352,7 @@ describe('AgentComposer', () => {
         <AgentComposer
           onSend={vi.fn()}
           placeholder="Type something..."
-          listening={false}
+          isListening={false}
           onListeningChange={vi.fn()}
         />,
       );
@@ -359,7 +363,7 @@ describe('AgentComposer', () => {
         <AgentComposer
           onSend={vi.fn()}
           placeholder="Type something..."
-          listening
+          isListening
           onListeningChange={vi.fn()}
         />,
       );
@@ -370,7 +374,7 @@ describe('AgentComposer', () => {
 
     it("keeps an input's own placeholder while listening", () => {
       render(
-        <AgentComposer onSend={vi.fn()} listening onListeningChange={vi.fn()}>
+        <AgentComposer onSend={vi.fn()} isListening onListeningChange={vi.fn()}>
           <AgentComposerField>
             <AgentComposerInput placeholder="Type something..." />
             <AgentComposerMicrophone />
@@ -383,7 +387,7 @@ describe('AgentComposer', () => {
 
     it('can be placed in a custom layout', () => {
       render(
-        <AgentComposer onSend={vi.fn()} listening onListeningChange={vi.fn()}>
+        <AgentComposer onSend={vi.fn()} isListening onListeningChange={vi.fn()}>
           <AgentComposerField>
             <AgentComposerInput />
             <AgentComposerMicrophone aria-label="Talk" />
@@ -402,7 +406,11 @@ describe('AgentComposer', () => {
       const user = userEvent.setup();
       const onListeningChange = vi.fn();
       render(
-        <AgentComposer onSend={vi.fn()} onListeningChange={onListeningChange} microphonePending />,
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={onListeningChange}
+          isMicrophonePending
+        />,
       );
 
       await user.click(getMicrophone());
@@ -418,7 +426,7 @@ describe('AgentComposer', () => {
       render(
         <AgentComposer
           onSend={vi.fn()}
-          listening
+          isListening
           onListeningChange={onListeningChange}
           microphoneError={blocked}
         />,
@@ -554,7 +562,7 @@ describe('AgentComposer', () => {
     render(
       <AgentComposer
         onSend={vi.fn()}
-        listening
+        isListening
         onListeningChange={vi.fn()}
         labels={{
           message: 'Mensaje',
@@ -602,7 +610,7 @@ describe('AgentComposer', () => {
         <AgentComposer
           onSend={vi.fn()}
           onListeningChange={vi.fn()}
-          microphonePending
+          isMicrophonePending
           icons={icons}
         />,
       );
@@ -630,7 +638,7 @@ describe('AgentComposer', () => {
       expect(screen.queryByTestId('stop')).not.toBeInTheDocument();
 
       rerender(
-        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} listening icons={icons} />,
+        <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} isListening icons={icons} />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('stop'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();

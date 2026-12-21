@@ -8,7 +8,7 @@ Add `AgentComposerMicrophone`, which turns the session's microphone on so the ag
   placeholder changes to "Listening…". It shows a spinner while the microphone starts, and a
   crossed-out waveform when access is blocked or the microphone is unavailable, with a tooltip that
   says what to do.
-- With `onSend`, pass `listening`, `onListeningChange`, `microphonePending`, and `microphoneError`
+- With `onSend`, pass `isListening`, `onListeningChange`, `isMicrophonePending`, and `microphoneError`
   to use it.
 - Without `onSend`, it hides when the participant can't publish audio. With `pauseAgentAudio`, it
   starts and ends a call: the agent's audio is paused while it's off, so you only hear the agent

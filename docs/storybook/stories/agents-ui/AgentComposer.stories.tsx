@@ -141,9 +141,9 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
         className="flex-1"
       />
       <AgentComposer
-        listening={microphone.listening}
+        isListening={microphone.listening}
         onListeningChange={microphone.onListeningChange}
-        microphonePending={microphone.pending}
+        isMicrophonePending={microphone.pending}
         microphoneError={microphone.error}
         {...props}
         onSend={send}

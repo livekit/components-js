@@ -138,9 +138,9 @@ interface AgentComposerContextValue extends UseAgentComposerReturn {
   labels: AgentComposerLabels;
   icons: AgentComposerIcons;
   connecting: boolean;
-  listening?: boolean;
-  onListeningChange?: (listening: boolean) => void;
-  microphonePending?: boolean;
+  isListening?: boolean;
+  onListeningChange?: (isListening: boolean) => void;
+  isMicrophonePending?: boolean;
   microphoneError?: unknown;
 }
 
@@ -172,11 +172,11 @@ export interface AgentComposerProps
    */
   onSend?: UseAgentComposerProps['onSend'];
   /** Whether the microphone is on. Without `onSend`, it follows the session's microphone. */
-  listening?: boolean;
+  isListening?: boolean;
   /** Called when the microphone button is pressed. With `onSend`, pass it to show the button. */
-  onListeningChange?: (listening: boolean) => void;
+  onListeningChange?: (isListening: boolean) => void;
   /** Whether the microphone is starting. Without `onSend`, it's set for you. */
-  microphonePending?: boolean;
+  isMicrophonePending?: boolean;
   /** Why the microphone couldn't start, such as a `NotAllowedError`. Without `onSend`, it's set for you. */
   microphoneError?: unknown;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
@@ -207,9 +207,9 @@ function AgentComposerRoot({
   onValueChange,
   disabled,
   onError,
-  listening,
+  isListening,
   onListeningChange,
-  microphonePending,
+  isMicrophonePending,
   microphoneError,
   placeholder,
   labels: labelsProp,
@@ -254,9 +254,9 @@ function AgentComposerRoot({
         labels,
         icons,
         connecting,
-        listening,
+        isListening,
         onListeningChange,
-        microphonePending,
+        isMicrophonePending,
         microphoneError,
       }}
     >
@@ -264,14 +264,14 @@ function AgentComposerRoot({
         data-slot="agent-composer"
         data-disabled={composer.disabled ? '' : undefined}
         data-sending={composer.sending ? '' : undefined}
-        data-listening={listening ? '' : undefined}
+        data-listening={isListening ? '' : undefined}
         onSubmit={handleSubmit}
         className={cn('flex flex-col gap-1.5 text-sm', className)}
         {...props}
       >
         {children ?? (
           <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
-            <AgentComposerInput placeholder={listening ? undefined : placeholder} />
+            <AgentComposerInput placeholder={isListening ? undefined : placeholder} />
             <AgentComposerMicrophone />
             <AgentComposerSubmit />
           </AgentComposerField>
@@ -283,7 +283,7 @@ function AgentComposerRoot({
 
 function SessionChatComposer({
   disabled,
-  listening,
+  isListening,
   onListeningChange,
   onMicrophoneError,
   pauseAgentAudio = false,
@@ -318,7 +318,7 @@ function SessionChatComposer({
         permissions.canPublishSources.includes(MICROPHONE_SOURCE)));
 
   // Pausing keeps the subscription, so the agent's audio resumes as soon as the microphone is on
-  const inCall = listening ?? microphone.enabled;
+  const inCall = isListening ?? microphone.enabled;
   const agentAudio = useAgent().microphoneTrack?.publication;
   useEffect(() => {
     if (pauseAgentAudio && agentAudio instanceof RemoteTrackPublication) {
@@ -345,7 +345,7 @@ function SessionChatComposer({
         connectionState === ConnectionState.Reconnecting ||
         connectionState === ConnectionState.SignalReconnecting
       }
-      listening={inCall}
+      isListening={inCall}
       // Hides the button when the token can't publish audio
       onListeningChange={
         canPublishMicrophone
@@ -356,7 +356,7 @@ function SessionChatComposer({
             }
           : undefined
       }
-      microphonePending={props.microphonePending ?? microphone.pending}
+      isMicrophonePending={props.isMicrophonePending ?? microphone.pending}
       microphoneError={props.microphoneError ?? microphoneError}
     />
   );
@@ -485,7 +485,7 @@ export function AgentComposerInput({
     inputRef,
     labels,
     connecting,
-    listening,
+    isListening,
     sending,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerInput');
@@ -525,7 +525,7 @@ export function AgentComposerInput({
       placeholder={
         connecting
           ? labels.connecting
-          : (placeholder ?? (listening ? labels.listening : labels.placeholder))
+          : (placeholder ?? (isListening ? labels.listening : labels.placeholder))
       }
       aria-label={ariaLabel ?? labels.message}
       disabled={disabled || composerDisabled}
@@ -601,9 +601,9 @@ export function AgentComposerMicrophone({
   ...props
 }: AgentComposerMicrophoneProps) {
   const {
-    listening = false,
+    isListening = false,
     onListeningChange,
-    microphonePending,
+    isMicrophonePending,
     microphoneError,
     labels,
     icons,
@@ -633,11 +633,11 @@ export function AgentComposerMicrophone({
           <Toggle
             data-slot="agent-composer-microphone"
             data-error={error ? '' : undefined}
-            pressed={listening && !error}
+            pressed={isListening && !error}
             // Ignore presses while starting; disabling would drop keyboard focus
-            onPressedChange={microphonePending ? undefined : onListeningChange}
+            onPressedChange={isMicrophonePending ? undefined : onListeningChange}
             disabled={disabled || composerDisabled}
-            aria-busy={microphonePending || undefined}
+            aria-busy={isMicrophonePending || undefined}
             aria-label={ariaLabel ?? error?.label ?? labels.listen}
             className={cn(
               // A 44px hit area around the 36px button
@@ -649,11 +649,11 @@ export function AgentComposerMicrophone({
             {...props}
           >
             {children ??
-              (microphonePending
+              (isMicrophonePending
                 ? icons.microphonePending
                 : error
                   ? icons.microphoneError
-                  : listening
+                  : isListening
                     ? icons.stop
                     : icons.microphone)}
           </Toggle>

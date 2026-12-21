@@ -723,8 +723,9 @@ export function AgentComposerMicrophone({
             className={cn(
               // A 44px hit area around the 36px button
               "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-              'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
-              'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
+              // The tooltip trigger replaces `data-state`, so style the pressed state from ARIA
+              'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
+              'aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground',
               className,
             )}
             {...props}

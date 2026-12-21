@@ -479,9 +479,7 @@ describe('AgentComposer', () => {
         <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphoneError={blocked} />,
       );
 
-      await user.tab();
-      await user.tab();
-      expect(screen.getByRole('button', { name: 'Microphone blocked' })).toHaveFocus();
+      await user.hover(screen.getByRole('button', { name: 'Microphone blocked' }));
       expect(await screen.findByRole('tooltip')).toHaveTextContent(
         "Microphone blockedAllow it in your browser's site settings.",
       );

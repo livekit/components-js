@@ -144,7 +144,7 @@ describe('useThreadList', () => {
       if (down) {
         throw new Error('token service unavailable');
       }
-      return { serverUrl: SERVER_URL, participantToken: fakeToken(undefined, 'user-1') };
+      return { serverUrl: SERVER_URL, participantToken: fakeToken({ sub: 'user-1' }) };
     });
     const { result } = renderHook(() => useThreadList(source, {}));
     await waitFor(() => expect(result.current.status).toBe('error'));

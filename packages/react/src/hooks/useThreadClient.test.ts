@@ -26,7 +26,7 @@ describe('useThreadClient', () => {
     const gate = new Promise<void>((resolve) => (finish = resolve));
     const fetch: ThreadTokenSourceFetch = async () => {
       await gate;
-      return { serverUrl: SERVER_URL, participantToken: fakeToken(undefined, 'user-1') };
+      return { serverUrl: SERVER_URL, participantToken: fakeToken({ sub: 'user-1' }) };
     };
     const { result } = renderHook(() => useThreadClient(fetch, {}), { wrapper: React.StrictMode });
     const pending = result.current.getClient();

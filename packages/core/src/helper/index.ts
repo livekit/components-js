@@ -12,5 +12,6 @@ export {
 } from './grid-layouts';
 export { setDifference } from './set-helper';
 export { supportsScreenSharing } from './featureDetection';
+export { Future } from './future';
 export * from './transcriptions';
 export * from './participant-attributes';

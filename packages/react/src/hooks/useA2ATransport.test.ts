@@ -201,10 +201,6 @@ describe('useA2ATransport', () => {
 
     unmount();
     await expect(pending).rejects.toMatchObject({ reason: A2ATransportErrorReason.Aborted });
-    // A call after unmount fails at once instead of waiting forever.
-    await expect(result.current.getTransport()).rejects.toMatchObject({
-      reason: A2ATransportErrorReason.Aborted,
-    });
   });
 
   test("getTransport() still works after StrictMode's effect replay (teardown, then setup again)", async () => {

@@ -124,4 +124,39 @@ describe('useA2ATransport', () => {
     expect(state.a2aTransport).toBeNull();
     await expect(state.getTransport()).rejects.toBe(failure);
   });
+
+  test('getTransport retries a failed build, and reuses a successful one', async () => {
+    let down = true;
+    let fetches = 0;
+    const fetch: ThreadTokenSourceFetch = async () => {
+      fetches += 1;
+      if (down) {
+        throw new Error('token service unavailable');
+      }
+      return { serverUrl: SERVER_URL, participantToken: fakeToken('AT_resume') };
+    };
+    const { result } = renderHook(() => useA2ATransport(fetch, {}));
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(fetches).toBe(1);
+
+    // Still down: the retry fails too.
+    await expect(result.current.getTransport()).rejects.toThrow('token service unavailable');
+    expect(fetches).toBe(2);
+    await waitFor(() => expect(result.current.status).toBe('error'));
+
+    // Recovered: two concurrent callers share one retry, and the state follows it to ready.
+    down = false;
+    const [a, b] = await Promise.all([
+      result.current.getTransport(),
+      result.current.getTransport(),
+    ]);
+    expect(a).toBe(b);
+    expect(fetches).toBe(3);
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(expectReady(result.current).a2aTransport).toBe(a);
+
+    // A successful build is reused, not rebuilt.
+    expect(await result.current.getTransport()).toBe(a);
+    expect(fetches).toBe(3);
+  });
 });

@@ -1,7 +1,10 @@
 import * as React from 'react';
 import type TypedEventEmitter from 'typed-emitter';
-import type { TokenSourceFixed, TokenSourceFetchOptions } from 'livekit-client';
-import { TokenSourceConfigurable } from 'livekit-client';
+import {
+  TokenSourceConfigurable,
+  type TokenSourceFixed,
+  type TokenSourceFetchOptions,
+} from 'livekit-client';
 import { EventEmitter } from 'events';
 
 import type { A2ATransport } from '../a2a-transport/A2ATransport';

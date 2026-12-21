@@ -285,7 +285,7 @@ export function useThread(
       setThreadId(newThreadId);
       emitter.emit(ThreadEvent.ThreadStarted, newThreadId);
     },
-    [],
+    [emitter],
   );
 
   // A fixed token source with no thread baked in can't resolve a thread, and — unlike a configurable
@@ -320,9 +320,9 @@ export function useThread(
     }
     threadActionControllerRef.current.abort(ThreadError.aborted('The thread was switched.'));
     threadActionControllerRef.current = new AbortController();
-    // Only a change of conversation is navigation; `isPromotion` is read at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tokenSourceFetch]);
+    // `isPromotion` changing alone re-runs this, but the fetch is unchanged, so it returns early: only a
+    // change of conversation is navigation.
+  }, [tokenSourceFetch, isPromotion]);
 
   // Cancel any pending action when the thread unmounts: nothing is left to receive its result. A fresh
   // controller is handed out in case the component comes back (StrictMode's effect replay tears down

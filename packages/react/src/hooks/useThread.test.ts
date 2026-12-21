@@ -1,8 +1,8 @@
 import { describe, test, expect } from 'vitest';
 import * as React from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { TokenSource } from 'livekit-client';
-import { useThread, isUseThreadReturn } from './useThread';
+import { useThread, isUseThreadReturn, type UseThreadReturn } from './useThread';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
 /** Records the first error a child render throws, so an async render-throw can be asserted. */
@@ -145,5 +145,51 @@ describe('useThread thread-switch cancellation', () => {
     rerender();
     rerender();
     expect(signal.aborted).toBe(false);
+  });
+
+  test("a child effect never sees the previous thread's transport after a switch", async () => {
+    // React runs a child's effects before its parent's, so a child reacting to the new thread id runs
+    // before useThread's own effect starts the new thread's transport build.
+    const renders: Array<{ threadId: string | null; status: string; transportThread?: string }> =
+      [];
+    const effects: Array<{ threadId: string | null; transportThread?: string }> = [];
+    function Child({ thread }: { thread: UseThreadReturn }) {
+      renders.push({
+        threadId: thread.threadId,
+        status: thread.status,
+        transportThread: thread.a2aTransport?.threadId,
+      });
+      React.useEffect(() => {
+        void thread.internal
+          .getTransport()
+          .then((transport) =>
+            effects.push({ threadId: thread.threadId, transportThread: transport.threadId }),
+          );
+      }, [thread.threadId]);
+      return null;
+    }
+    const source = echoThreadSource();
+    function Page({ threadId }: { threadId: string }) {
+      const thread = useThread(source, { threadId, textEndpoint: 'chat' });
+      return React.createElement(Child, { thread });
+    }
+
+    const { rerender } = render(React.createElement(Page, { threadId: 'AT_A' }));
+    await waitFor(() => expect(renders.at(-1)?.status).toBe('ready'));
+    await act(async () => rerender(React.createElement(Page, { threadId: 'AT_B' })));
+    await waitFor(() => expect(effects.some((e) => e.threadId === 'AT_B')).toBe(true));
+    await waitFor(() => expect(renders.at(-1)?.status).toBe('ready'));
+
+    // No render pairs thread B with a ready transport for another thread...
+    for (const r of renders) {
+      if (r.status === 'ready') {
+        expect(r.transportThread).toBe(r.threadId);
+      }
+    }
+    // ...and the child effect for thread B got thread B's transport.
+    expect(effects).toEqual([
+      { threadId: 'AT_A', transportThread: 'AT_A' },
+      { threadId: 'AT_B', transportThread: 'AT_B' },
+    ]);
   });
 });

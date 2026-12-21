@@ -300,7 +300,7 @@ export function useThreadList(
 
   const optimisticPrepend = React.useCallback(
     (threadId: string): void => {
-      if (!threadId || stateRef.current.threads.some((thread) => thread.threadId === threadId)) {
+      if (stateRef.current.threads.some((thread) => thread.threadId === threadId)) {
         return;
       }
       // Show a stub at the top right away (the id alone renders a row); fill in the rest below.

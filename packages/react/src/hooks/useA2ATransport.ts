@@ -58,12 +58,6 @@ export type UseA2ATransportReturn = A2ATransportBuildState & {
 
 const LOADING: A2ATransportBuildState = { status: 'loading', a2aTransport: null };
 
-/** The thread id an issued token dispatches its agent with, if any. */
-function decodeTokenThreadId(participantToken: string): string | null {
-  const payload = decodeTokenPayload(participantToken);
-  return payload.roomConfig?.agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
-}
-
 /** The error a `getTransport()` caller gets when the hook unmounts before (or while) it waits. */
 function unmountedError() {
   return new A2ATransportError(
@@ -180,7 +174,9 @@ export function useA2ATransport(
         if (buildRunRef.current !== run) {
           return;
         }
-        const decodedThreadId = decodeTokenThreadId(participantToken);
+        // The thread id the token dispatches its agent with, if any.
+        const agents = decodeTokenPayload(participantToken).roomConfig?.agents;
+        const decodedThreadId = agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
         // A rebuild for the same conversation (the same token fetch and requested thread; only the
         // endpoint changed) stays on the thread the previous transport established. A new source, fetch
         // option, or requested thread is a new conversation, which does not inherit it.

@@ -4,9 +4,7 @@ import * as React from 'react';
 import { A2ATransportErrorReason, type A2ATransport } from '../a2a-transport/A2ATransport';
 import { useA2ATransport, type UseA2ATransportReturn } from './useA2ATransport';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
-import { fakeToken } from './test-utils';
-
-const SERVER_URL = 'wss://example.livekit.cloud';
+import { fakeToken, SERVER_URL } from './test-utils';
 
 /** A token fetch whose token names `threadId` (or no thread when omitted). */
 function tokenFetch(threadId?: string): ThreadTokenSourceFetch {

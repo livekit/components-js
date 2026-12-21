@@ -1,15 +1,24 @@
 import * as React from 'react';
 import { log } from '@livekit/components-core';
-import type {
-  TokenSourceConfigurable,
-  TokenSourceFixed,
-  TokenSourceFetchOptions,
+import {
+  Mutex,
+  type TokenSourceConfigurable,
+  type TokenSourceFixed,
+  type TokenSourceFetchOptions,
 } from 'livekit-client';
 
 import type { AgentThread, ThreadClientPage } from '../thread-client/ThreadClient';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useThreadClient } from './useThreadClient';
-import { threadOperationLock } from './threadOperationLock';
+
+/**
+ * Held while the list loads a page, so page loads run one at a time, in the order they started. A
+ * thread's send takes it too while it creates a thread, so a refresh that starts just before then
+ * waits, and sees the new thread instead of a snapshot from before it existed.
+ *
+ * @internal
+ */
+export const threadOperationLock = new Mutex();
 
 type UseThreadListCommonOptions = {
   /**
@@ -173,17 +182,6 @@ export function useThreadList(
   const latestRef = React.useRef({ scopeOption, pageSize });
   latestRef.current = { scopeOption, pageSize };
 
-  // The single in-flight request's controller (first page, loadMore, or refresh), or null when none is
-  // in flight. Starting a new operation aborts whatever it replaces; each operation checks
-  // `signal.aborted` before writing.
-  const inFlightRef = React.useRef<AbortController | null>(null);
-  const begin = React.useCallback((): AbortController => {
-    inFlightRef.current?.abort();
-    const controller = new AbortController();
-    inFlightRef.current = controller;
-    return controller;
-  }, []);
-
   const fetchPage = React.useCallback(
     ({ cursor, signal }: { cursor?: string; signal?: AbortSignal } = {}) => {
       const { scopeOption, pageSize } = latestRef.current;
@@ -197,26 +195,17 @@ export function useThreadList(
     [getClient],
   );
 
-  // Fetch a page while holding the thread operation lock, so the list's page loads run in order with
-  // other thread operations (see `threadOperationLock`): a refresh that starts while a send is creating
-  // a thread waits for it, and so sees the new thread.
-  // Once the request settles it frees the in-flight slot, unless a newer request already took it.
+  // Fetch a page while holding the thread operation lock (see `threadOperationLock`), until the request
+  // settles.
   const fetchPageInOrder = React.useCallback(
-    async ({ cursor, controller }: { cursor?: string; controller: AbortController }) => {
-      const { signal } = controller;
+    async ({ cursor, signal }: { cursor?: string; signal: AbortSignal }) => {
       const unlock = await threadOperationLock.lock();
-      try {
-        if (signal.aborted) {
-          // Superseded while waiting for the lock: skip the request.
-          throw signal.reason;
-        }
-        return await fetchPage({ cursor, signal });
-      } finally {
+      if (signal.aborted) {
+        // Superseded while waiting for the lock: skip the request.
         unlock();
-        if (inFlightRef.current === controller) {
-          inFlightRef.current = null;
-        }
+        throw signal.reason;
       }
+      return fetchPage({ cursor, signal }).finally(unlock);
     },
     [fetchPage],
   );
@@ -225,26 +214,16 @@ export function useThreadList(
   // fetched for an earlier query can tell it no longer applies.
   const queryGenerationRef = React.useRef(0);
 
-  // The controllers of `optimisticPrepend`'s in-flight detail fetches. They run outside the single
-  // in-flight slot, so they're tracked here and aborted when the query changes or the hook unmounts.
-  const prependControllersRef = React.useRef(new Set<AbortController>());
-  const abortPrependFetches = React.useCallback(() => {
-    for (const controller of prependControllersRef.current) {
-      controller.abort();
-    }
-    prependControllersRef.current.clear();
-  }, []);
-
   // Load the first page on mount, and whenever the query identity changes (reload from the start). The
   // client itself is rebuilt by `useThreadClient` on the same inputs, so `fetchPage` picks up the new one.
   React.useEffect(() => {
     queryGenerationRef.current += 1;
-    const controller = begin();
+    const controller = new AbortController();
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
       let page: ThreadClientPage<AgentThread>;
       try {
-        page = await fetchPageInOrder({ controller });
+        page = await fetchPageInOrder({ signal: controller.signal });
       } catch (err) {
         if (controller.signal.aborted) {
           return;
@@ -262,29 +241,24 @@ export function useThreadList(
         error: null,
       });
     })();
-    return () => {
-      controller.abort();
-      // A prepended thread's details are for the query being left.
-      abortPrependFetches();
-    };
+    return () => controller.abort();
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
     // a fetch-option leaf) and the list's own options. Call `refresh()` to pick up a changed credential
     // without remounting.
-  }, [
-    tokenSourceFetch,
-    scopeOption,
-    pageSize,
-    publicApiUrl,
-    begin,
-    fetchPageInOrder,
-    setState,
-    abortPrependFetches,
-  ]);
+  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, fetchPageInOrder, setState]);
+
+  // The in-flight `loadMore` request's controller, or null when there is none. Aborted when a refresh
+  // replaces the list, the query changes, or the list unmounts.
+  const loadMoreControllerRef = React.useRef<AbortController | null>(null);
+  React.useEffect(
+    () => () => loadMoreControllerRef.current?.abort(),
+    [tokenSourceFetch, scopeOption, pageSize, publicApiUrl],
+  );
 
   const loadMore = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
-    // Only page further from a settled state; `loading`/`loading-more`/`refreshing` already own the
-    // single in-flight slot, so this keeps requests from running in parallel.
+    // Only page further from a settled state: while the list is `loading`, `loading-more` or
+    // `refreshing`, a request is already in flight.
     if (current.status !== 'ready' && current.status !== 'error') {
       return;
     }
@@ -293,11 +267,12 @@ export function useThreadList(
       return;
     }
 
-    const controller = begin();
+    const controller = new AbortController();
+    loadMoreControllerRef.current = controller;
     setState({ ...current, status: 'loading-more', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ cursor, controller });
+      page = await fetchPageInOrder({ cursor, signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -306,6 +281,10 @@ export function useThreadList(
       const error = toError(err);
       setState({ ...stateRef.current, status: 'error', error });
       throw error;
+    } finally {
+      if (loadMoreControllerRef.current === controller) {
+        loadMoreControllerRef.current = null;
+      }
     }
     if (controller.signal.aborted) {
       return;
@@ -316,16 +295,28 @@ export function useThreadList(
       nextPageToken: page.nextPageToken,
       error: null,
     });
-  }, [begin, fetchPageInOrder, setState]);
+  }, [fetchPageInOrder, setState]);
+
+  // The in-flight `refresh` request's controller, or null when there is none. Aborted when another
+  // refresh replaces it, the query changes, or the list unmounts.
+  const refreshControllerRef = React.useRef<AbortController | null>(null);
+  React.useEffect(
+    () => () => refreshControllerRef.current?.abort(),
+    [tokenSourceFetch, scopeOption, pageSize, publicApiUrl],
+  );
 
   const refresh = React.useCallback(async (): Promise<void> => {
     const previous = stateRef.current;
-    const controller = begin();
+    // The refresh replaces the list, so a previous refresh or a loadMore still in flight is moot.
+    refreshControllerRef.current?.abort();
+    loadMoreControllerRef.current?.abort();
+    const controller = new AbortController();
+    refreshControllerRef.current = controller;
     // Keep the current list on screen while refreshing (replaced only on success).
     setState({ ...previous, status: 'refreshing', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ controller });
+      page = await fetchPageInOrder({ signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -333,6 +324,10 @@ export function useThreadList(
       const error = toError(err);
       setState({ ...stateRef.current, status: 'error', error });
       throw error;
+    } finally {
+      if (refreshControllerRef.current === controller) {
+        refreshControllerRef.current = null;
+      }
     }
     if (controller.signal.aborted) {
       return;
@@ -343,7 +338,21 @@ export function useThreadList(
       nextPageToken: page.nextPageToken,
       error: null,
     });
-  }, [begin, fetchPageInOrder, setState]);
+  }, [fetchPageInOrder, setState]);
+
+  // The controllers of `optimisticPrepend`'s in-flight detail fetches. Aborted when the query changes
+  // (the details are for the query being left) or the list unmounts.
+  const prependControllersRef = React.useRef(new Set<AbortController>());
+  React.useEffect(() => {
+    // The set is never replaced, so reading it here is the same as reading it at cleanup.
+    const prependControllers = prependControllersRef.current;
+    return () => {
+      for (const controller of prependControllers) {
+        controller.abort();
+      }
+      prependControllers.clear();
+    };
+  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl]);
 
   const optimisticPrepend = React.useCallback(
     (threadId: string): void => {
@@ -416,15 +425,6 @@ export function useThreadList(
         .finally(() => prependControllersRef.current.delete(controller));
     },
     [fetchPage, setState],
-  );
-
-  // Abort anything in flight on unmount.
-  React.useEffect(
-    () => () => {
-      inFlightRef.current?.abort();
-      abortPrependFetches();
-    },
-    [abortPrependFetches],
   );
 
   return React.useMemo((): UseThreadListReturn => {

@@ -60,6 +60,8 @@ describe('useThread', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.threadId).toBe('AT_resume');
+    // The transport is on the resumed thread too, so its sends and history reads carry it.
+    expect(result.current.a2aTransport?.threadId).toBe('AT_resume');
   });
 
   test('a fixed token source that names no thread settles to status error (not a render throw)', async () => {

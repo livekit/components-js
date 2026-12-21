@@ -6,6 +6,7 @@ import type { ThreadMessage, ThreadTextMessage } from '../thread-client/thread-m
 import { useThreadMessageStore } from './useThreadMessageStore';
 import { useThreadSendQueue } from './useThreadSendQueue';
 import { useThreadMessages } from './useThreadMessages';
+import { threadOperationLock } from './useThreadList';
 import type { UseThreadReturn } from './useThread';
 
 function agentReply(id: string, text: string): ThreadTextMessage {
@@ -76,6 +77,21 @@ function useFakeThread(
       },
     },
   } as unknown as UseThreadReturn;
+}
+
+/**
+ * Whether a send holds the write side of the thread operation lock: a reader can't get in right away.
+ * A probe that has to wait is released as soon as it gets in.
+ */
+async function writerHoldsLock(): Promise<boolean> {
+  let acquired = false;
+  const reading = threadOperationLock.lockRead().then((unlock) => {
+    acquired = true;
+    return unlock;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  void reading.then((unlock) => unlock());
+  return !acquired;
 }
 
 describe('useThreadMessages', () => {
@@ -742,5 +758,58 @@ describe('useThreadMessages cancel reporting', () => {
     await rejection;
     // Never accepted → the turn is rolled back, leaving the transcript as it was.
     expect(hasText(result.current.messages, 'A')).toBe(false);
+  });
+});
+
+describe('useThreadMessages thread operation lock', () => {
+  test("a send holds the thread operation lock until the agent's first frame", async () => {
+    let sendFirstFrame!: () => void;
+    const firstFrame = new Promise<void>((resolve) => (sendFirstFrame = resolve));
+    let finishTurn!: () => void;
+    const turnDone = new Promise<void>((resolve) => (finishTurn = resolve));
+    const tt = {
+      requestMessageStream: vi.fn(async () =>
+        (async function* () {
+          await firstFrame;
+          yield { kind: 'taskState', state: 'submitted' };
+          await turnDone;
+          yield { kind: 'taskState', state: 'completed' };
+        })(),
+      ),
+      disconnect: vi.fn(async () => {}),
+    };
+    const { result } = renderHook(() => useThreadMessages(useFakeThread(tt)));
+
+    let sent!: Promise<unknown>;
+    act(() => {
+      sent = result.current.send('hello');
+    });
+    await waitFor(() => expect(tt.requestMessageStream).toHaveBeenCalled());
+    // The agent hasn't accepted the turn (or named a new thread) yet.
+    expect(await writerHoldsLock()).toBe(true);
+
+    // Released on the first frame, while the rest of the response is still streaming.
+    sendFirstFrame();
+    await waitFor(async () => expect(await writerHoldsLock()).toBe(false));
+
+    finishTurn();
+    await act(async () => {
+      await sent;
+    });
+  });
+
+  test('a send that fails before any frame releases the thread operation lock', async () => {
+    const tt = {
+      requestMessageStream: vi.fn(async () => {
+        throw new Error('network down');
+      }),
+      disconnect: vi.fn(async () => {}),
+    };
+    const { result } = renderHook(() => useThreadMessages(useFakeThread(tt)));
+
+    await act(async () => {
+      await expect(result.current.send('hello')).rejects.toThrow('network down');
+    });
+    expect(await writerHoldsLock()).toBe(false);
   });
 });

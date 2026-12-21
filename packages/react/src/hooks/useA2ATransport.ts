@@ -19,22 +19,36 @@ type UseA2ATransportOptions = {
   threadId?: string;
 };
 
+/** A build is in flight: the first load, or a rebuild after the credentials or thread changed. */
+type A2ATransportBuildLoading = {
+  status: 'loading';
+  a2aTransport: null;
+  tokenThreadId?: undefined;
+  error?: undefined;
+};
+/** The latest build succeeded. */
+type A2ATransportBuildReady = {
+  status: 'ready';
+  a2aTransport: A2ATransport;
+  /** The thread id the token this transport was built from names, or null if it names none. */
+  tokenThreadId: string | null;
+  error?: undefined;
+};
+/** The latest build failed (e.g. the token fetch rejected). */
+type A2ATransportBuildError = {
+  status: 'error';
+  a2aTransport: null;
+  tokenThreadId?: undefined;
+  error: Error;
+};
+
 /**
  * Where the transport build is. Held as one state value, so the transport, the token's thread, and the
  * error always change together.
  * @internal
  */
 export type A2ATransportBuildState =
-  /** A build is in flight: the first load, or a rebuild after the credentials or thread changed. */
-  | { status: 'loading'; a2aTransport: null }
-  | {
-      status: 'ready';
-      a2aTransport: A2ATransport;
-      /** The thread id the token this transport was built from names, or null if it names none. */
-      tokenThreadId: string | null;
-    }
-  /** The latest build failed (e.g. the token fetch rejected). */
-  | { status: 'error'; a2aTransport: null; error: Error };
+  A2ATransportBuildLoading | A2ATransportBuildReady | A2ATransportBuildError;
 
 /** @internal */
 export type UseA2ATransportReturn = A2ATransportBuildState & {

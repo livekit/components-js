@@ -34,7 +34,7 @@ export type ThreadCallbacks = {
  *     message rather than crashing. See `UseThreadReturn`'s `error` variant.
  * @beta
  */
-export type ThreadStatus = 'loading' | 'ready' | 'error';
+export type ThreadStatus = UseThreadReturn['status'];
 
 type ThreadStateCommon = {
   /** The active conversation/thread id (A2A `contextId`), or null before one is established. */
@@ -60,6 +60,28 @@ type ThreadStateCommon = {
   };
 };
 
+/** The transport is being built (the first load, or a rebuild after the credentials change). */
+type ThreadStateLoading = ThreadStateCommon & {
+  status: 'loading';
+  a2aTransport: null;
+  error: null;
+};
+/** The transport is built and the thread is ready to send and receive. */
+type ThreadStateReady = ThreadStateCommon & {
+  status: 'ready';
+  a2aTransport: A2ATransport;
+  error: null;
+};
+/**
+ * The thread can't be used. `a2aTransport` is null if the transport build failed, and set if it was
+ * built but the thread couldn't be resolved (a fixed token with no thread id).
+ */
+type ThreadStateError = ThreadStateCommon & {
+  status: 'error';
+  a2aTransport: A2ATransport | null;
+  error: Error;
+};
+
 /**
  * The A2A text transport this thread sends and receives chat over. It is built asynchronously from
  * freshly fetched credentials, so it is null while a build is in flight (the first load, or a rebuild
@@ -67,14 +89,7 @@ type ThreadStateCommon = {
  * get it without racing the build.
  * @beta
  */
-export type UseThreadReturn =
-  | ({ status: 'loading'; a2aTransport: A2ATransport | null } & ThreadStateCommon)
-  | ({ status: 'ready'; a2aTransport: A2ATransport } & ThreadStateCommon)
-  | ({
-      status: 'error';
-      a2aTransport: A2ATransport | null;
-      error: Error | null;
-    } & ThreadStateCommon);
+export type UseThreadReturn = ThreadStateLoading | ThreadStateReady | ThreadStateError;
 
 /** @internal */
 export function isUseThreadReturn(value: unknown): value is UseThreadReturn {
@@ -303,7 +318,7 @@ export function useThread(
 
     switch (transport.status) {
       case 'loading':
-        return { ...common, status: 'loading', a2aTransport: null };
+        return { ...common, status: 'loading', a2aTransport: null, error: null };
       case 'error':
         return { ...common, status: 'error', a2aTransport: null, error: transport.error };
       case 'ready':
@@ -316,7 +331,7 @@ export function useThread(
             error: fixedTokenWithoutThreadError,
           };
         }
-        return { ...common, status: 'ready', a2aTransport: transport.a2aTransport };
+        return { ...common, status: 'ready', a2aTransport: transport.a2aTransport, error: null };
     }
   }, [transport, currentThreadId, internal, fixedTokenWithoutThreadError]);
 

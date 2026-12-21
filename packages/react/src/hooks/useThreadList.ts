@@ -88,13 +88,16 @@ export type UseThreadListReturn =
   | UseThreadListRefreshing
   | UseThreadListError;
 
-/** The hook's internal paging state. `nextPageToken` is the cursor of the next page (null = no more). */
-type ListState = {
-  status: 'loading' | 'ready' | 'loading-more' | 'refreshing' | 'error';
+type ListStateCommon = {
   threads: Array<AgentThread>;
+  /** The cursor of the next page (null = no more). */
   nextPageToken: string | null;
-  error: Error | null;
 };
+
+/** The hook's internal paging state. `error` is set only when `status` is `error`. */
+type ListState =
+  | (ListStateCommon & { status: Exclude<UseThreadListReturn['status'], 'error'>; error: null })
+  | (ListStateCommon & { status: 'error'; error: Error });
 
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
@@ -137,7 +140,7 @@ export function useThreadList(
     // referentially stable and fed with their latest values, so the query keys only on the primitives
     // below, not on this object's identity (which changes every render).
     ...unstableRestOptions
-  } = options as UseThreadListConfigurableOptions;
+  } = options;
 
   // A single fetch over the token source, fed with the latest fetch options; its identity changes only
   // when the source or a fetch-option leaf changes. `useThreadClient` builds (and rebuilds) the client
@@ -376,7 +379,7 @@ export function useThreadList(
       case 'refreshing':
         return { ...common, status: 'refreshing', hasMore, error: null };
       case 'error':
-        return { ...common, status: 'error', hasMore, error: state.error as Error };
+        return { ...common, status: 'error', hasMore, error: state.error };
     }
   }, [state, loadMore, refresh, optimisticPrepend]);
 }

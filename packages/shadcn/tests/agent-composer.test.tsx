@@ -35,6 +35,10 @@ vi.mock('@livekit/components-react', () => ({
   useLocalParticipantPermissions: () => permissions,
 }));
 
+vi.mock('@/components/agents-ui/agent-audio-visualizer-bar', () => ({
+  AgentAudioVisualizerBar: () => <div data-testid="level" />,
+}));
+
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: unknown) => void;
@@ -560,6 +564,33 @@ describe('AgentComposer', () => {
       expect(screen.getByRole('button', { name: 'Microphone unavailable' })).toContainElement(
         screen.getByTestId('error'),
       );
+    });
+
+    it("shows the microphone's level in place of its icon while listening", () => {
+      const icons = { microphone: icon('microphone') };
+      const microphoneTrack = {} as any;
+      const { rerender } = render(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneTrack={microphoneTrack}
+          icons={icons}
+        />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
+      expect(screen.queryByTestId('level')).not.toBeInTheDocument();
+
+      rerender(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          listening
+          microphoneTrack={microphoneTrack}
+          icons={icons}
+        />,
+      );
+      expect(getMicrophone()).toContainElement(screen.getByTestId('level'));
+      expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });
 
     it('uses the default for an icon passed as undefined', () => {

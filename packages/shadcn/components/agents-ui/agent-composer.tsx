@@ -58,16 +58,13 @@ export interface AgentComposerLabels {
   sending: string;
   /** The microphone button's accessible name. */
   listen: string;
-  /** The microphone button's name when the browser or the user blocked microphone access. */
+  /** The microphone button's name when access is blocked. */
   microphoneBlocked: string;
-  /** The microphone button's tooltip, under `microphoneBlocked`, saying how to allow access. */
+  /** The tooltip under `microphoneBlocked`, saying how to allow access. */
   microphoneBlockedHint: string;
-  /**
-   * The microphone button's name when the microphone couldn't start for another reason, such as
-   * having none or another app using it.
-   */
+  /** The microphone button's name when the microphone can't start for another reason. */
   microphoneUnavailable: string;
-  /** The microphone button's tooltip, under `microphoneUnavailable`, saying how to retry. */
+  /** The tooltip under `microphoneUnavailable`, saying how to retry. */
   microphoneUnavailableHint: string;
 }
 
@@ -96,9 +93,9 @@ export interface AgentComposerIcons {
   sending: ReactNode;
   /** The microphone button. */
   microphone: ReactNode;
-  /** The microphone button while listening, which turns it off. */
+  /** The microphone button while listening. */
   stop: ReactNode;
-  /** The microphone button while the microphone starts or stops. */
+  /** The microphone button while the microphone starts. */
   microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
   microphoneError: ReactNode;
@@ -117,43 +114,16 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
   microphoneError: <AudioLinesOffIcon />,
 };
 
-/** Fills in defaults for any icon that's missing or `undefined`. */
-function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentComposerIcons {
-  return {
-    send: icons.send ?? defaultAgentComposerIcons.send,
-    sending: icons.sending ?? defaultAgentComposerIcons.sending,
-    microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
-    stop: icons.stop ?? defaultAgentComposerIcons.stop,
-    microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
-    microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
-  };
+/** Fills in a default for each value that's missing or `undefined`, such as an untranslated label. */
+function withDefaults<T extends object>(defaults: T, values: Partial<T> = {}): T {
+  const defined = Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  );
+  return { ...defaults, ...defined };
 }
 
-/**
- * The microphone's `TrackSource` in the LiveKit protocol, as permissions list it. Spelled out to
- * avoid importing the protocol package, which is large.
- */
+/** `TrackSource.MICROPHONE`, spelled out to avoid importing the large protocol package. */
 const MICROPHONE_SOURCE = 2;
-
-/** Fills in defaults for any label that's missing or `undefined`, such as an untranslated one. */
-function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComposerLabels {
-  return {
-    message: labels.message ?? defaultAgentComposerLabels.message,
-    placeholder: labels.placeholder ?? defaultAgentComposerLabels.placeholder,
-    listening: labels.listening ?? defaultAgentComposerLabels.listening,
-    connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
-    send: labels.send ?? defaultAgentComposerLabels.send,
-    sending: labels.sending ?? defaultAgentComposerLabels.sending,
-    listen: labels.listen ?? defaultAgentComposerLabels.listen,
-    microphoneBlocked: labels.microphoneBlocked ?? defaultAgentComposerLabels.microphoneBlocked,
-    microphoneBlockedHint:
-      labels.microphoneBlockedHint ?? defaultAgentComposerLabels.microphoneBlockedHint,
-    microphoneUnavailable:
-      labels.microphoneUnavailable ?? defaultAgentComposerLabels.microphoneUnavailable,
-    microphoneUnavailableHint:
-      labels.microphoneUnavailableHint ?? defaultAgentComposerLabels.microphoneUnavailableHint,
-  };
-}
 
 /** The default layout's field: a bordered box with a focus ring around the input. */
 const DEFAULT_FIELD_CLASS_NAME = cn(
@@ -201,35 +171,22 @@ export interface AgentComposerProps
    * throws.
    */
   onSend?: UseAgentComposerProps['onSend'];
-  /**
-   * Whether the microphone is on, so the agent can hear you. Without `onSend`, it follows the
-   * session's microphone.
-   */
+  /** Whether the microphone is on. Without `onSend`, it follows the session's microphone. */
   listening?: boolean;
-  /**
-   * Called when `AgentComposerMicrophone` is toggled. Without `onSend`, it turns the session's
-   * microphone on or off. With `onSend`, pass it to show the microphone.
-   */
+  /** Called when the microphone button is pressed. With `onSend`, pass it to show the button. */
   onListeningChange?: (listening: boolean) => void;
-  /** Whether the microphone is starting or stopping. Without `onSend`, it's set for you. */
+  /** Whether the microphone is starting. Without `onSend`, it's set for you. */
   microphonePending?: boolean;
-  /**
-   * Why the microphone couldn't start, such as a `NotAllowedError` when access is blocked. Without
-   * `onSend`, it's set for you.
-   */
+  /** Why the microphone couldn't start, such as a `NotAllowedError`. Without `onSend`, it's set for you. */
   microphoneError?: unknown;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
   onMicrophoneError?: (error: unknown) => void;
   /**
-   * Pauses the agent's audio while the microphone is off, so the microphone button starts and ends
-   * a call and you only hear the agent during one. Off by default, so the agent stays audible and
-   * the button only turns your microphone on and off. Only used without `onSend`.
+   * Pauses the agent's audio while the microphone is off, so the button starts and ends a call.
+   * Only used without `onSend`.
    */
   pauseAgentAudio?: boolean;
-  /**
-   * Placeholder text for the default layout's input, replaced by `labels.listening` while the
-   * microphone is on. Defaults to `labels.placeholder`.
-   */
+  /** The default layout's placeholder, replaced by `labels.listening` while listening. */
   placeholder?: string;
   /** Text the composer shows and announces. */
   labels?: Partial<AgentComposerLabels>;
@@ -274,8 +231,8 @@ function AgentComposerRoot({
     disabled,
     onError,
   });
-  const labels = withDefaultLabels(labelsProp);
-  const icons = withDefaultIcons(iconsProp);
+  const labels = withDefaults(defaultAgentComposerLabels, labelsProp);
+  const icons = withDefaults(defaultAgentComposerIcons, iconsProp);
   const Comp = asChild ? Slot.Root : 'form';
 
   const handleSubmit = (event: FormSubmitEvent) => {
@@ -335,7 +292,7 @@ function SessionChatComposer({
   const { send } = useChat();
   const connectionState = useConnectionState();
   const [microphoneError, setMicrophoneError] = useState<unknown>();
-  // `useTrackToggle` keeps the first `onDeviceError` it's given, so read the latest prop from a ref
+  // `useTrackToggle` keeps its first `onDeviceError`, so read the latest callback from a ref
   const onMicrophoneErrorRef = useRef(onMicrophoneError);
   useEffect(() => {
     onMicrophoneErrorRef.current = onMicrophoneError;
@@ -348,22 +305,19 @@ function SessionChatComposer({
     source: Track.Source.Microphone,
     onDeviceError: handleMicrophoneError,
   });
-  // The microphone can turn on another way, such as a separate track toggle, so a working
-  // microphone clears an earlier error
+  // Clear an earlier error once the microphone turns on, whatever turned it on
   useEffect(() => {
     if (microphone.enabled) setMicrophoneError(undefined);
   }, [microphone.enabled]);
   const permissions = useLocalParticipantPermissions();
-  // Until the server sends permissions, assume the microphone is allowed, so it doesn't pop in later
+  // Assume it's allowed until permissions arrive, so the button doesn't pop in
   const canPublishMicrophone =
     !permissions ||
     (permissions.canPublish &&
       (permissions.canPublishSources.length === 0 ||
         permissions.canPublishSources.includes(MICROPHONE_SOURCE)));
 
-  // With `pauseAgentAudio`, the call covers both directions, so the agent's voice only plays while
-  // the microphone is on. Pausing keeps the subscription, so the agent's track stays available to
-  // turn back on.
+  // Pausing keeps the subscription, so the agent's audio resumes as soon as the microphone is on
   const inCall = listening ?? microphone.enabled;
   const agentAudio = useAgent().microphoneTrack?.publication;
   useEffect(() => {
@@ -373,7 +327,7 @@ function SessionChatComposer({
   }, [pauseAgentAudio, agentAudio, inCall]);
   useEffect(() => {
     if (!pauseAgentAudio || !(agentAudio instanceof RemoteTrackPublication)) return;
-    // Leave the agent's voice on when pausing stops or the composer goes away
+    // Leave the agent audible when pausing stops or the composer unmounts
     return () => agentAudio.setEnabled(true);
   }, [pauseAgentAudio, agentAudio]);
 
@@ -392,13 +346,13 @@ function SessionChatComposer({
         connectionState === ConnectionState.SignalReconnecting
       }
       listening={inCall}
-      // Leaving this out hides the microphone button when the token can't publish audio
+      // Hides the button when the token can't publish audio
       onListeningChange={
         canPublishMicrophone
           ? (next) => {
               onListeningChange?.(next);
               setMicrophoneError(undefined);
-              Promise.resolve(microphone.toggle(next)).catch(handleMicrophoneError);
+              microphone.toggle(next).catch(handleMicrophoneError);
             }
           : undefined
       }
@@ -418,8 +372,7 @@ function SessionChatComposer({
  * `data-listening` while the microphone is on.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
- * With `pauseAgentAudio`, the microphone button then starts and ends a call: while it's off, the
- * agent's audio is paused, so you only hear the agent during a call. Pass `onSend` to use it
+ * With `pauseAgentAudio`, the microphone button starts and ends a call. Pass `onSend` to use it
  * anywhere, such as with your own transport or in tests.
  *
  * @extends ComponentProps<'form'>
@@ -568,7 +521,7 @@ export function AgentComposerInput({
       data-slot="agent-composer-input"
       rows={1}
       value={value}
-      // A placeholder passed here wins over "Listening…", so custom layouts keep their own text
+      // A passed placeholder wins over "Listening…"
       placeholder={
         connecting
           ? labels.connecting
@@ -633,11 +586,10 @@ export type AgentComposerMicrophoneProps = Omit<
 >;
 
 /**
- * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and a stop
- * icon while listening. It shows a spinner while the microphone starts, and a crossed-out waveform
- * when it can't, with a tooltip that says what to do. Clicking it tries again. `AgentComposer`'s
- * `icons` replaces each of these icons, and children replace them all. Renders nothing when the
- * composer has no `onListeningChange`, which is set for you without `onSend`.
+ * Turns the microphone on and off. It shows a stop icon while listening, a spinner while starting,
+ * and a crossed-out waveform with a tooltip when the microphone can't start. `icons` on
+ * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
+ * `onListeningChange`.
  *
  * @extends ComponentProps<typeof Toggle>
  */
@@ -660,39 +612,37 @@ export function AgentComposerMicrophone({
   const [tooltipOpen, setTooltipOpen] = useState(false);
   if (!onListeningChange) return null;
 
-  // Browsers reject with a DOMException, which isn't always an `Error` subclass
+  // Browsers reject with a DOMException, which isn't always an `Error`
   const blocked =
     typeof microphoneError === 'object' &&
     microphoneError !== null &&
     'name' in microphoneError &&
     microphoneError.name === 'NotAllowedError';
-  const errorLabel =
+  const error =
     microphoneError === undefined
       ? undefined
       : blocked
-        ? labels.microphoneBlocked
-        : labels.microphoneUnavailable;
-  const errorHint = blocked ? labels.microphoneBlockedHint : labels.microphoneUnavailableHint;
+        ? { label: labels.microphoneBlocked, hint: labels.microphoneBlockedHint }
+        : { label: labels.microphoneUnavailable, hint: labels.microphoneUnavailableHint };
 
   // The tooltip stays mounted so the button keeps focus when an error comes or goes
   return (
     <TooltipProvider>
-      <Tooltip open={errorLabel !== undefined && tooltipOpen} onOpenChange={setTooltipOpen}>
+      <Tooltip open={error !== undefined && tooltipOpen} onOpenChange={setTooltipOpen}>
         <TooltipTrigger asChild>
           <Toggle
             data-slot="agent-composer-microphone"
-            data-error={errorLabel ? '' : undefined}
-            pressed={listening && !errorLabel}
-            // Ignore presses while the microphone starts, rather than disabling the button, which
-            // would drop keyboard focus
+            data-error={error ? '' : undefined}
+            pressed={listening && !error}
+            // Ignore presses while starting; disabling would drop keyboard focus
             onPressedChange={microphonePending ? undefined : onListeningChange}
             disabled={disabled || composerDisabled}
             aria-busy={microphonePending || undefined}
-            aria-label={ariaLabel ?? errorLabel ?? labels.listen}
+            aria-label={ariaLabel ?? error?.label ?? labels.listen}
             className={cn(
               // A 44px hit area around the 36px button
               "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-              // The tooltip trigger replaces `data-state`, so style the pressed state from ARIA
+              // The tooltip trigger overwrites `data-state`
               'aria-pressed:text-foreground',
               className,
             )}
@@ -701,7 +651,7 @@ export function AgentComposerMicrophone({
             {children ??
               (microphonePending
                 ? icons.microphonePending
-                : errorLabel
+                : error
                   ? icons.microphoneError
                   : listening
                     ? icons.stop
@@ -709,8 +659,8 @@ export function AgentComposerMicrophone({
           </Toggle>
         </TooltipTrigger>
         <TooltipContent className="flex flex-col gap-0.5">
-          <span className="font-medium">{errorLabel}</span>
-          <span>{errorHint}</span>
+          <span className="font-medium">{error?.label}</span>
+          <span>{error?.hint}</span>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

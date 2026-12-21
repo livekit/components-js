@@ -54,7 +54,7 @@ const getForm = () => getInput().closest('form')!;
 describe('AgentComposer', () => {
   beforeEach(() => {
     sendMock.mockReset();
-    toggleMicrophoneMock.mockReset();
+    toggleMicrophoneMock.mockReset().mockResolvedValue(true);
     connectionState = ConnectionState.Connected;
     microphoneEnabled = false;
     microphonePending = false;

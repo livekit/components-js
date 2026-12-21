@@ -51,7 +51,7 @@ function deferred() {
 
 const getInput = () => screen.getByRole('textbox', { name: 'Message' });
 const getSubmit = () => screen.getByRole('button', { name: 'Send message' });
-const getMicrophone = () => screen.getByRole('button', { name: 'Listen' });
+const getMicrophone = () => screen.getByRole('button', { name: 'Call' });
 const getForm = () => getInput().closest('form')!;
 
 describe('AgentComposer', () => {
@@ -340,7 +340,7 @@ describe('AgentComposer', () => {
     it('is hidden without onListeningChange when using onSend', () => {
       render(<AgentComposer onSend={vi.fn()} />);
 
-      expect(screen.queryByRole('button', { name: 'Listen' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument();
     });
 
     it('reports listening changes', async () => {
@@ -566,8 +566,8 @@ describe('AgentComposer', () => {
       );
     });
 
-    it("shows the microphone's level in place of its icon while listening", () => {
-      const icons = { microphone: icon('microphone') };
+    it("shows the end-call icon after the microphone's level while listening", () => {
+      const icons = { microphone: icon('microphone'), microphoneOn: icon('microphone-on') };
       const microphoneTrack = {} as any;
       const { rerender } = render(
         <AgentComposer
@@ -578,6 +578,7 @@ describe('AgentComposer', () => {
         />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
+      expect(screen.queryByTestId('microphone-on')).not.toBeInTheDocument();
       expect(screen.queryByTestId('level')).not.toBeInTheDocument();
 
       rerender(
@@ -590,6 +591,7 @@ describe('AgentComposer', () => {
         />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('level'));
+      expect(getMicrophone()).toContainElement(screen.getByTestId('microphone-on'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
     });
 
@@ -681,7 +683,7 @@ describe('AgentComposer', () => {
       permissions = { canPublish: true, canPublishSources: [1] };
       render(<AgentComposer />);
 
-      expect(screen.queryByRole('button', { name: 'Listen' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument();
     });
 
     it('shows the microphone when the token can publish audio', () => {

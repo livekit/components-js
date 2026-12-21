@@ -21,7 +21,7 @@ import {
   useTrackToggle,
 } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
-import { AudioLinesIcon, LoaderIcon, MicOffIcon, SendHorizontal } from 'lucide-react';
+import { LoaderIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -70,7 +70,7 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
-  listen: 'Listen',
+  listen: 'Call',
   microphoneBlocked: 'Microphone blocked',
   microphoneUnavailable: 'Microphone unavailable',
   characterCount: (length, maxLength) => `${length} of ${maxLength} characters`,
@@ -86,11 +86,13 @@ export interface AgentComposerIcons {
   send: ReactNode;
   /** The send button while a message sends. */
   sending: ReactNode;
-  /**
-   * The microphone button. While listening, the microphone's level replaces it when the composer
-   * has a `microphoneTrack`.
-   */
+  /** The microphone button. */
   microphone: ReactNode;
+  /**
+   * The microphone button while listening, which ends the call. The microphone's level shows before
+   * it when the composer has a `microphoneTrack`.
+   */
+  microphoneOn: ReactNode;
   /** The microphone button while the microphone starts or stops. */
   microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
@@ -102,7 +104,8 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
   sending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
-  microphone: <AudioLinesIcon />,
+  microphone: <PhoneIcon />,
+  microphoneOn: <PhoneOffIcon />,
   microphonePending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
@@ -115,6 +118,7 @@ function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentCompose
     send: icons.send ?? defaultAgentComposerIcons.send,
     sending: icons.sending ?? defaultAgentComposerIcons.sending,
     microphone: icons.microphone ?? defaultAgentComposerIcons.microphone,
+    microphoneOn: icons.microphoneOn ?? defaultAgentComposerIcons.microphoneOn,
     microphonePending: icons.microphonePending ?? defaultAgentComposerIcons.microphonePending,
     microphoneError: icons.microphoneError ?? defaultAgentComposerIcons.microphoneError,
   };
@@ -630,12 +634,12 @@ export type AgentComposerMicrophoneProps = Omit<
 >;
 
 /**
- * Turns the microphone on so the agent can hear you, and off again. It starts off and fills in
- * while listening, with the microphone's level in place of the icon when the composer has a
- * `microphoneTrack`. It shows a spinner while the microphone starts, and a crossed-out icon when it
- * can't, which you can click to try again. `AgentComposer`'s `icons` replaces each of these icons,
- * and children replace them all. Renders nothing when the composer has no `onListeningChange`,
- * which is set for you without `onSend`.
+ * Turns the microphone on so the agent can hear you, and off again. It shows a phone while off.
+ * While listening, it fills in red with an end-call icon, after the microphone's level when the
+ * composer has a `microphoneTrack`. It shows a spinner while the microphone starts, and a
+ * crossed-out icon when it can't, which you can click to try again. `AgentComposer`'s `icons`
+ * replaces each of these icons, and children replace them all. Renders nothing when the composer
+ * has no `onListeningChange`, which is set for you without `onSend`.
  *
  * @extends ComponentProps<typeof Toggle>
  */
@@ -682,8 +686,8 @@ export function AgentComposerMicrophone({
       className={cn(
         // A 44px hit area around the 36px button
         "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
-        'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
-        'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
+        'data-[state=on]:bg-destructive data-[state=on]:text-white dark:data-[state=on]:bg-destructive/60',
+        'data-[state=on]:hover:bg-destructive/90 data-[state=on]:hover:text-white',
         'data-error:text-destructive data-error:hover:text-destructive',
         className,
       )}
@@ -694,17 +698,22 @@ export function AgentComposerMicrophone({
           icons.microphonePending
         ) : errorLabel ? (
           icons.microphoneError
-        ) : listening && microphoneTrack ? (
-          <AgentAudioVisualizerBar
-            size="icon"
-            barCount={3}
-            state="speaking"
-            audioTrack={microphoneTrack}
-            aria-hidden
-            className="flex h-4 w-auto items-center gap-0.5"
-          >
-            <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
-          </AgentAudioVisualizerBar>
+        ) : listening ? (
+          <>
+            {microphoneTrack && (
+              <AgentAudioVisualizerBar
+                size="icon"
+                barCount={3}
+                state="speaking"
+                audioTrack={microphoneTrack}
+                aria-hidden
+                className="flex h-4 w-auto items-center gap-0.5"
+              >
+                <span className="h-full min-h-0.5 w-0.5 origin-center rounded-full bg-current" />
+              </AgentAudioVisualizerBar>
+            )}
+            {icons.microphoneOn}
+          </>
         ) : (
           icons.microphone
         ))}

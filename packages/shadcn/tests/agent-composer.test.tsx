@@ -49,7 +49,7 @@ function deferred() {
 
 const getInput = () => screen.getByRole('textbox', { name: 'Message' });
 const getSubmit = () => screen.getByRole('button', { name: 'Send message' });
-const getMicrophone = () => screen.getByRole('button', { name: 'Voice' });
+const getMicrophone = () => screen.getByRole('button', { name: 'Talk to agent' });
 const getForm = () => getInput().closest('form')!;
 
 describe('AgentComposer', () => {
@@ -329,7 +329,7 @@ describe('AgentComposer', () => {
     it('is hidden without onListeningChange when using onSend', () => {
       render(<AgentComposer onSend={vi.fn()} />);
 
-      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Talk to agent' })).not.toBeInTheDocument();
     });
 
     it('reports listening changes', async () => {
@@ -480,12 +480,16 @@ describe('AgentComposer', () => {
       );
     });
 
-    it('names the button in a tooltip without an error', async () => {
+    it('says what the button does in a tooltip without an error', async () => {
       const user = userEvent.setup();
-      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
+      const { rerender } = render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
 
       await user.hover(getMicrophone());
-      expect(await screen.findByRole('tooltip')).toHaveTextContent('Voice');
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Talk to agent');
+
+      rerender(<AgentComposer onSend={vi.fn()} isListening onListeningChange={vi.fn()} />);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Stop talking');
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('announces an error and shows its tooltip when a press fails', async () => {
@@ -715,7 +719,7 @@ describe('AgentComposer', () => {
       permissions = { canPublish: true, canPublishSources: [1] };
       render(<AgentComposer />);
 
-      expect(screen.queryByRole('button', { name: 'Voice' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Talk to agent' })).not.toBeInTheDocument();
     });
 
     it('shows the microphone when the token can publish audio', () => {

@@ -186,6 +186,8 @@ export function AgentComposerMicrophone({
               <span className="font-medium">{error.label}</span>
               <span>{error.hint}</span>
             </>
+          ) : isListening ? (
+            labels.stopListening
           ) : (
             labels.listen
           )}

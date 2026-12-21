@@ -104,8 +104,10 @@ export interface AgentComposerLabels {
   send: string;
   /** The send button's tooltip and accessible name while a message sends. */
   sending: string;
-  /** The microphone button's accessible name. */
+  /** The microphone button's accessible name, and its tooltip while the microphone is off. */
   listen: string;
+  /** The microphone button's tooltip while the microphone is on. */
+  stopListening: string;
   /** The microphone button's name when access is blocked. */
   microphoneBlocked: string;
   /** The tooltip under `microphoneBlocked`, saying how to allow access. */

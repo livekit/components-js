@@ -704,7 +704,6 @@ export function AgentComposerMicrophone({
         "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
         'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
         'data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
-        'data-error:text-destructive data-error:hover:text-destructive',
         className,
       )}
       {...props}

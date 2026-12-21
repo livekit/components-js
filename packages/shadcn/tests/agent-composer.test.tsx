@@ -368,6 +368,19 @@ describe('AgentComposer', () => {
       expect(container.firstElementChild).toHaveAttribute('data-listening');
     });
 
+    it("keeps an input's own placeholder while listening", () => {
+      render(
+        <AgentComposer onSend={vi.fn()} listening onListeningChange={vi.fn()}>
+          <AgentComposerField>
+            <AgentComposerInput placeholder="Type something..." />
+            <AgentComposerMicrophone />
+          </AgentComposerField>
+        </AgentComposer>,
+      );
+
+      expect(getInput()).toHaveAttribute('placeholder', 'Type something...');
+    });
+
     it('can be placed in a custom layout', () => {
       render(
         <AgentComposer onSend={vi.fn()} listening onListeningChange={vi.fn()}>

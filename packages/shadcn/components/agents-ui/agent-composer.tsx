@@ -226,7 +226,10 @@ export interface AgentComposerProps
    * the button only turns your microphone on and off. Only used without `onSend`.
    */
   pauseAgentAudio?: boolean;
-  /** Placeholder text for the default layout's input. Defaults to `labels.placeholder`. */
+  /**
+   * Placeholder text for the default layout's input, replaced by `labels.listening` while the
+   * microphone is on. Defaults to `labels.placeholder`.
+   */
   placeholder?: string;
   /** Text the composer shows and announces. */
   labels?: Partial<AgentComposerLabels>;
@@ -311,7 +314,7 @@ function AgentComposerRoot({
       >
         {children ?? (
           <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
-            <AgentComposerInput placeholder={placeholder} />
+            <AgentComposerInput placeholder={listening ? undefined : placeholder} />
             <AgentComposerMicrophone />
             <AgentComposerSubmit />
           </AgentComposerField>
@@ -500,7 +503,8 @@ function prefersNewLineOnEnter() {
 
 /**
  * The composer's text field. It grows with its content and takes all textarea props. Its
- * placeholder changes while the session connects and while the microphone is on.
+ * placeholder changes while the session connects, and while the microphone is on unless you pass
+ * `placeholder`.
  *
  * @extends ComponentProps<'textarea'>
  */
@@ -559,12 +563,11 @@ export function AgentComposerInput({
       data-slot="agent-composer-input"
       rows={1}
       value={value}
+      // A placeholder passed here wins over "Listening…", so custom layouts keep their own text
       placeholder={
         connecting
           ? labels.connecting
-          : listening
-            ? labels.listening
-            : (placeholder ?? labels.placeholder)
+          : (placeholder ?? (listening ? labels.listening : labels.placeholder))
       }
       aria-label={ariaLabel ?? labels.message}
       disabled={disabled || composerDisabled}

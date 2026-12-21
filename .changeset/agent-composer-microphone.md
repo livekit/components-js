@@ -4,7 +4,7 @@
 
 Add `AgentComposerMicrophone`, which turns the session's microphone on so the agent can hear you.
 
-- It shows a waveform. While it's on, it fills in with a stop icon that turns it off, and the
+- It shows a waveform. While it's on, it shows a stop icon that turns it off, and the
   placeholder changes to "Listening…". It shows a spinner while the microphone starts, and a
   crossed-out waveform when access is blocked or the microphone is unavailable, with a tooltip that
   says what to do.

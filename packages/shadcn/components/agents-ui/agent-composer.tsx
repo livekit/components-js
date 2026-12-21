@@ -666,8 +666,8 @@ export type AgentComposerMicrophoneProps = Omit<
 >;
 
 /**
- * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and fills
- * in with a stop icon while listening. It shows a spinner while the microphone starts, and a
+ * Turns the microphone on so the agent can hear you, and off again. It shows a waveform, and a stop
+ * icon while listening. It shows a spinner while the microphone starts, and a
  * crossed-out waveform when it can't, with a tooltip that says what to do. Clicking it tries again.
  * `AgentComposer`'s `icons` replaces each of these icons, and children replace them all. Renders
  * nothing when the composer has no `onListeningChange`, which is set for you without `onSend`.
@@ -724,8 +724,7 @@ export function AgentComposerMicrophone({
               // A 44px hit area around the 36px button
               "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end after:absolute after:-inset-1 after:content-['']",
               // The tooltip trigger replaces `data-state`, so style the pressed state from ARIA
-              'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
-              'aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground',
+              'aria-pressed:text-foreground',
               className,
             )}
             {...props}

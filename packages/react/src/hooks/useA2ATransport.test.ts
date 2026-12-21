@@ -175,7 +175,7 @@ describe('useA2ATransport', () => {
     });
   });
 
-  test("StrictMode's effect replay doesn't reject a waiting getTransport()", async () => {
+  test("getTransport() still works after StrictMode's effect replay (teardown, then setup again)", async () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => (finish = resolve));
     const fetch: ThreadTokenSourceFetch = async () => {
@@ -184,8 +184,6 @@ describe('useA2ATransport', () => {
     };
     const { result } = renderHook(() => useA2ATransport(fetch, {}), { wrapper: React.StrictMode });
     const pending = result.current.getTransport();
-    // Let the replay's deferred cleanup run before the build finishes.
-    await Promise.resolve();
     finish();
 
     const transport = await pending;

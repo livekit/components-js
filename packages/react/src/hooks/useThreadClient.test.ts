@@ -21,7 +21,7 @@ describe('useThreadClient', () => {
     });
   });
 
-  test("StrictMode's effect replay doesn't reject a waiting getClient()", async () => {
+  test("getClient() still works after StrictMode's effect replay (teardown, then setup again)", async () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => (finish = resolve));
     const fetch: ThreadTokenSourceFetch = async () => {
@@ -30,8 +30,6 @@ describe('useThreadClient', () => {
     };
     const { result } = renderHook(() => useThreadClient(fetch, {}), { wrapper: React.StrictMode });
     const pending = result.current.getClient();
-    // Let the replay's deferred cleanup run before the build finishes.
-    await Promise.resolve();
     finish();
 
     await expect(pending).resolves.toBeDefined();

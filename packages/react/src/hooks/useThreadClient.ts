@@ -8,7 +8,6 @@ import {
 } from '../thread-client/ThreadClient';
 import { Future } from '../future';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
-import { useUnmountEffect } from './useUnmountEffect';
 
 type UseThreadClientOptions = {
   /** Overrides the Public API base URL, otherwise derived from the credentials' server url. */
@@ -47,7 +46,7 @@ export function useThreadClient(
   // Whether `futureRef`'s build failed. Tracked here because a `Future` only reports that it settled,
   // not how (and only after a microtask).
   const failedRef = React.useRef(false);
-  // Set once the hook unmounts (below): no build will run again.
+  // Whether the hook is unmounted (see the unmount effect below).
   const unmountedRef = React.useRef(false);
 
   // The latest inputs, read by `build` (from the effect below, or from a `getClient()` retry).
@@ -114,13 +113,18 @@ export function useThreadClient(
     return futureRef.current.promise;
   }, [build]);
 
-  // When the hook unmounts, settle a caller still waiting for a build, since it won't finish now.
-  useUnmountEffect(() => {
-    unmountedRef.current = true;
-    if (!futureRef.current.isResolved) {
+  // When the hook unmounts, settle a caller still waiting for a build, since it won't finish now. A fresh
+  // future is armed in case the component comes back (StrictMode's effect replay tears down and sets up
+  // again on mount), so the build effect's next build settles that one.
+  React.useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
       futureRef.current.reject?.(unmountedError());
-    }
-  });
+      futureRef.current = new Future<ThreadClient>();
+      failedRef.current = false;
+    };
+  }, []);
 
   return { threadClient, getClient };
 }

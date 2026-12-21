@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StoryObj } from '@storybook/react-vite';
 import {
   type ReceivedChatMessage,
+  RoomAudioRenderer,
   useAgent,
   useSessionContext,
   useSessionMessages,
@@ -268,6 +269,8 @@ function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgent
     <div className="flex h-[480px] w-96 flex-col gap-2">
       <AgentChatTranscript messages={messages} agentState={agentState} className="flex-1" />
       <AgentComposer placeholder="Type something..." pauseAgentAudio={pauseAgentAudio} />
+      {/* Plays the agent's voice */}
+      <RoomAudioRenderer />
     </div>
   );
 }

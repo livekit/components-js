@@ -60,38 +60,51 @@ afterEach(() => {
 
 describe('useThreadList', () => {
   test('loads the first page on mount, defaulting scope to the token identity', async () => {
+    // Mount over 5 threads, 2 per page, with no explicit scope.
     const requests = mockThreadsApi(5);
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
 
+    // It starts loading, then shows the first page.
     expect(result.current.status).toBe('loading');
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    // The first two threads are listed, with more to load.
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
     expect(result.current.hasMore).toBe(true);
     expect(result.current.error).toBeNull();
+    // It listed the token identity's threads, one page's worth.
     expect(requests[0].pathname).toBe('/v0/projects/p_/threads');
     expect(requests[0].searchParams.get('scope')).toBe('user-1');
     expect(requests[0].searchParams.get('page.pageSize')).toBe('2');
   });
 
   test('loadMore appends the next page until there is nothing more', async () => {
+    // Load the first page of 5 threads, 2 per page.
     mockThreadsApi(5);
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
+    // Load the second page: `loading-more` while it runs, then appended.
     let loadMore: Promise<void>;
     act(() => {
       loadMore = result.current.loadMore();
     });
     expect(result.current.status).toBe('loading-more');
     await act(() => loadMore);
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2', 't3', 't4']);
     expect(result.current.hasMore).toBe(true);
 
+    // Load the last page: nothing more after it.
     await act(() => result.current.loadMore());
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3', 't4', 't5']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual([
+      't1',
+      't2',
+      't3',
+      't4',
+      't5',
+    ]);
     expect(result.current).toMatchObject({ status: 'ready', hasMore: false });
 
     // Nothing more: a no-op.
@@ -105,7 +118,7 @@ describe('useThreadList', () => {
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     await act(() => result.current.loadMore());
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2', 't3', 't4']);
     requests.length = 0;
 
     let refresh: Promise<void>;
@@ -116,7 +129,7 @@ describe('useThreadList', () => {
     expect(result.current.status).toBe('refreshing');
     expect(result.current.threads).toHaveLength(4);
     await act(() => refresh);
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
     expect(result.current).toMatchObject({ status: 'ready', hasMore: true });
     expect(requests).toHaveLength(1);
   });
@@ -134,7 +147,7 @@ describe('useThreadList', () => {
     failing = false;
     await act(() => result.current.refresh());
     expect(result.current).toMatchObject({ status: 'ready', error: null });
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
   });
 
   test('refresh rejects when its request fails, and reports the same error', async () => {
@@ -159,6 +172,36 @@ describe('useThreadList', () => {
     expect(result.current.error).toBe(refreshError);
   });
 
+  test('a failed loadMore keeps the loaded threads and its cursor, so a retry loads the same page', async () => {
+    // Load the first page of 4 threads, 2 per page.
+    let failing = false;
+    const requests = mockThreadsApi(4, { fail: () => failing });
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Make the API fail, and load more: it rejects and reports the error.
+    failing = true;
+    let loadMoreError: unknown;
+    await act(async () => {
+      await result.current.loadMore().catch((err) => (loadMoreError = err));
+    });
+    expect((loadMoreError as Error).message).toBe('unavailable');
+    expect(result.current).toMatchObject({ status: 'error', hasMore: true });
+    expect(result.current.error).toBe(loadMoreError);
+
+    // The threads already loaded stay on screen.
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
+
+    // Once the API recovers, loading more fetches the page that failed and appends it.
+    failing = false;
+    requests.length = 0;
+    await act(() => result.current.loadMore());
+    expect(requests[0].searchParams.get('page.cursor')).toBe('2');
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2', 't3', 't4']);
+    expect(result.current).toMatchObject({ status: 'ready', hasMore: false, error: null });
+  });
+
   test('refresh retries setting up the client after the token source recovers', async () => {
     const requests = mockThreadsApi(3);
     let down = true;
@@ -175,7 +218,7 @@ describe('useThreadList', () => {
     down = false;
     await act(() => result.current.refresh());
     expect(result.current.status).toBe('ready');
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2', 't3']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2', 't3']);
   });
 
   test('page loads wait for the thread operation lock, so a refresh runs after a send that holds it', async () => {
@@ -191,7 +234,9 @@ describe('useThreadList', () => {
     act(() => {
       void result.current.refresh().then(() => (refreshed = true));
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Give a refresh that ignored the lock time to send its request.
+    const UNLOCKED_REQUEST_GRACE_MS = 20;
+    await new Promise((resolve) => setTimeout(resolve, UNLOCKED_REQUEST_GRACE_MS));
     expect(requests).toHaveLength(0);
     expect(refreshed).toBe(false);
 
@@ -200,14 +245,16 @@ describe('useThreadList', () => {
     unlock();
     await waitFor(() => expect(refreshed).toBe(true));
     expect(requests).toHaveLength(1);
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['tnew', 't1']);
   });
 
   test('an explicit scope overrides the token identity', async () => {
+    // Mount with a scope other than the token's identity.
     const requests = mockThreadsApi(2);
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { scope: 'team-7', pageSize: 2 }));
 
+    // The list request asked for that scope.
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(requests[0].searchParams.get('scope')).toBe('team-7');
   });
@@ -217,7 +264,7 @@ describe('useThreadList', () => {
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
 
     // A thread starts: the newest in the scope.
     api.threads.unshift({
@@ -228,14 +275,14 @@ describe('useThreadList', () => {
     api.length = 0;
     act(() => result.current.optimisticPrepend('tnew'));
     // The stub appears at the top immediately (id only).
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['tnew', 't1', 't2']);
     expect(result.current.threads[0].lastActive).toBeNull();
 
     // Its details come from the list's first page, which the list's token can read; it doesn't
     // ask for the one thread, which that token can't.
     await waitFor(() => expect(result.current.threads[0].lastActive).toBeTruthy());
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['tnew', 't1', 't2']);
-    expect(api.map((url) => url.pathname.split('/').pop())).toEqual(['threads']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['tnew', 't1', 't2']);
+    expect(api.map((url) => url.pathname.split('/').pop())).toStrictEqual(['threads']);
   });
 
   test("optimisticPrepend doesn't add a thread to the list of a query that replaced its own", async () => {
@@ -277,14 +324,14 @@ describe('useThreadList', () => {
     // The app moves to another scope before the details arrive.
     rerender({ scope: 'team-7' });
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
 
     release();
     await act(async () => {
       await held;
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
   });
 
   test('a page load superseded while its client is being set up sends no request', async () => {
@@ -339,16 +386,20 @@ describe('useThreadList', () => {
   });
 
   test('optimisticPrepend keeps the stub when the first page does not have the thread', async () => {
+    // Load the first page.
     const api = mockThreadsApi(2);
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     api.length = 0;
 
+    // Prepend a thread the API doesn't list, and let its detail fetch finish.
     act(() => result.current.optimisticPrepend('tmissing'));
     await waitFor(() => expect(api).toHaveLength(1));
     await act(async () => {});
-    expect(result.current.threads).toEqual([
+
+    // The stub stays at the top.
+    expect(result.current.threads).toStrictEqual([
       expect.objectContaining({ threadId: 'tmissing' }),
       expect.objectContaining({ threadId: 't1' }),
       expect.objectContaining({ threadId: 't2' }),
@@ -363,7 +414,7 @@ describe('useThreadList', () => {
     requests.length = 0;
 
     act(() => result.current.optimisticPrepend('t1'));
-    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2']);
     // Nothing was fetched for an already-listed thread.
     await act(async () => {});
     expect(requests).toHaveLength(0);

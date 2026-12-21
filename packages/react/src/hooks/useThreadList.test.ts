@@ -137,6 +137,28 @@ describe('useThreadList', () => {
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
   });
 
+  test('refresh rejects when its request fails, and reports the same error', async () => {
+    // Load the first page.
+    let failing = false;
+    mockThreadsApi(2, { fail: () => failing });
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Make the API fail, and refresh.
+    failing = true;
+    let refreshError: unknown;
+    await act(async () => {
+      await result.current.refresh().catch((err) => (refreshError = err));
+    });
+
+    // The awaiting caller gets the failure, and the hook reports the same error.
+    expect(refreshError).toBeInstanceOf(Error);
+    expect((refreshError as Error).message).toBe('unavailable');
+    expect(result.current.status).toBe('error');
+    expect(result.current.error).toBe(refreshError);
+  });
+
   test('refresh retries setting up the client after the token source recovers', async () => {
     const requests = mockThreadsApi(3);
     let down = true;

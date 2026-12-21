@@ -2,11 +2,7 @@ import * as React from 'react';
 import { Future, log } from '@livekit/components-core';
 import { decodeTokenPayload } from 'livekit-client';
 
-import {
-  A2ATransport,
-  A2ATransportError,
-  A2ATransportErrorReason,
-} from '../a2a-transport/A2ATransport';
+import { A2ATransport, A2ATransportError } from '../a2a-transport/A2ATransport';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseA2ATransportOptions = {
@@ -58,13 +54,8 @@ export type UseA2ATransportReturn = A2ATransportBuildState & {
 
 const LOADING: A2ATransportBuildState = { status: 'loading', a2aTransport: null };
 
-/** The error a `getTransport()` caller gets when the hook unmounts before (or while) it waits. */
-function unmountedError() {
-  return new A2ATransportError(
-    A2ATransportErrorReason.Aborted,
-    'useA2ATransport: the thread unmounted before its transport was built',
-  );
-}
+/** The message a `getTransport()` caller gets when the hook unmounts before (or while) it waits. */
+const UNMOUNTED_MESSAGE = 'useA2ATransport: the thread unmounted before its transport was built';
 
 /**
  * Own an `A2ATransport` built from a thread's token source. The transport needs a server url, which only
@@ -169,36 +160,14 @@ export function useA2ATransport(
       futuresRef.current.delete(otherKey);
     }
     void (async () => {
+      let serverUrl: string;
+      let decodedThreadId: string | null;
       try {
-        const { serverUrl, participantToken } = await tokenSourceFetch();
-        if (buildRunRef.current !== run) {
-          return;
-        }
+        const credentials = await tokenSourceFetch();
+        serverUrl = credentials.serverUrl;
         // The thread id the token dispatches its agent with, if any.
-        const agents = decodeTokenPayload(participantToken).roomConfig?.agents;
-        const decodedThreadId = agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
-        // A rebuild for the same conversation (the same token fetch and requested thread; only the
-        // endpoint changed) stays on the thread the previous transport established. A new source, fetch
-        // option, or requested thread is a new conversation, which does not inherit it.
-        const previous = transportRef.current;
-        const carriedThreadId =
-          previous &&
-          transportInputsRef.current?.tokenSourceFetch === tokenSourceFetch &&
-          transportInputsRef.current.threadId === threadId
-            ? previous.threadId
-            : undefined;
-        const created = new A2ATransport(
-          serverUrl,
-          async () => (await tokenSourceFetch()).participantToken,
-          { endpoint, threadId: threadId ?? decodedThreadId ?? carriedThreadId },
-        );
-        transportRef.current = created;
-        transportInputsRef.current = { tokenSourceFetch, threadId };
-        setBuilt({
-          key,
-          state: { status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId },
-        });
-        future.resolve?.(created);
+        const agents = decodeTokenPayload(credentials.participantToken).roomConfig?.agents;
+        decodedThreadId = agents?.find((agent) => Boolean(agent.threadId))?.threadId ?? null;
       } catch (err) {
         if (buildRunRef.current !== run) {
           return;
@@ -208,7 +177,33 @@ export function useA2ATransport(
         setBuilt({ key, state: { status: 'error', a2aTransport: null, error } });
         failedFuturesRef.current.add(future);
         future.reject?.(error);
+        return;
       }
+      if (buildRunRef.current !== run) {
+        return;
+      }
+      // A rebuild for the same conversation (the same token fetch and requested thread; only the
+      // endpoint changed) stays on the thread the previous transport established. A new source, fetch
+      // option, or requested thread is a new conversation, which does not inherit it.
+      const previous = transportRef.current;
+      const carriedThreadId =
+        previous &&
+        transportInputsRef.current?.tokenSourceFetch === tokenSourceFetch &&
+        transportInputsRef.current.threadId === threadId
+          ? previous.threadId
+          : undefined;
+      const created = new A2ATransport(
+        serverUrl,
+        async () => (await tokenSourceFetch()).participantToken,
+        { endpoint, threadId: threadId ?? decodedThreadId ?? carriedThreadId },
+      );
+      transportRef.current = created;
+      transportInputsRef.current = { tokenSourceFetch, threadId };
+      setBuilt({
+        key,
+        state: { status: 'ready', a2aTransport: created, tokenThreadId: decodedThreadId },
+      });
+      future.resolve?.(created);
     })();
   }, [futureFor]);
 
@@ -230,7 +225,7 @@ export function useA2ATransport(
   const getTransport = React.useCallback(async (): Promise<A2ATransport> => {
     for (;;) {
       if (unmountedRef.current) {
-        throw unmountedError();
+        throw A2ATransportError.aborted(UNMOUNTED_MESSAGE);
       }
       const key = latestRef.current.key;
       if (failedFuturesRef.current.has(futureFor(key))) {
@@ -263,7 +258,7 @@ export function useA2ATransport(
       unmountedRef.current = true;
       for (const future of futures.values()) {
         if (!future.isResolved) {
-          future.reject?.(unmountedError());
+          future.reject?.(A2ATransportError.aborted(UNMOUNTED_MESSAGE));
         }
       }
       futures.clear();

@@ -1,11 +1,7 @@
 import * as React from 'react';
 import { Future, log } from '@livekit/components-core';
 
-import {
-  ThreadClient,
-  ThreadClientError,
-  ThreadClientErrorReason,
-} from '../thread-client/ThreadClient';
+import { ThreadClient, ThreadClientError } from '../thread-client/ThreadClient';
 import type { ThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 
 type UseThreadClientOptions = {
@@ -13,14 +9,8 @@ type UseThreadClientOptions = {
   publicApiUrl?: string;
 };
 
-/** The error a `getClient()` caller gets when the hook unmounts before (or while) it waits. */
-function unmountedError() {
-  return new ThreadClientError(
-    0,
-    ThreadClientErrorReason.Aborted,
-    'useThreadClient: unmounted before the thread client was built',
-  );
-}
+/** The message a `getClient()` caller gets when the hook unmounts before (or while) it waits. */
+const UNMOUNTED_MESSAGE = 'useThreadClient: unmounted before the thread client was built';
 
 /**
  * A deferred client for `getClient()` callers to await. A build can fail with no caller waiting on it
@@ -78,17 +68,9 @@ export function useThreadClient(
     }
     const future = futureRef.current;
     void (async () => {
+      let serverUrl: string;
       try {
-        const { serverUrl } = await tokenSourceFetch();
-        if (buildRunRef.current !== run) {
-          return;
-        }
-        const client = new ThreadClient(
-          serverUrl,
-          async () => (await tokenSourceFetch()).participantToken,
-          { baseUrl: publicApiUrl },
-        );
-        future.resolve?.(client);
+        serverUrl = (await tokenSourceFetch()).serverUrl;
       } catch (error) {
         if (buildRunRef.current !== run) {
           return;
@@ -96,7 +78,17 @@ export function useThreadClient(
         log.error('useThreadClient: failed to build the thread client', error);
         failedRef.current = true;
         future.reject?.(error instanceof Error ? error : new Error(String(error)));
+        return;
       }
+      if (buildRunRef.current !== run) {
+        return;
+      }
+      const client = new ThreadClient(
+        serverUrl,
+        async () => (await tokenSourceFetch()).participantToken,
+        { baseUrl: publicApiUrl },
+      );
+      future.resolve?.(client);
     })();
   }, []);
 
@@ -112,7 +104,7 @@ export function useThreadClient(
   // recovered); a build that succeeded is reused. Callers that arrive during a retry share it.
   const getClient = React.useCallback(() => {
     if (unmountedRef.current) {
-      return Promise.reject(unmountedError());
+      return Promise.reject(ThreadClientError.aborted(UNMOUNTED_MESSAGE));
     }
     if (failedRef.current) {
       build();
@@ -127,7 +119,7 @@ export function useThreadClient(
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
-      futureRef.current.reject?.(unmountedError());
+      futureRef.current.reject?.(ThreadClientError.aborted(UNMOUNTED_MESSAGE));
       futureRef.current = createClientFuture();
       failedRef.current = false;
     };

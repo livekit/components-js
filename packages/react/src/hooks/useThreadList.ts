@@ -6,7 +6,7 @@ import type {
   TokenSourceFetchOptions,
 } from 'livekit-client';
 
-import type { AgentThread } from '../thread-client/ThreadClient';
+import type { AgentThread, ThreadClientPage } from '../thread-client/ThreadClient';
 import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useThreadClient } from './useThreadClient';
 import { threadOperationLock } from './threadOperationLock';
@@ -40,9 +40,15 @@ export type UseThreadListFixedOptions = UseThreadListCommonOptions;
 type UseThreadListCommon = {
   /** The listed threads, newest first; grows as `loadMore` pages further back. */
   threads: Array<AgentThread>;
-  /** Fetch the next page and append it. Does nothing unless `status` is `ready` and `hasMore` is true. */
+  /**
+   * Fetch the next page and append it. Does nothing unless `status` is `ready` and `hasMore` is true.
+   * Rejects if the page can't be fetched (the error is also on `error`).
+   */
   loadMore: () => Promise<void>;
-  /** Re-fetch from the first page and replace `threads`. Keeps the current list on screen while running. */
+  /**
+   * Re-fetch from the first page and replace `threads`. Keeps the current list on screen while running.
+   * Rejects if the page can't be fetched (the error is also on `error`).
+   */
   refresh: () => Promise<void>;
   /**
    * Add a just-started thread to the top of the list immediately (then fill in its details from the
@@ -216,23 +222,25 @@ export function useThreadList(
     const controller = begin();
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
+      let page: ThreadClientPage<AgentThread>;
       try {
-        const page = await fetchPageInOrder({ signal: controller.signal });
-        if (controller.signal.aborted) {
-          return;
-        }
-        setState({
-          status: 'ready',
-          threads: page.results,
-          nextPageToken: page.nextPageToken,
-          error: null,
-        });
+        page = await fetchPageInOrder({ signal: controller.signal });
       } catch (err) {
         if (controller.signal.aborted) {
           return;
         }
         setState({ status: 'error', threads: [], nextPageToken: null, error: toError(err) });
+        return;
       }
+      if (controller.signal.aborted) {
+        return;
+      }
+      setState({
+        status: 'ready',
+        threads: page.results,
+        nextPageToken: page.nextPageToken,
+        error: null,
+      });
     })();
     return () => controller.abort();
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
@@ -254,24 +262,27 @@ export function useThreadList(
 
     const controller = begin();
     setState({ ...current, status: 'loading-more', error: null });
+    let page: ThreadClientPage<AgentThread>;
     try {
-      const page = await fetchPageInOrder({ cursor, signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
-      }
-      setState({
-        status: 'ready',
-        threads: mergeThreads(stateRef.current.threads, page.results),
-        nextPageToken: page.nextPageToken,
-        error: null,
-      });
+      page = await fetchPageInOrder({ cursor, signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
       }
       // Keep the cursor so loadMore retries the same page.
-      setState({ ...stateRef.current, status: 'error', error: toError(err) });
+      const error = toError(err);
+      setState({ ...stateRef.current, status: 'error', error });
+      throw error;
     }
+    if (controller.signal.aborted) {
+      return;
+    }
+    setState({
+      status: 'ready',
+      threads: mergeThreads(stateRef.current.threads, page.results),
+      nextPageToken: page.nextPageToken,
+      error: null,
+    });
   }, [begin, fetchPageInOrder, setState]);
 
   const refresh = React.useCallback(async (): Promise<void> => {
@@ -279,23 +290,26 @@ export function useThreadList(
     const controller = begin();
     // Keep the current list on screen while refreshing (replaced only on success).
     setState({ ...previous, status: 'refreshing', error: null });
+    let page: ThreadClientPage<AgentThread>;
     try {
-      const page = await fetchPageInOrder({ signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
-      }
-      setState({
-        status: 'ready',
-        threads: page.results,
-        nextPageToken: page.nextPageToken,
-        error: null,
-      });
+      page = await fetchPageInOrder({ signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
       }
-      setState({ ...stateRef.current, status: 'error', error: toError(err) });
+      const error = toError(err);
+      setState({ ...stateRef.current, status: 'error', error });
+      throw error;
     }
+    if (controller.signal.aborted) {
+      return;
+    }
+    setState({
+      status: 'ready',
+      threads: page.results,
+      nextPageToken: page.nextPageToken,
+      error: null,
+    });
   }, [begin, fetchPageInOrder, setState]);
 
   const optimisticPrepend = React.useCallback(

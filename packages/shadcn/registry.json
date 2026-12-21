@@ -78,10 +78,14 @@
       "name": "agent-composer",
       "type": "registry:component",
       "title": "Agent Composer",
-      "description": "A text input for sending chat messages to an agent, with a send button, composable parts, and a headless hook.",
+      "description": "A text input for sending chat messages to an agent, with microphone and send buttons, composable parts, and a headless hook.",
       "files": [
         {
           "path": "components/agents-ui/agent-composer.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "components/agents-ui/agent-composer-microphone.tsx",
           "type": "registry:component"
         },
         {

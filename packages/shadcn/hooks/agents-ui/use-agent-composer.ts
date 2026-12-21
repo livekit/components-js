@@ -1,4 +1,11 @@
-import { useCallback, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 export interface UseAgentComposerProps {
   /**
@@ -78,4 +85,74 @@ export function useAgentComposer({
   }, [canSubmit, message, onSend, onError, setValue]);
 
   return { value, setValue, submit, canSubmit, sending, disabled };
+}
+
+/**
+ * Text the composer shows and announces. Pass any of these to `AgentComposer`'s `labels` to
+ * translate or reword them.
+ */
+export interface AgentComposerLabels {
+  /** The input's accessible name. */
+  message: string;
+  /** The input's placeholder. */
+  placeholder: string;
+  /** The input's placeholder while the microphone is on. */
+  listening: string;
+  /** The input's placeholder while the session connects. */
+  connecting: string;
+  /** The send button's tooltip and accessible name. */
+  send: string;
+  /** The send button's tooltip and accessible name while a message sends. */
+  sending: string;
+  /** The microphone button's accessible name. */
+  listen: string;
+  /** The microphone button's name when access is blocked. */
+  microphoneBlocked: string;
+  /** The tooltip under `microphoneBlocked`, saying how to allow access. */
+  microphoneBlockedHint: string;
+  /** The microphone button's name when the microphone can't start for another reason. */
+  microphoneUnavailable: string;
+  /** The tooltip under `microphoneUnavailable`, saying how to retry. */
+  microphoneUnavailableHint: string;
+}
+
+/**
+ * Icons the composer's buttons show. Pass any of these to `AgentComposer`'s `icons` to replace
+ * them.
+ */
+export interface AgentComposerIcons {
+  /** The send button. */
+  send: ReactNode;
+  /** The send button while a message sends. */
+  sending: ReactNode;
+  /** The microphone button. */
+  microphone: ReactNode;
+  /** The microphone button while listening. */
+  stop: ReactNode;
+  /** The microphone button while the microphone starts. */
+  microphonePending: ReactNode;
+  /** The microphone button when the microphone is blocked or unavailable. */
+  microphoneError: ReactNode;
+}
+
+/** What `AgentComposer` shares with its parts. */
+export interface AgentComposerContextValue extends UseAgentComposerReturn {
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  labels: AgentComposerLabels;
+  icons: AgentComposerIcons;
+  connecting: boolean;
+  isListening?: boolean;
+  onListeningChange?: (isListening: boolean) => void;
+  isMicrophonePending?: boolean;
+  microphoneError?: unknown;
+}
+
+export const AgentComposerContext = createContext<AgentComposerContextValue | null>(null);
+
+export function useAgentComposerContext(component: string) {
+  const context = useContext(AgentComposerContext);
+  if (!context) {
+    throw new Error(`${component} must be used inside AgentComposer`);
+  }
+  return context;
 }

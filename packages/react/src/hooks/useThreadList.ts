@@ -172,8 +172,9 @@ export function useThreadList(
   const latestRef = React.useRef({ scopeOption, pageSize });
   latestRef.current = { scopeOption, pageSize };
 
-  // The single in-flight request's controller (first page, loadMore, or refresh). Starting a new
-  // operation aborts whatever it replaces; each operation checks `signal.aborted` before writing.
+  // The single in-flight request's controller (first page, loadMore, or refresh), or null when none is
+  // in flight. Starting a new operation aborts whatever it replaces; each operation checks
+  // `signal.aborted` before writing.
   const inFlightRef = React.useRef<AbortController | null>(null);
   const begin = React.useCallback((): AbortController => {
     inFlightRef.current?.abort();
@@ -185,9 +186,12 @@ export function useThreadList(
   const fetchPage = React.useCallback(
     ({ cursor, signal }: { cursor?: string; signal?: AbortSignal } = {}) => {
       const { scopeOption, pageSize } = latestRef.current;
-      return getClient().then((client) =>
-        client.list({ scope: scopeOption, pageToken: cursor, limit: pageSize }, { signal }),
-      );
+      return getClient().then((client) => {
+        // Getting the client can wait for a token fetch: don't send a request that was superseded
+        // (or unmounted) meanwhile.
+        signal?.throwIfAborted();
+        return client.list({ scope: scopeOption, pageToken: cursor, limit: pageSize }, { signal });
+      });
     },
     [getClient],
   );
@@ -195,8 +199,10 @@ export function useThreadList(
   // Fetch a page while holding the thread operation lock, so the list's page loads run in order with
   // other thread operations (see `threadOperationLock`): a refresh that starts while a send is creating
   // a thread waits for it, and so sees the new thread.
+  // Once the request settles it frees the in-flight slot, unless a newer request already took it.
   const fetchPageInOrder = React.useCallback(
-    async ({ cursor, signal }: { cursor?: string; signal: AbortSignal }) => {
+    async ({ cursor, controller }: { cursor?: string; controller: AbortController }) => {
+      const { signal } = controller;
       const unlock = await threadOperationLock.lock();
       try {
         if (signal.aborted) {
@@ -206,6 +212,9 @@ export function useThreadList(
         return await fetchPage({ cursor, signal });
       } finally {
         unlock();
+        if (inFlightRef.current === controller) {
+          inFlightRef.current = null;
+        }
       }
     },
     [fetchPage],
@@ -214,6 +223,16 @@ export function useThreadList(
   // Which query the list is showing: bumped each time it reloads for a new query (below), so a result
   // fetched for an earlier query can tell it no longer applies.
   const queryGenerationRef = React.useRef(0);
+
+  // The controllers of `optimisticPrepend`'s in-flight detail fetches. They run outside the single
+  // in-flight slot, so they're tracked here and aborted when the query changes or the hook unmounts.
+  const prependControllersRef = React.useRef(new Set<AbortController>());
+  const abortPrependFetches = React.useCallback(() => {
+    for (const controller of prependControllersRef.current) {
+      controller.abort();
+    }
+    prependControllersRef.current.clear();
+  }, []);
 
   // Load the first page on mount, and whenever the query identity changes (reload from the start). The
   // client itself is rebuilt by `useThreadClient` on the same inputs, so `fetchPage` picks up the new one.
@@ -224,7 +243,7 @@ export function useThreadList(
     void (async () => {
       let page: ThreadClientPage<AgentThread>;
       try {
-        page = await fetchPageInOrder({ signal: controller.signal });
+        page = await fetchPageInOrder({ controller });
       } catch (err) {
         if (controller.signal.aborted) {
           return;
@@ -242,11 +261,24 @@ export function useThreadList(
         error: null,
       });
     })();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // A prepended thread's details are for the query being left.
+      abortPrependFetches();
+    };
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
     // a fetch-option leaf) and the list's own options. Call `refresh()` to pick up a changed credential
     // without remounting.
-  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, begin, fetchPageInOrder, setState]);
+  }, [
+    tokenSourceFetch,
+    scopeOption,
+    pageSize,
+    publicApiUrl,
+    begin,
+    fetchPageInOrder,
+    setState,
+    abortPrependFetches,
+  ]);
 
   const loadMore = React.useCallback(async (): Promise<void> => {
     const current = stateRef.current;
@@ -264,7 +296,7 @@ export function useThreadList(
     setState({ ...current, status: 'loading-more', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ cursor, signal: controller.signal });
+      page = await fetchPageInOrder({ cursor, controller });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -292,7 +324,7 @@ export function useThreadList(
     setState({ ...previous, status: 'refreshing', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ signal: controller.signal });
+      page = await fetchPageInOrder({ controller });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -336,7 +368,9 @@ export function useThreadList(
       // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
       // Outside the thread operation lock: it's usually called while the send that started the thread
       // still holds the lock, and it only fills in a row, so it doesn't need to be ordered.
-      void fetchPage()
+      const controller = new AbortController();
+      prependControllersRef.current.add(controller);
+      void fetchPage({ signal: controller.signal })
         .then((page) => {
           if (queryGenerationRef.current !== queryGeneration) {
             // The list now shows another query (its reload dropped the stub): this thread may not
@@ -368,15 +402,29 @@ export function useThreadList(
           setState({ ...stateRef.current, threads: nextThreads });
         })
         .catch((err) => {
+          if (controller.signal.aborted) {
+            log.debug(
+              'useThreadList: stopped filling in a prepended thread: the query changed or the list unmounted',
+              { threadId },
+            );
+            return;
+          }
           // Keep the stub: the thread exists even if its details couldn't be fetched right now.
           log.error('useThreadList: failed to fill in an optimistically prepended thread', err);
-        });
+        })
+        .finally(() => prependControllersRef.current.delete(controller));
     },
     [fetchPage, setState],
   );
 
   // Abort anything in flight on unmount.
-  React.useEffect(() => () => inFlightRef.current?.abort(), []);
+  React.useEffect(
+    () => () => {
+      inFlightRef.current?.abort();
+      abortPrependFetches();
+    },
+    [abortPrependFetches],
+  );
 
   return React.useMemo((): UseThreadListReturn => {
     const common: UseThreadListCommon = {

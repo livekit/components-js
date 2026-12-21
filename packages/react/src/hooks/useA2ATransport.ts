@@ -123,13 +123,15 @@ export function useA2ATransport(
   // Whether the hook is unmounted (see the unmount effect below).
   const unmountedRef = React.useRef(false);
 
-  // The latest-built transport, disconnected only on unmount (below). A rebuild (the credentials,
-  // endpoint, or requested thread changed) deliberately does NOT disconnect the previous transport:
-  // `disconnect()` aborts its in-flight requests, which would cancel the send that just created a
-  // thread the moment the app asks for that thread (which rebuilds the transport). A genuine thread
-  // switch cancels the old send through the thread-action signal instead; an abandoned transport is
-  // garbage-collected once its last request settles.
+  // The latest-built transport. A rebuild (the credentials, endpoint, or requested thread changed)
+  // deliberately does NOT disconnect the previous transport: `disconnect()` aborts its in-flight
+  // requests, which would cancel the send that just created a thread the moment the app asks for that
+  // thread (which rebuilds the transport). A genuine thread switch cancels the old send through the
+  // thread-action signal instead.
   const transportRef = React.useRef<A2ATransport | null>(null);
+  // Every transport this hook has built, so the unmount below disconnects all of them, not only the
+  // latest: one replaced by a rebuild may still have a request in flight.
+  const builtTransportsRef = React.useRef(new Set<A2ATransport>());
   // The token fetch and requested thread the latest transport was built for, so a rebuild can tell
   // whether the conversation changed (a new source, fetch option, or requested thread) or only the
   // endpoint did.
@@ -198,6 +200,7 @@ export function useA2ATransport(
         { endpoint, threadId: threadId ?? decodedThreadId ?? carriedThreadId },
       );
       transportRef.current = created;
+      builtTransportsRef.current.add(created);
       transportInputsRef.current = { tokenSourceFetch, threadId };
       setBuilt({
         key,
@@ -246,14 +249,15 @@ export function useA2ATransport(
     }
   }, [futureFor, build]);
 
-  // When the hook unmounts: disconnect the active transport (aborting any in-flight request) — only
+  // When the hook unmounts: disconnect every transport it built (aborting any in-flight request) — only
   // then, not on every rebuild; see `transportRef`. And settle every caller still waiting for a build,
   // since none will finish now. If the component comes back (StrictMode's effect replay tears down and
   // sets up again on mount), the build effect starts a new build.
   React.useEffect(() => {
     unmountedRef.current = false;
-    // The map itself is never replaced, so reading it here is the same as reading it at cleanup.
+    // The map and set are never replaced, so reading them here is the same as reading them at cleanup.
     const futures = futuresRef.current;
+    const builtTransports = builtTransportsRef.current;
     return () => {
       unmountedRef.current = true;
       for (const future of futures.values()) {
@@ -262,9 +266,12 @@ export function useA2ATransport(
         }
       }
       futures.clear();
-      transportRef.current?.disconnect().catch((err) => {
-        log.warn('useA2ATransport: failed to disconnect the transport', err);
-      });
+      for (const transport of builtTransports) {
+        transport.disconnect().catch((err) => {
+          log.warn('useA2ATransport: failed to disconnect the transport', err);
+        });
+      }
+      builtTransports.clear();
     };
   }, []);
 

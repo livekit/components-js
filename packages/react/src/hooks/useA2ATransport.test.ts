@@ -72,6 +72,30 @@ describe('useA2ATransport', () => {
     expect(second.tokenThreadId).toBeNull();
   });
 
+  test('unmounting disconnects every transport the hook built, including ones a rebuild replaced', async () => {
+    // Build a transport, then rebuild it for another endpoint.
+    const fetch = tokenFetch();
+    const { result, rerender, unmount } = renderHook(
+      ({ endpoint }: { endpoint: string }) => useA2ATransport(fetch, { endpoint }),
+      { initialProps: { endpoint: 'chat' } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const first = expectReady(result.current).a2aTransport;
+    rerender({ endpoint: 'chat-v2' });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    const second = expectReady(result.current).a2aTransport;
+    const firstDisconnect = vi.spyOn(first, 'disconnect');
+    const secondDisconnect = vi.spyOn(second, 'disconnect');
+
+    // The rebuild left the first one connected (it may still have a send in flight).
+    expect(firstDisconnect).not.toHaveBeenCalled();
+
+    // Unmounting disconnects both.
+    unmount();
+    expect(firstDisconnect).toHaveBeenCalledTimes(1);
+    expect(secondDisconnect).toHaveBeenCalledTimes(1);
+  });
+
   test('a rebuild for a new token fetch (a new conversation) does not inherit the established thread', async () => {
     const { result, rerender } = renderHook(
       ({ fetch }: { fetch: ThreadTokenSourceFetch }) => useA2ATransport(fetch, {}),

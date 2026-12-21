@@ -182,9 +182,14 @@ export function useThreadList(
     [getClient],
   );
 
+  // Which query the list is showing: bumped each time it reloads for a new query (below), so a result
+  // fetched for an earlier query can tell it no longer applies.
+  const queryGenerationRef = React.useRef(0);
+
   // Load the first page on mount, and whenever the query identity changes (reload from the start). The
   // client itself is rebuilt by `useThreadClient` on the same inputs, so `fetchPage` picks up the new one.
   React.useEffect(() => {
+    queryGenerationRef.current += 1;
     const controller = begin();
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
@@ -287,12 +292,24 @@ export function useThreadList(
         databaseId: null,
       };
       setState({ ...stateRef.current, threads: [stub, ...stateRef.current.threads] });
+      const queryGeneration = queryGenerationRef.current;
       // Fill in the thread's details from the first page of the list, where a thread that has just
       // started is. Not with `client.get`: a list token names no thread ids, and the API only returns
       // a single thread to a token that names it. Independent of the paging controller, and keyed off
       // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
       void fetchPage(undefined)
         .then((page) => {
+          if (queryGenerationRef.current !== queryGeneration) {
+            // The list now shows another query (its reload dropped the stub): this thread may not
+            // belong in it.
+            log.debug(
+              'useThreadList: dropping the details of a thread prepended to a previous query',
+              {
+                threadId,
+              },
+            );
+            return;
+          }
           const thread = page.results.find((listed) => listed.threadId === threadId);
           if (!thread) {
             // Not on the first page: keep the stub.

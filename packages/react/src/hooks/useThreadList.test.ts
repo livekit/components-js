@@ -190,6 +190,55 @@ describe('useThreadList', () => {
     expect(api.map((url) => url.pathname.split('/').pop())).toEqual(['threads']);
   });
 
+  test("optimisticPrepend doesn't add a thread to the list of a query that replaced its own", async () => {
+    mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result, rerender } = renderHook(
+      ({ scope }: { scope: string }) => useThreadList(source, { scope, pageSize: 2 }),
+      { initialProps: { scope: 'user-1' } },
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    // Hold the next request (the prepended thread's details); later ones go through.
+    const listApi = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let holdNext = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: URL | string) => {
+        if (holdNext) {
+          holdNext = false;
+          await held;
+          return new Response(
+            JSON.stringify({
+              items: [
+                { threadId: 'told', scope: 'user-1', lastActive: '2026-01-01T00:00:00.000Z' },
+              ],
+              pageInfo: { nextCursor: '', hasMore: false },
+            }),
+            { status: 200 },
+          );
+        }
+        return listApi(input);
+      }),
+    );
+
+    act(() => result.current.optimisticPrepend('told'));
+    await waitFor(() => expect(holdNext).toBe(false));
+    // The app moves to another scope before the details arrive.
+    rerender({ scope: 'team-7' });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+
+    release();
+    await act(async () => {
+      await held;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
+  });
+
   test('optimisticPrepend keeps the stub when the first page does not have the thread', async () => {
     const api = mockThreadsApi(2);
     const source = identitySource('user-1');

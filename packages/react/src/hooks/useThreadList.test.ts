@@ -287,6 +287,57 @@ describe('useThreadList', () => {
     expect(result.current.threads.map((t) => t.threadId)).toEqual(['t1', 't2']);
   });
 
+  test('a page load superseded while its client is being set up sends no request', async () => {
+    const requests = mockThreadsApi(2);
+    // Hold the token fetch, so the first page load waits for its client.
+    let releaseToken!: () => void;
+    const tokenHeld = new Promise<void>((resolve) => (releaseToken = resolve));
+    const source = TokenSource.custom(async () => {
+      await tokenHeld;
+      return { serverUrl: SERVER_URL, participantToken: fakeToken({ sub: 'user-1' }) };
+    });
+    const { result, rerender } = renderHook(
+      ({ pageSize }: { pageSize: number }) => useThreadList(source, { pageSize }),
+      { initialProps: { pageSize: 1 } },
+    );
+    // Let the first load take the thread operation lock (past its aborted check there), so it is
+    // waiting for its client.
+    await act(async () => {});
+
+    // A new query supersedes the first load while it waits.
+    rerender({ pageSize: 2 });
+
+    // Let the client finish setting up: only the new query's request goes out.
+    releaseToken();
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(requests.map((url) => url.searchParams.get('page.pageSize'))).toStrictEqual(['2']);
+  });
+
+  test('unmounting aborts an optimisticPrepend detail fetch still in flight', async () => {
+    const api = mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result, unmount } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    api.length = 0;
+
+    // Hold the prepended thread's detail request, and keep its signal.
+    let detailSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: URL | string, init?: RequestInit) => {
+        detailSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }),
+    );
+    act(() => result.current.optimisticPrepend('tnew'));
+    await waitFor(() => expect(detailSignal).toBeDefined());
+    expect(detailSignal!.aborted).toBe(false);
+
+    // Unmounting cancels it.
+    unmount();
+    expect(detailSignal!.aborted).toBe(true);
+  });
+
   test('optimisticPrepend keeps the stub when the first page does not have the thread', async () => {
     const api = mockThreadsApi(2);
     const source = identitySource('user-1');

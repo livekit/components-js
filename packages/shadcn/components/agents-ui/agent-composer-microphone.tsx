@@ -188,7 +188,7 @@ export function AgentComposerMicrophone({
             aria-label={ariaLabel ?? error?.label ?? labels.listen}
             className={cn(
               // A 44px hit area around the 36px button
-              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end aria-busy:cursor-progress after:absolute after:-inset-1 after:content-['']",
+              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 self-end aria-busy:cursor-progress after:absolute after:-inset-1 after:content-['']",
               // The tooltip trigger overwrites `data-state`
               'aria-pressed:bg-accent aria-pressed:text-accent-foreground',
               className,

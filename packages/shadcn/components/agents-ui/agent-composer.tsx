@@ -501,7 +501,7 @@ export function AgentComposerSubmit({
       title={title ?? label}
       className={cn(
         // A 44px hit area around the 36px button
-        "relative cursor-pointer self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
+        "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
         className,
       )}
       {...props}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tokenize } from './tokenizer';
+import { createDefaultGrammar, tokenize } from './tokenizer';
 
 describe('tokenize', () => {
   it('splits text around matches', () => {
@@ -20,5 +20,20 @@ describe('tokenize', () => {
     const tokens = tokenize(input, { outer: /abcdefghij/g, first: /cd/g, second: /gh/g });
     const rebuilt = tokens.map((t) => (typeof t === 'string' ? t : t.content)).join('');
     expect(rebuilt).toBe(input);
+  });
+
+  it('takes an email address out of the punctuation around it', () => {
+    const email = { type: 'email', content: 'jane@livekit.io' };
+    const cases = [
+      ['Write to ', ', please'],
+      ['Is it ', '?'],
+      ['Support (', ') can help'],
+      ['Jane <', '> wrote'],
+      ['It is "', '" now'],
+    ];
+    for (const [before, after] of cases) {
+      const input = `${before}${email.content}${after}`;
+      expect(tokenize(input, createDefaultGrammar())).toEqual([before, email, after]);
+    }
   });
 });

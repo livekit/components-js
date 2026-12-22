@@ -380,9 +380,6 @@ importers:
       '@livekit/components-react':
         specifier: workspace:*
         version: link:../react
-      '@livekit/protocol':
-        specifier: 'catalog:'
-        version: 1.50.4
       '@radix-ui/react-select':
         specifier: ^2.2.6
         version: 2.4.1(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -501,6 +498,9 @@ importers:
       jsdom:
         specifier: ^29.0.0
         version: 29.1.1
+      next:
+        specifier: ^15.5.29
+        version: 15.5.29(@babel/core@8.1.3)(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2)
       prettier:
         specifier: ^3.4.2
         version: 3.10.1
@@ -17512,6 +17512,32 @@ snapshots:
       - '@types/node'
       - babel-plugin-macros
 
+  next@15.5.29(@babel/core@8.1.3)(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass@1.108.2):
+    dependencies:
+      '@next/env': 15.5.29
+      '@swc/helpers': 0.5.15
+      caniuse-lite: 1.0.30001827
+      postcss: 8.4.31
+      react: 19.2.8
+      react-dom: 19.2.8(react@19.2.8)
+      styled-jsx: 5.1.6(@babel/core@8.1.3)(react@19.2.8)
+    optionalDependencies:
+      '@next/swc-darwin-arm64': 15.5.29
+      '@next/swc-darwin-x64': 15.5.29
+      '@next/swc-linux-arm64-gnu': 15.5.29
+      '@next/swc-linux-arm64-musl': 15.5.29
+      '@next/swc-linux-x64-gnu': 15.5.29
+      '@next/swc-linux-x64-musl': 15.5.29
+      '@next/swc-win32-arm64-msvc': 15.5.29
+      '@next/swc-win32-x64-msvc': 15.5.29
+      '@opentelemetry/api': 1.9.0
+      sass: 1.108.2
+      sharp: 0.35.5(@types/node@24.19.2)
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@types/node'
+      - babel-plugin-macros
+
   no-case@3.0.4:
     dependencies:
       lower-case: 2.0.2
@@ -18915,6 +18941,13 @@ snapshots:
     dependencies:
       client-only: 0.0.1
       react: 18.3.1
+    optionalDependencies:
+      '@babel/core': 8.1.3
+
+  styled-jsx@5.1.6(@babel/core@8.1.3)(react@19.2.8):
+    dependencies:
+      client-only: 0.0.1
+      react: 19.2.8
     optionalDependencies:
       '@babel/core': 8.1.3
 

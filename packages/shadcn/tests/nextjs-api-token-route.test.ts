@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RoomConfiguration } from '@livekit/protocol';
+import { RoomConfiguration } from 'livekit-server-sdk';
 
 const routeMocks = vi.hoisted(() => ({
   accessTokenInstances: [] as any[],
@@ -14,7 +14,8 @@ vi.mock('next/server', () => ({
   },
 }));
 
-vi.mock('livekit-server-sdk', () => ({
+vi.mock('livekit-server-sdk', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   AccessToken: class MockAccessToken {
     args: unknown[];
     addGrant = vi.fn();

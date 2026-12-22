@@ -8,6 +8,13 @@ export default [
   { ignores: ['dist/**', 'node_modules/**', 'next-env.d.ts'] },
   ...lkCustom,
   {
+    // The token route runs in the user's Next.js app, where turbo does not read its env vars.
+    files: ['components/agents-ui/nextjs-api-token-route.ts'],
+    rules: {
+      'turbo/no-undeclared-env-vars': 'off',
+    },
+  },
+  {
     settings: {
       react: {
         version: '19',

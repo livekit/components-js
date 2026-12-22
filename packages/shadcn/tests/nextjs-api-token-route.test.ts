@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RoomConfiguration } from 'livekit-server-sdk';
+
 const routeMocks = vi.hoisted(() => ({
   accessTokenInstances: [] as any[],
-  roomConfigurationFromJson: vi.fn((value: unknown) => ({ type: 'room-config', value })),
 }));
 
 vi.mock('next/server', () => ({
@@ -13,7 +14,8 @@ vi.mock('next/server', () => ({
   },
 }));
 
-vi.mock('livekit-server-sdk', () => ({
+vi.mock('livekit-server-sdk', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   AccessToken: class MockAccessToken {
     args: unknown[];
     addGrant = vi.fn();
@@ -27,21 +29,15 @@ vi.mock('livekit-server-sdk', () => ({
   },
 }));
 
-vi.mock('@livekit/protocol', () => ({
-  RoomConfiguration: class MockRoomConfiguration {
-    static fromJson = routeMocks.roomConfigurationFromJson;
-  },
-}));
-
 async function importRoute(env: Record<string, string | undefined> = {}) {
   vi.resetModules();
   routeMocks.accessTokenInstances.length = 0;
-  routeMocks.roomConfigurationFromJson.mockClear();
 
   vi.stubEnv('NODE_ENV', env.NODE_ENV ?? 'development');
   vi.stubEnv('LIVEKIT_URL', env.LIVEKIT_URL);
   vi.stubEnv('LIVEKIT_API_KEY', env.LIVEKIT_API_KEY);
   vi.stubEnv('LIVEKIT_API_SECRET', env.LIVEKIT_API_SECRET);
+  vi.stubEnv('AGENT_NAME', env.AGENT_NAME);
 
   return import('@/components/agents-ui/nextjs-api-token-route');
 }
@@ -131,30 +127,97 @@ describe('nextjs-api-token-route', () => {
       canPublishData: true,
       canSubscribe: true,
     });
-    expect(token.roomConfig).toBeInstanceOf(Object);
+    expect(token.roomConfig).toEqual(new RoomConfiguration());
   });
 
-  it('parses room_config from the request body', async () => {
-    const roomConfig = { agents: [{ agentName: 'support' }] };
-    const { POST } = await importRoute({
+  describe('room_config', () => {
+    const env = {
       LIVEKIT_URL: 'wss://livekit.example',
       LIVEKIT_API_KEY: 'api-key',
       LIVEKIT_API_SECRET: 'api-secret',
+      AGENT_NAME: 'support',
+    };
+
+    function postBody(body: string) {
+      return new Request('https://example.test/token', { method: 'POST', body });
+    }
+
+    function postRoomConfig(roomConfig: unknown) {
+      return postBody(JSON.stringify({ room_config: roomConfig }));
+    }
+
+    it('copies only the allowed agent fields into the token', async () => {
+      const { POST } = await importRoute(env);
+
+      const response = await POST(
+        postRoomConfig({
+          agents: [{ agent_name: 'support', metadata: '{"lang":"en"}' }],
+          max_participants: 99,
+          empty_timeout: 1,
+        }),
+      );
+
+      expect(response?.status).toBe(200);
+      expect(routeMocks.accessTokenInstances[0].roomConfig.toJson()).toEqual({
+        agents: [{ agentName: 'support', metadata: '{"lang":"en"}' }],
+      });
     });
 
-    await POST(
-      new Request('https://example.test/token', {
-        method: 'POST',
-        body: JSON.stringify({ room_config: roomConfig }),
-      }),
-    );
+    it('rejects an agent that does not match AGENT_NAME', async () => {
+      const { POST } = await importRoute(env);
 
-    expect(routeMocks.roomConfigurationFromJson).toHaveBeenCalledWith(roomConfig, {
-      ignoreUnknownFields: true,
+      const response = await POST(postRoomConfig({ agents: [{ agent_name: 'other' }] }));
+
+      expect(response?.status).toBe(400);
+      await expect(response?.text()).resolves.toBe('Agent not allowed');
+      expect(routeMocks.accessTokenInstances).toHaveLength(0);
     });
-    expect(routeMocks.accessTokenInstances[0].roomConfig).toEqual({
-      type: 'room-config',
-      value: roomConfig,
+
+    it('rejects any agent when AGENT_NAME is blank', async () => {
+      const { POST } = await importRoute({ ...env, AGENT_NAME: '' });
+
+      const response = await POST(postRoomConfig({ agents: [{ agent_name: '' }] }));
+
+      expect(response?.status).toBe(400);
+      await expect(response?.text()).resolves.toBe('Agent not allowed');
+    });
+
+    it('rejects a deployment', async () => {
+      const { POST } = await importRoute(env);
+
+      const response = await POST(
+        postRoomConfig({ agents: [{ agent_name: 'support', deployment: 'staging' }] }),
+      );
+
+      expect(response?.status).toBe(400);
+      await expect(response?.text()).resolves.toBe('Deployment not allowed');
+    });
+
+    it('rejects a malformed room_config', async () => {
+      const { POST } = await importRoute(env);
+
+      const response = await POST(postRoomConfig({ agents: 'not-a-list' }));
+
+      expect(response?.status).toBe(400);
+      await expect(response?.text()).resolves.toBe('Invalid room configuration');
+    });
+
+    it('accepts an empty request body', async () => {
+      const { POST } = await importRoute(env);
+
+      const response = await POST(postBody(''));
+
+      expect(response?.status).toBe(200);
+      expect(routeMocks.accessTokenInstances[0].roomConfig).toEqual(new RoomConfiguration());
+    });
+
+    it('allows automatic dispatch when the request has no agent', async () => {
+      const { POST } = await importRoute({ ...env, AGENT_NAME: '' });
+
+      const response = await POST(postRoomConfig({}));
+
+      expect(response?.status).toBe(200);
+      expect(routeMocks.accessTokenInstances[0].roomConfig.agents).toEqual([]);
     });
   });
 });

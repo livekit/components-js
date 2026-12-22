@@ -348,7 +348,7 @@
           "target": "app/api/token/route.ts"
         }
       ],
-      "dependencies": ["livekit-server-sdk", "@livekit/protocol"],
+      "dependencies": ["livekit-server-sdk"],
       "categories": ["agents", "api"]
     },
     {

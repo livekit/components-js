@@ -58,27 +58,67 @@ describe('AgentIconToggle', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
   });
 
-  it('shows the error again when a retry fails the same way', async () => {
+  it('shows and announces the error again when a retry fails the same way', async () => {
+    const retry: { fail?: () => void } = {};
     function Toggle() {
-      const [error, setError] = useState<unknown>();
+      const [error, setError] = useState<unknown>(
+        new DOMException('Permission denied', 'NotAllowedError'),
+      );
+      const [pending, setPending] = useState(false);
+      retry.fail = () => {
+        setPending(false);
+        setError(new DOMException('Permission denied', 'NotAllowedError'));
+      };
       return (
         <AgentIconToggle
           aria-label="Microphone"
-          onPressedChange={() => setError(new DOMException('Permission denied', 'NotAllowedError'))}
+          tooltip="Microphone"
+          pending={pending}
+          onPressedChange={() => setPending(true)}
           error={describeMediaError('Microphone', error)}
         />
       );
     }
     render(<Toggle />);
+    expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
 
+    // While the retry runs, the error from before it stays hidden
     fireEvent.click(screen.getByRole('button'));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
-    fireEvent.keyDown(document, { key: 'Escape' });
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('');
+
+    act(() => retry.fail?.());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+    expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
+  });
+
+  it("doesn't show the error from before a retry that succeeds", async () => {
+    const { rerender } = render(
+      <AgentIconToggle
+        aria-label="Camera"
+        tooltip="Camera"
+        onPressedChange={vi.fn()}
+        error={blocked}
+      />,
+    );
 
     fireEvent.click(screen.getByRole('button'));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+    rerender(
+      <AgentIconToggle
+        aria-label="Camera"
+        tooltip="Camera"
+        onPressedChange={vi.fn()}
+        error={blocked}
+        pending
+      />,
+    );
+    rerender(
+      <AgentIconToggle aria-label="Camera" tooltip="Camera" onPressedChange={vi.fn()} pressed />,
+    );
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   it("doesn't show a later error when the press that came before it succeeded", async () => {
@@ -112,6 +152,7 @@ describe('AgentIconToggle', () => {
 
     expect(screen.getByRole('button')).toHaveFocus();
     expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button')).toHaveAttribute('aria-disabled', 'true');
     expect(onPressedChange).not.toHaveBeenCalled();
   });
 
@@ -148,7 +189,7 @@ describe('describeMediaError', () => {
   it('calls other errors unavailable', () => {
     expect(describeMediaError('Camera', new Error('NotReadableError'))).toEqual({
       label: 'Camera unavailable',
-      hint: 'Click to try again.',
+      hint: 'Try again.',
     });
   });
 

@@ -67,11 +67,19 @@ export const Errors: StoryObj<AgentIconToggleProps> = {
 export const FailsOnPress: StoryObj<AgentIconToggleProps> = {
   render: (args: AgentIconToggleProps) => {
     const [error, setError] = React.useState<unknown>();
+    const [pending, setPending] = React.useState(false);
     return (
       <AgentIconToggle
         {...args}
         icon={<MicOffIcon />}
-        onPressedChange={() => setError(new DOMException('Permission denied', 'NotAllowedError'))}
+        pending={pending}
+        onPressedChange={() => {
+          setPending(true);
+          setTimeout(() => {
+            setPending(false);
+            setError(new DOMException('Permission denied', 'NotAllowedError'));
+          }, 600);
+        }}
         error={describeMediaError('Microphone', error)}
       />
     );

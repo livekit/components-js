@@ -1,9 +1,10 @@
 'use client';
 
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
 import { LoaderIcon } from 'lucide-react';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 /** What went wrong, and how to fix it. */
 export interface AgentIconToggleError {
@@ -44,7 +45,7 @@ export function describeMediaError(
       }
     : {
         label: labels.unavailable ?? `${name} unavailable`,
-        hint: labels.unavailableHint ?? 'Click to try again.',
+        hint: labels.unavailableHint ?? 'Try again.',
       };
 }
 
@@ -57,7 +58,8 @@ export type AgentIconToggleProps = Omit<ComponentProps<typeof Toggle>, 'defaultP
    */
   icon?: ReactNode;
   /**
-   * What went wrong, shown in a tooltip and announced to screen readers.
+   * What went wrong, shown in a tooltip and announced to screen readers. To show the same error
+   * again after a retry, set `pending` while the retry runs or clear the error when it starts.
    */
   error?: AgentIconToggleError;
   /**
@@ -65,7 +67,7 @@ export type AgentIconToggleProps = Omit<ComponentProps<typeof Toggle>, 'defaultP
    */
   tooltip?: ReactNode;
   /**
-   * Shows a spinner in place of the icon and ignores presses, without disabling the button.
+   * Shows a spinner in place of the icon and ignores presses, without taking focus from the button.
    * @defaultValue false
    */
   pending?: boolean;
@@ -98,22 +100,32 @@ export function AgentIconToggle({
   pressed = false,
   onPressedChange,
   children,
+  className,
   ...props
 }: AgentIconToggleProps) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  // Tooltips don't open on touch, so show an error that follows a press. A press settles once an
-  // error shows or `pressed` changes. Holds `pressed` from the time of the press until then.
-  const pressedFromRef = useRef<boolean | undefined>(undefined);
+  const errorKey = error && `${error.label}. ${error.hint}`;
+  // Tooltips don't open on touch, so show an error that follows a press. Until the press settles,
+  // hide the error from before it. It settles when `pressed` changes, or when an error comes that
+  // is new: a different one, or any after `pending` or a cleared error.
+  const [press, setPress] = useState<{ pressed: boolean; errorKey?: string; reset: boolean }>();
   useEffect(() => {
-    if (pressedFromRef.current === undefined) return;
-    if (error) setTooltipOpen(true);
-    if (error || pressed !== pressedFromRef.current) pressedFromRef.current = undefined;
-  });
+    if (!press) return;
+    if (pending || !errorKey) {
+      if (!press.reset) setPress({ ...press, reset: true });
+    } else if (press.reset || errorKey !== press.errorKey) {
+      setTooltipOpen(true);
+      setPress(undefined);
+      return;
+    }
+    if (pressed !== press.pressed) setPress(undefined);
+  }, [press, pending, pressed, errorKey]);
 
-  const content = error ? (
+  const shownError = press || pending ? undefined : error;
+  const content = shownError ? (
     <>
-      <span className="font-medium">{error.label}</span>
-      <span>{error.hint}</span>
+      <span className="font-medium">{shownError.label}</span>
+      <span>{shownError.hint}</span>
     </>
   ) : (
     tooltip
@@ -121,7 +133,8 @@ export function AgentIconToggle({
 
   // The tooltip stays mounted so the button keeps focus when an error comes or goes
   return (
-    <TooltipProvider>
+    // Errors show at once; a plain tooltip waits, so it doesn't flash along a toolbar
+    <TooltipProvider delayDuration={shownError ? 0 : 500}>
       <Tooltip open={content != null && tooltipOpen} onOpenChange={setTooltipOpen}>
         <TooltipTrigger asChild>
           <Toggle
@@ -130,28 +143,35 @@ export function AgentIconToggle({
             data-state={pressed ? 'on' : 'off'}
             data-error={error ? '' : undefined}
             aria-busy={pending || undefined}
-            // Ignore presses while pending; disabling would drop keyboard focus
+            // Ignore presses while pending; `disabled` would drop keyboard focus
+            aria-disabled={pending || undefined}
             onPressedChange={
               pending
                 ? undefined
                 : (next) => {
-                    pressedFromRef.current = pressed;
+                    setPress({ pressed, errorKey, reset: false });
                     onPressedChange?.(next);
                   }
             }
             {...props}
+            className={cn('aria-disabled:cursor-progress', className)}
           >
-            {pending ? <LoaderIcon className="animate-spin" /> : icon}
+            {pending ? (
+              <LoaderIcon className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]" />
+            ) : (
+              icon
+            )}
             {children}
           </Toggle>
         </TooltipTrigger>
         {content != null && (
-          <TooltipContent className="flex flex-col gap-0.5">{content}</TooltipContent>
+          <TooltipContent className="flex max-w-60 flex-col gap-0.5">{content}</TooltipContent>
         )}
       </Tooltip>
-      {/* Changing a focused button's name is rarely announced, so announce errors here */}
+      {/* Changing a focused button's name is rarely announced, so announce errors here. It empties
+          during a press, so the same error is announced again. */}
       <span role="status" className="sr-only">
-        {error ? `${error.label}. ${error.hint}` : ''}
+        {shownError ? errorKey : ''}
       </span>
     </TooltipProvider>
   );

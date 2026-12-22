@@ -482,7 +482,7 @@ describe('AgentComposer', () => {
 
       await user.hover(screen.getByRole('button', { name: 'Microphone unavailable' }));
       expect(await screen.findByRole('tooltip')).toHaveTextContent(
-        'Microphone unavailableClick to try again.',
+        'Microphone unavailablePress to try again.',
       );
     });
 
@@ -632,23 +632,12 @@ describe('AgentComposer', () => {
     it('replaces each microphone icon', () => {
       const icons = {
         microphone: icon('microphone'),
-        microphonePending: icon('pending'),
         microphoneError: icon('error'),
       };
       const { rerender } = render(
         <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} icons={icons} />,
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('microphone'));
-
-      rerender(
-        <AgentComposer
-          onSend={vi.fn()}
-          onListeningChange={vi.fn()}
-          isMicrophonePending
-          icons={icons}
-        />,
-      );
-      expect(getMicrophone()).toContainElement(screen.getByTestId('pending'));
 
       rerender(
         <AgentComposer

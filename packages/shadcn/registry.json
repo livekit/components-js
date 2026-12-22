@@ -102,9 +102,8 @@
       "registryDependencies": [
         "utils",
         "button",
-        "toggle",
-        "tooltip",
-        "@agents-ui/agent-audio-visualizer-bar"
+        "@agents-ui/agent-audio-visualizer-bar",
+        "@agents-ui/agent-icon-toggle"
       ]
     },
     {

@@ -133,8 +133,6 @@ export interface AgentComposerIcons {
   microphone: ReactNode;
   /** The microphone button while listening. Replaces the live bars, or the stop icon without a track. */
   stop?: ReactNode;
-  /** The microphone button while the microphone starts. */
-  microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
   microphoneError: ReactNode;
 }

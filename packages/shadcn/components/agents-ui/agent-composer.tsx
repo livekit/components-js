@@ -43,7 +43,7 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   microphoneBlocked: 'Microphone blocked',
   microphoneBlockedHint: "Allow it in your browser's site settings.",
   microphoneUnavailable: 'Microphone unavailable',
-  microphoneUnavailableHint: 'Click to try again.',
+  microphoneUnavailableHint: 'Press to try again.',
 };
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
@@ -52,9 +52,6 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
   microphone: <AudioLinesIcon />,
-  microphonePending: (
-    <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
-  ),
   microphoneError: <AudioLinesOffIcon />,
 };
 

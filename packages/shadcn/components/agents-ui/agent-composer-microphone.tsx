@@ -10,8 +10,11 @@ import { LocalAudioTrack, RemoteTrackPublication, Track } from 'livekit-client';
 import { SquareIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import { Toggle } from '@/components/ui/toggle';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  AgentIconToggle,
+  type AgentIconToggleProps,
+  describeMediaError,
+} from '@/components/agents-ui/agent-icon-toggle';
 import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import { useAgentComposerContext } from '@/hooks/agents-ui/use-agent-composer';
 
@@ -112,19 +115,19 @@ function ListeningIcon({
  * Props for the AgentComposerMicrophone component.
  */
 export type AgentComposerMicrophoneProps = Omit<
-  ComponentProps<typeof Toggle>,
-  'pressed' | 'defaultPressed' | 'onPressedChange'
+  AgentIconToggleProps,
+  'pressed' | 'onPressedChange' | 'icon' | 'error' | 'tooltip' | 'pending'
 >;
 
 /**
  * Turns the microphone on and off. While listening, bars move with your voice, so you can see the
  * microphone works; without a track, it shows a stop icon. It shows a spinner while starting, and a
- * crossed-out waveform when the microphone can't start. Its tooltip names it, or says what
- * went wrong and how to fix it, and screen readers announce errors as they happen. `icons` on
+ * crossed-out waveform with a badge when the microphone can't start. Its tooltip names it, or says
+ * what went wrong and how to fix it, and screen readers announce errors as they happen. `icons` on
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
  *
- * @extends ComponentProps<typeof Toggle>
+ * @extends AgentIconToggleProps
  */
 export function AgentComposerMicrophone({
   disabled,
@@ -136,92 +139,46 @@ export function AgentComposerMicrophone({
   const {
     isListening = false,
     onListeningChange,
-    isMicrophonePending,
+    isMicrophonePending = false,
     microphoneError,
     microphoneTrack,
     labels,
     icons,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
-  const [tooltipOpen, setTooltipOpen] = useState(false);
-  // Tooltips don't open on touch, so show the error when it follows a press
-  const pressedRef = useRef(false);
-  useEffect(() => {
-    if (microphoneError !== undefined && pressedRef.current) setTooltipOpen(true);
-    if (microphoneError !== undefined || isListening) pressedRef.current = false;
-  }, [microphoneError, isListening]);
   if (!onListeningChange) return null;
 
-  // Browsers reject with a DOMException, which isn't always an `Error`
-  const blocked =
-    typeof microphoneError === 'object' &&
-    microphoneError !== null &&
-    'name' in microphoneError &&
-    microphoneError.name === 'NotAllowedError';
-  const error =
-    microphoneError === undefined
-      ? undefined
-      : blocked
-        ? { label: labels.microphoneBlocked, hint: labels.microphoneBlockedHint }
-        : { label: labels.microphoneUnavailable, hint: labels.microphoneUnavailableHint };
+  const error = describeMediaError('Microphone', microphoneError, {
+    blocked: labels.microphoneBlocked,
+    blockedHint: labels.microphoneBlockedHint,
+    unavailable: labels.microphoneUnavailable,
+    unavailableHint: labels.microphoneUnavailableHint,
+  });
 
-  // The tooltip stays mounted so the button keeps focus when an error comes or goes
   return (
-    <TooltipProvider>
-      <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
-        <TooltipTrigger asChild>
-          <Toggle
-            data-slot="agent-composer-microphone"
-            data-error={error ? '' : undefined}
-            pressed={isListening && !error}
-            // Ignore presses while starting; disabling would drop keyboard focus
-            onPressedChange={
-              isMicrophonePending
-                ? undefined
-                : (next) => {
-                    pressedRef.current = true;
-                    onListeningChange(next);
-                  }
-            }
-            disabled={disabled || composerDisabled}
-            aria-busy={isMicrophonePending || undefined}
-            aria-label={ariaLabel ?? error?.label ?? labels.listen}
-            className={cn(
-              // A 44px hit area around the 36px button
-              "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 self-end aria-busy:cursor-progress after:absolute after:-inset-1 after:content-['']",
-              // The tooltip trigger overwrites `data-state`
-              'aria-pressed:bg-accent aria-pressed:text-accent-foreground',
-              className,
-            )}
-            {...props}
-          >
-            {children ??
-              (isMicrophonePending
-                ? icons.microphonePending
-                : error
-                  ? icons.microphoneError
-                  : isListening
-                    ? (icons.stop ?? <ListeningIcon track={microphoneTrack} />)
-                    : icons.microphone)}
-          </Toggle>
-        </TooltipTrigger>
-        <TooltipContent className="flex flex-col gap-0.5">
-          {error ? (
-            <>
-              <span className="font-medium">{error.label}</span>
-              <span>{error.hint}</span>
-            </>
-          ) : isListening ? (
-            labels.stopListening
-          ) : (
-            labels.listen
-          )}
-        </TooltipContent>
-      </Tooltip>
-      {/* Changing a focused button's name is rarely announced, so announce errors here */}
-      <span role="status" className="sr-only">
-        {error ? `${error.label}. ${error.hint}` : ''}
-      </span>
-    </TooltipProvider>
+    <AgentIconToggle
+      data-slot="agent-composer-microphone"
+      pressed={isListening && !error}
+      pending={isMicrophonePending}
+      error={error}
+      tooltip={isListening ? labels.stopListening : labels.listen}
+      onPressedChange={onListeningChange}
+      disabled={disabled || composerDisabled}
+      aria-label={ariaLabel ?? error?.label ?? labels.listen}
+      icon={
+        children ??
+        (error
+          ? icons.microphoneError
+          : isListening
+            ? (icons.stop ?? <ListeningIcon track={microphoneTrack} />)
+            : icons.microphone)
+      }
+      className={cn(
+        // A 44px hit area around the 36px button
+        "text-muted-foreground hover:bg-accent hover:text-foreground h-9 min-w-9 self-end after:absolute after:-inset-1 after:content-['']",
+        className,
+      )}
+      {...props}
+    />
   );
 }

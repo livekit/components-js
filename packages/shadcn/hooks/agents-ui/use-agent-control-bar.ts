@@ -63,9 +63,9 @@ export interface UseInputControlsReturn {
   handleVideoDeviceChange: (deviceId: string) => void;
   handleMicrophoneDeviceSelectError: (error: Error) => void;
   handleCameraDeviceSelectError: (error: Error) => void;
-  /** Why the microphone couldn't start. Cleared when it's pressed again or starts. */
+  /** Why the microphone couldn't start or be listed. Cleared when it's pressed again or starts. */
   microphoneError?: Error;
-  /** Why the camera couldn't start. Cleared when it's pressed again or starts. */
+  /** Why the camera couldn't start or be listed. Cleared when it's pressed again or starts. */
   cameraError?: Error;
 }
 
@@ -163,13 +163,20 @@ export function useInputControls({
     },
     [cameraToggle, screenShareToggle],
   );
+  // Opening the device menu asks for permission, so a blocked device can fail here first
   const handleMicrophoneDeviceSelectError = useCallback(
-    (error: Error) => onDeviceError?.({ source: Track.Source.Microphone, error }),
+    (error: Error) => {
+      setMicrophoneError(error);
+      onDeviceError?.({ source: Track.Source.Microphone, error });
+    },
     [onDeviceError],
   );
 
   const handleCameraDeviceSelectError = useCallback(
-    (error: Error) => onDeviceError?.({ source: Track.Source.Camera, error }),
+    (error: Error) => {
+      setCameraError(error);
+      onDeviceError?.({ source: Track.Source.Camera, error });
+    },
     [onDeviceError],
   );
 

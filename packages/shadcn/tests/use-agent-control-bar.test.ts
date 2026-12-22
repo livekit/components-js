@@ -227,6 +227,25 @@ describe('useInputControls', () => {
     expect(result.current.cameraError).toBeUndefined();
   });
 
+  it('keeps an error from the device menu, so a blocked device says so', () => {
+    const onDeviceError = vi.fn();
+    const { result } = renderHook(() => useInputControls({ onDeviceError }));
+    const microphoneError = new DOMException('Permission denied', 'NotAllowedError');
+    const cameraError = new DOMException('Permission denied', 'NotAllowedError');
+
+    act(() => {
+      result.current.handleMicrophoneDeviceSelectError(microphoneError);
+      result.current.handleCameraDeviceSelectError(cameraError);
+    });
+
+    expect(result.current.microphoneError).toBe(microphoneError);
+    expect(result.current.cameraError).toBe(cameraError);
+    expect(onDeviceError).toHaveBeenCalledWith({
+      source: Track.Source.Microphone,
+      error: microphoneError,
+    });
+  });
+
   it('passes preventSave when saveUserChoices is false', () => {
     renderHook(() => useInputControls({ saveUserChoices: false }));
 

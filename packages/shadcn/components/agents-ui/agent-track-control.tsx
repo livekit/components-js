@@ -299,14 +299,9 @@ export function AgentTrackControl({
         pending={pending}
         variant={variant ?? 'default'}
         pressed={resolvedPressed}
-        disabled={disabled}
-        // Not `disabled`, so the toggle keeps focus and can still show why it has no devices
-        aria-disabled={noDevices || undefined}
+        disabled={noDevices || disabled}
         onPressedChange={onPressedChange}
-        className={cn(
-          'peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:border-r-0 has-[~_button]:pr-2 has-[~_button]:pl-3',
-          noDevices && 'opacity-50',
-        )}
+        className="peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:border-r-0 has-[~_button]:pr-2 has-[~_button]:pl-3"
       >
         {audioTrack && (
           <AgentAudioVisualizerBar

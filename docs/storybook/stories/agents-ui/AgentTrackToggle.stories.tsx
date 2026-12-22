@@ -121,7 +121,7 @@ export const Outlined: StoryObj<AgentTrackToggleProps> = {
 const errorStyles: {
   name: string;
   className?: string;
-  badge?: boolean;
+  badge?: 'outline' | 'solid';
 }[] = [
   { name: 'No error' },
   {
@@ -133,7 +133,8 @@ const errorStyles: {
     name: 'B. Destructive border',
     className: 'data-[error]:ring-1 data-[error]:ring-destructive data-[error]:ring-inset',
   },
-  { name: 'C. Alert badge', className: 'relative', badge: true },
+  { name: 'C. Alert badge', className: 'relative', badge: 'outline' },
+  { name: 'D. Solid alert badge', className: 'relative', badge: 'solid' },
 ];
 
 export const ErrorStyles: StoryObj<AgentTrackToggleProps> = {
@@ -157,8 +158,11 @@ export const ErrorStyles: StoryObj<AgentTrackToggleProps> = {
                 className={className}
                 data-error={className ? '' : undefined}
               >
-                {badge && (
+                {badge === 'outline' && (
                   <CircleAlertIcon className="text-destructive fill-background absolute -top-1.5 -right-1.5 size-4!" />
+                )}
+                {badge === 'solid' && (
+                  <CircleAlertIcon className="fill-destructive text-background absolute -top-1.5 -right-1.5 size-4!" />
                 )}
               </AgentTrackToggle>
             )),

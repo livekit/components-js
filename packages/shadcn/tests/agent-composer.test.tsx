@@ -490,6 +490,20 @@ describe('AgentComposer', () => {
       expect(screen.getByRole('status')).toHaveTextContent('');
     });
 
+    it("says when there's no microphone, with its own labels", () => {
+      render(
+        <AgentComposer
+          onSend={vi.fn()}
+          onListeningChange={vi.fn()}
+          microphoneError={Object.assign(new Error('Not found'), { name: 'NotFoundError' })}
+          labels={{ microphoneNotFound: 'Sin micrófono', microphoneNotFoundHint: 'Conecta uno.' }}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: 'Sin micrófono' })).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Sin micrófono. Conecta uno.');
+    });
+
     it('calls other failures unavailable', () => {
       render(
         <AgentComposer

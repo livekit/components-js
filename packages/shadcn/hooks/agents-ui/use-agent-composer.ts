@@ -112,6 +112,10 @@ export interface AgentComposerLabels {
   microphoneBlocked: string;
   /** The tooltip under `microphoneBlocked`, saying how to allow access. */
   microphoneBlockedHint: string;
+  /** The microphone button's name when there's no microphone. */
+  microphoneNotFound: string;
+  /** The tooltip under `microphoneNotFound`, saying what to do. */
+  microphoneNotFoundHint: string;
   /** The microphone button's name when the microphone can't start for another reason. */
   microphoneUnavailable: string;
   /** The tooltip under `microphoneUnavailable`, saying how to retry. */

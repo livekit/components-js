@@ -153,6 +153,8 @@ export function AgentComposerMicrophone({
   const error = describeMediaError('Microphone', microphoneError, {
     blocked: labels.microphoneBlocked,
     blockedHint: labels.microphoneBlockedHint,
+    notFound: labels.microphoneNotFound,
+    notFoundHint: labels.microphoneNotFoundHint,
     unavailable: labels.microphoneUnavailable,
     unavailableHint: labels.microphoneUnavailableHint,
   });

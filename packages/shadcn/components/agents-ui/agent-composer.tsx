@@ -42,6 +42,8 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   microphone: 'Microphone',
   microphoneBlocked: 'Microphone blocked',
   microphoneBlockedHint: "Allow it in your browser's site settings.",
+  microphoneNotFound: 'No microphone found',
+  microphoneNotFoundHint: 'Connect one, then try again.',
   microphoneUnavailable: 'Microphone unavailable',
   microphoneUnavailableHint: 'Press to try again.',
 };

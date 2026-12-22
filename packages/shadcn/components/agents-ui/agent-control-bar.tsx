@@ -19,7 +19,7 @@ import {
   AgentTrackToggle,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
-import { Toggle } from '@/components/ui/toggle';
+import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
 import {
   useInputControls,
   usePublishPermissions,
@@ -288,7 +288,7 @@ export function AgentControlBar({
               className={cn(
                 variant === 'livekit' && [
                   LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-child]:rounded-l-full [&_button:last-child]:rounded-r-full',
+                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
                 ],
               )}
             />
@@ -310,7 +310,7 @@ export function AgentControlBar({
               className={cn(
                 variant === 'livekit' && [
                   LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-child]:rounded-l-full [&_button:last-child]:rounded-r-full',
+                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
                 ],
               )}
             />
@@ -331,9 +331,10 @@ export function AgentControlBar({
 
           {/* Toggle Transcript */}
           {visibleControls.chat && (
-            <Toggle
+            <AgentIconToggle
               variant={variant === 'outline' ? 'outline' : 'default'}
               pressed={isChatOpen || isChatOpenUncontrolled}
+              icon={<MessageSquareTextIcon />}
               aria-label="Toggle transcript"
               onPressedChange={(state) => {
                 if (!onIsChatOpenChange) setIsChatOpenUncontrolled(state);
@@ -343,9 +344,7 @@ export function AgentControlBar({
                 variant: variant === 'outline' ? 'outline' : 'default',
                 className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
               })}
-            >
-              <MessageSquareTextIcon />
-            </Toggle>
+            />
           )}
         </div>
 

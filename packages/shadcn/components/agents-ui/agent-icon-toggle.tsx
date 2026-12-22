@@ -68,6 +68,8 @@ export type AgentIconToggleProps = Omit<ComponentProps<typeof Toggle>, 'defaultP
   tooltip?: ReactNode;
   /**
    * Shows a spinner in place of the icon and ignores presses, without taking focus from the button.
+   * `aria-disabled` ignores presses the same way, without the spinner. Prefer it to `disabled`
+   * when the button has an error to show, since a disabled button can't show its tooltip.
    * @defaultValue false
    */
   pending?: boolean;
@@ -104,6 +106,8 @@ export function AgentIconToggle({
   ...props
 }: AgentIconToggleProps) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
+  const ignorePresses =
+    pending || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
   const errorKey = error && `${error.label}. ${error.hint}`;
   // Tooltips don't open on touch, so show an error that follows a press. Until the press settles,
   // hide the error from before it. It settles when `pressed` changes, or when an error comes that
@@ -143,10 +147,8 @@ export function AgentIconToggle({
             data-state={pressed ? 'on' : 'off'}
             data-error={error ? '' : undefined}
             aria-busy={pending || undefined}
-            // Ignore presses while pending; `disabled` would drop keyboard focus
-            aria-disabled={pending || undefined}
             onPressedChange={
-              pending
+              ignorePresses
                 ? undefined
                 : (next) => {
                     setPress({ pressed, errorKey, reset: false });
@@ -154,7 +156,9 @@ export function AgentIconToggle({
                   }
             }
             {...props}
-            className={cn('aria-disabled:cursor-progress', className)}
+            // Ignore presses; `disabled` would drop keyboard focus and the tooltip
+            aria-disabled={ignorePresses || undefined}
+            className={cn('aria-busy:cursor-progress', className)}
           >
             {pending ? (
               <LoaderIcon className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]" />

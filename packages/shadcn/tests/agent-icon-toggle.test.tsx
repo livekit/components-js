@@ -156,6 +156,26 @@ describe('AgentIconToggle', () => {
     expect(onPressedChange).not.toHaveBeenCalled();
   });
 
+  it('ignores presses but keeps focus and its error when aria-disabled', async () => {
+    const user = userEvent.setup();
+    const onPressedChange = vi.fn();
+    render(
+      <AgentIconToggle
+        aria-label="Microphone"
+        aria-disabled
+        error={blocked}
+        onPressedChange={onPressedChange}
+      />,
+    );
+
+    await user.click(screen.getByRole('button'));
+
+    expect(onPressedChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('button')).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+  });
+
   it('shows a spinner in place of the icon while pending', () => {
     const { rerender } = render(
       <AgentIconToggle aria-label="Microphone" icon={<svg data-testid="icon" />}>

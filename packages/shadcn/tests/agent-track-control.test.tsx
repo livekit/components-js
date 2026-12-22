@@ -20,7 +20,15 @@ vi.mock('@livekit/components-react', async () => {
 });
 
 vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
-  AgentTrackToggle: ({ source, pressed, pending, disabled, children, onPressedChange }: any) => (
+  AgentTrackToggle: ({
+    source,
+    pressed,
+    pending,
+    disabled,
+    'aria-disabled': ariaDisabled,
+    children,
+    onPressedChange,
+  }: any) => (
     <button
       type="button"
       data-testid="track-toggle"
@@ -28,6 +36,7 @@ vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
       data-pending={pending ? 'true' : 'false'}
       aria-pressed={pressed ? 'true' : 'false'}
       disabled={disabled}
+      aria-disabled={ariaDisabled}
       onClick={() => onPressedChange?.(!pressed)}
     >
       {children}
@@ -169,10 +178,10 @@ describe('AgentTrackControl', () => {
 
       render(<AgentTrackControl kind="audioinput" source="microphone" pressed={false} />);
 
-      expect(screen.getByTestId('track-toggle')).not.toBeDisabled();
+      expect(screen.getByTestId('track-toggle')).not.toHaveAttribute('aria-disabled');
     });
 
-    it('disables and forces the toggle off once a permission-gated check confirms there are no devices', () => {
+    it('disables and forces the toggle off once a permission-gated check confirms there are no devices, keeping focus', () => {
       vi.mocked(LiveKitComponents.useMediaDeviceSelect).mockReturnValue({
         devices: [],
         activeDeviceId: undefined,
@@ -182,7 +191,8 @@ describe('AgentTrackControl', () => {
       render(<AgentTrackControl kind="audioinput" source="microphone" pressed />);
 
       const toggle = screen.getByTestId('track-toggle');
-      expect(toggle).toBeDisabled();
+      expect(toggle).toHaveAttribute('aria-disabled', 'true');
+      expect(toggle).not.toBeDisabled();
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
     });
 

@@ -9,7 +9,7 @@ import {
   VideoIcon,
   VideoOffIcon,
 } from 'lucide-react';
-import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
+import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 import { cn } from '@/lib/utils';
 
 export const agentTrackToggleVariants = cva(['size-9'], {
@@ -55,6 +55,12 @@ function getSourceIcon(source: Track.Source, enabled: boolean) {
   }
 }
 
+const SOURCE_NAMES: Record<string, string> = {
+  microphone: 'Microphone',
+  camera: 'Camera',
+  screen_share: 'Screen share',
+};
+
 /**
  * Props for the AgentTrackToggle component.
  */
@@ -93,11 +99,17 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      * Callback fired when the pressed state changes.
      */
     onPressedChange?: (pressed: boolean) => void;
+    /**
+     * Why the track couldn't start, such as a `NotAllowedError`. Marked with a badge, shown in a
+     * tooltip and announced to screen readers.
+     */
+    error?: unknown;
   };
 
 /**
  * A toggle button for controlling track publishing state.
  * Displays appropriate icons based on the track source and state.
+ * With `error`, it says what went wrong in a tooltip and announces it.
  *
  * @extends ComponentProps<'button'>
  *
@@ -119,6 +131,7 @@ export function AgentTrackToggle({
   defaultPressed = false,
   className,
   onPressedChange,
+  error,
   ...props
 }: AgentTrackToggleProps) {
   const [uncontrolledPressed, setUncontrolledPressed] = useState(defaultPressed ?? false);
@@ -142,6 +155,7 @@ export function AgentTrackToggle({
       pressed={resolvedPressed}
       pending={pending}
       icon={<IconComponent />}
+      error={describeMediaError(SOURCE_NAMES[source] ?? 'Device', error)}
       aria-label={`Toggle ${source}`}
       onPressedChange={handlePressedChange}
       className={cn(

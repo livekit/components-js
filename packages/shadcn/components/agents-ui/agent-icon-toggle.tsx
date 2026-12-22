@@ -14,7 +14,8 @@ export interface AgentIconToggleError {
 
 /**
  * Describes why a device couldn't start: "blocked" when the browser denied it (a
- * `NotAllowedError`), "unavailable" otherwise. Returns `undefined` without an error.
+ * `NotAllowedError`), "not found" when there's none (a `NotFoundError`), "unavailable" otherwise.
+ * Returns `undefined` without an error.
  *
  * @example
  * ```ts
@@ -27,26 +28,32 @@ export function describeMediaError(
   labels: {
     blocked?: string;
     blockedHint?: string;
+    notFound?: string;
+    notFoundHint?: string;
     unavailable?: string;
     unavailableHint?: string;
   } = {},
 ): AgentIconToggleError | undefined {
   if (error === undefined) return undefined;
   // Browsers reject with a DOMException, which isn't always an `Error`
-  const blocked =
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    error.name === 'NotAllowedError';
-  return blocked
-    ? {
-        label: labels.blocked ?? `${name} blocked`,
-        hint: labels.blockedHint ?? "Allow it in your browser's site settings.",
-      }
-    : {
-        label: labels.unavailable ?? `${name} unavailable`,
-        hint: labels.unavailableHint ?? 'Press to try again.',
-      };
+  const errorName =
+    typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
+  if (errorName === 'NotAllowedError') {
+    return {
+      label: labels.blocked ?? `${name} blocked`,
+      hint: labels.blockedHint ?? "Allow it in your browser's site settings.",
+    };
+  }
+  if (errorName === 'NotFoundError') {
+    return {
+      label: labels.notFound ?? `No ${name.toLowerCase()} found`,
+      hint: labels.notFoundHint ?? 'Connect one, then try again.',
+    };
+  }
+  return {
+    label: labels.unavailable ?? `${name} unavailable`,
+    hint: labels.unavailableHint ?? 'Press to try again.',
+  };
 }
 
 /**

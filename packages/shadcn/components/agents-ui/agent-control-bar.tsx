@@ -226,6 +226,8 @@ export function AgentControlBar({
     handleVideoDeviceChange,
     handleMicrophoneDeviceSelectError,
     handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
   } = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
@@ -280,11 +282,12 @@ export function AgentControlBar({
               aria-label="Toggle microphone"
               source={Track.Source.Microphone}
               pressed={microphoneToggle.enabled}
-              disabled={microphoneToggle.pending}
+              pending={microphoneToggle.pending}
               audioTrack={microphoneTrack}
               onPressedChange={microphoneToggle.toggle}
               onActiveDeviceChange={handleAudioDeviceChange}
               onMediaDeviceError={handleMicrophoneDeviceSelectError}
+              error={microphoneError}
               className={cn(
                 variant === 'livekit' && [
                   LK_TOGGLE_VARIANT_1,
@@ -303,9 +306,9 @@ export function AgentControlBar({
               source={Track.Source.Camera}
               pressed={cameraToggle.enabled}
               pending={cameraToggle.pending}
-              disabled={cameraToggle.pending}
               onPressedChange={cameraToggle.toggle}
               onMediaDeviceError={handleCameraDeviceSelectError}
+              error={cameraError}
               onActiveDeviceChange={handleVideoDeviceChange}
               className={cn(
                 variant === 'livekit' && [
@@ -323,7 +326,7 @@ export function AgentControlBar({
               aria-label="Toggle screen share"
               source={Track.Source.ScreenShare}
               pressed={screenShareToggle.enabled}
-              disabled={screenShareToggle.pending}
+              pending={screenShareToggle.pending}
               onPressedChange={screenShareToggle.toggle}
               className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
             />

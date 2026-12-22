@@ -229,6 +229,13 @@ describe('describeMediaError', () => {
     ).toEqual(blocked);
   });
 
+  it('says a NotFoundError found no device', () => {
+    expect(describeMediaError('Camera', new DOMException('Not found', 'NotFoundError'))).toEqual({
+      label: 'No camera found',
+      hint: 'Connect one, then try again.',
+    });
+  });
+
   it('calls other errors unavailable', () => {
     expect(describeMediaError('Camera', new Error('NotReadableError'))).toEqual({
       label: 'Camera unavailable',

@@ -31,10 +31,13 @@ vi.mock('@/hooks/agents-ui/use-agent-control-bar', () => ({
   })),
 }));
 
+const trackControlProps: any[] = [];
+
 vi.mock('@/components/agents-ui/agent-track-control', () => ({
-  AgentTrackControl: ({ kind, ...props }: any) => (
-    <div data-testid="track-control" data-kind={kind} {...props} />
-  ),
+  AgentTrackControl: ({ kind, pending, error, ...props }: any) => {
+    trackControlProps.push({ kind, pending, error, disabled: props.disabled });
+    return <div data-testid="track-control" data-kind={kind} {...props} />;
+  },
 }));
 
 vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
@@ -87,6 +90,27 @@ describe('AgentControlBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionMock.isConnected = false;
+    trackControlProps.length = 0;
+  });
+
+  it('marks starting tracks pending, not disabled, and passes their errors', () => {
+    const microphoneError = new DOMException('Permission denied', 'NotAllowedError');
+    const cameraError = new Error('Device lost');
+    vi.mocked(controlBarHooks.useInputControls).mockReturnValueOnce({
+      ...vi.mocked(controlBarHooks.useInputControls)(),
+      cameraToggle: { enabled: false, pending: true, toggle: vi.fn() },
+      microphoneToggle: { enabled: false, pending: true, toggle: vi.fn() },
+      microphoneError,
+      cameraError,
+    } as any);
+
+    render(<AgentControlBar isConnected />);
+
+    const byKind = (kind: string) => trackControlProps.findLast((props) => props.kind === kind);
+    expect(byKind('audioinput')).toMatchObject({ pending: true, error: microphoneError });
+    expect(byKind('videoinput')).toMatchObject({ pending: true, error: cameraError });
+    expect(byKind('audioinput').disabled).toBeUndefined();
+    expect(byKind('videoinput').disabled).toBeUndefined();
   });
 
   it('renders expected controls by default', () => {

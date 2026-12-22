@@ -31,13 +31,9 @@ export function describeMediaError(
     unavailableHint?: string;
   } = {},
 ): AgentIconToggleError | undefined {
-  if (error === undefined) return undefined;
+  if (error === undefined || error === null) return undefined;
   // Browsers reject with a DOMException, which isn't always an `Error`
-  const blocked =
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    error.name === 'NotAllowedError';
+  const blocked = typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError';
   return blocked
     ? {
         label: labels.blocked ?? `${name} blocked`,

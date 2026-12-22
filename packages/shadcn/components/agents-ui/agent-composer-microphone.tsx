@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
-  useAgent,
   useLocalParticipantPermissions,
   useTrackToggle,
+  useVoiceAssistant,
 } from '@livekit/components-react';
 import { LocalAudioTrack, RemoteTrackPublication, Track } from 'livekit-client';
 import { SquareIcon } from 'lucide-react';
@@ -22,18 +22,14 @@ import { useAgentComposerContext } from '@/hooks/agents-ui/use-agent-composer';
 const MICROPHONE_SOURCE = 2;
 
 interface UseSessionMicrophoneProps {
-  isListening?: boolean;
   onListeningChange?: (isListening: boolean) => void;
   onMicrophoneError?: (error: unknown) => void;
-  pauseAgentAudio?: boolean;
 }
 
 /** Connects the composer's microphone to the session's. Used by `AgentComposer` without `onSend`. */
 export function useSessionMicrophone({
-  isListening,
   onListeningChange,
   onMicrophoneError,
-  pauseAgentAudio = false,
 }: UseSessionMicrophoneProps) {
   const [microphoneError, setMicrophoneError] = useState<unknown>();
   // `useTrackToggle` keeps its first `onDeviceError`, so read the latest callback from a ref
@@ -61,24 +57,11 @@ export function useSessionMicrophone({
       (permissions.canPublishSources.length === 0 ||
         permissions.canPublishSources.includes(MICROPHONE_SOURCE)));
 
-  // Pausing keeps the subscription, so the agent's audio resumes as soon as the microphone is on
-  const inCall = isListening ?? microphone.enabled;
-  const agentAudio = useAgent().microphoneTrack?.publication;
-  useEffect(() => {
-    if (pauseAgentAudio && agentAudio instanceof RemoteTrackPublication) {
-      agentAudio.setEnabled(inCall);
-    }
-  }, [pauseAgentAudio, agentAudio, inCall]);
-  useEffect(() => {
-    if (!pauseAgentAudio || !(agentAudio instanceof RemoteTrackPublication)) return;
-    // Leave the agent audible when pausing stops or the composer unmounts
-    return () => agentAudio.setEnabled(true);
-  }, [pauseAgentAudio, agentAudio]);
-
   const microphoneTrack = microphone.track?.track;
 
   return {
-    isListening: inCall,
+    isListening: microphone.enabled,
+    canPublishMicrophone,
     // Leaving it out hides the button when the token can't publish audio
     onListeningChange: canPublishMicrophone
       ? (next: boolean) => {
@@ -91,6 +74,25 @@ export function useSessionMicrophone({
     microphoneError,
     microphoneTrack: microphoneTrack instanceof LocalAudioTrack ? microphoneTrack : undefined,
   };
+}
+
+/**
+ * Pauses the agent's audio while the microphone is off. A component, so sessions that don't pause
+ * don't look for the agent's track.
+ */
+export function PauseAgentAudio({ isListening }: { isListening: boolean }) {
+  // Not `useAgent`, which restarts the session's timer for the agent to join
+  const agentAudio = useVoiceAssistant().audioTrack?.publication;
+  // Pausing keeps the subscription, so the agent's audio resumes as soon as the microphone is on
+  useEffect(() => {
+    if (agentAudio instanceof RemoteTrackPublication) agentAudio.setEnabled(isListening);
+  }, [agentAudio, isListening]);
+  useEffect(() => {
+    if (!(agentAudio instanceof RemoteTrackPublication)) return;
+    // Leave the agent audible when pausing stops or the composer unmounts
+    return () => agentAudio.setEnabled(true);
+  }, [agentAudio]);
+  return null;
 }
 
 /** Bars that follow the microphone, or a stop icon when there's no track to follow. */
@@ -161,10 +163,11 @@ export function AgentComposerMicrophone({
       pressed={isListening && !error}
       pending={isMicrophonePending}
       error={error}
-      tooltip={isListening ? labels.stopListening : labels.listen}
+      tooltip={ariaLabel ?? labels.microphone}
       onPressedChange={onListeningChange}
-      disabled={disabled || composerDisabled}
-      aria-label={ariaLabel ?? error?.label ?? labels.listen}
+      // Listening can always stop, such as while the session reconnects
+      disabled={disabled || (composerDisabled && !isListening)}
+      aria-label={ariaLabel ?? error?.label ?? labels.microphone}
       icon={
         children ??
         (error

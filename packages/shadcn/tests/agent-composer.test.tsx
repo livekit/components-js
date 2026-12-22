@@ -20,12 +20,16 @@ let microphonePending = false;
 let microphoneTrack: LocalAudioTrack | undefined;
 const useMultibandTrackVolumeMock = vi.fn<(track: unknown) => number[]>(() => [0.2, 0.8, 0.4]);
 let permissions: { canPublish: boolean; canPublishSources: number[] } | undefined;
+const useVoiceAssistantMock = vi.fn();
 let agentAudio: RemoteTrackPublication | undefined;
 // `useTrackToggle` keeps the first `onDeviceError` it's given, so the mock does too
 let firstOnDeviceError: ((error: unknown) => void) | undefined;
 
 vi.mock('@livekit/components-react', () => ({
-  useAgent: () => ({ microphoneTrack: agentAudio && { publication: agentAudio } }),
+  useVoiceAssistant: () => {
+    useVoiceAssistantMock();
+    return { audioTrack: agentAudio && { publication: agentAudio } };
+  },
   useChat: () => ({ send: sendMock }),
   useConnectionState: () => connectionState,
   useTrackToggle: ({ onDeviceError }: { onDeviceError?: (error: unknown) => void }) => {
@@ -53,7 +57,7 @@ function deferred() {
 
 const getInput = () => screen.getByRole('textbox', { name: 'Message' });
 const getSubmit = () => screen.getByRole('button', { name: 'Send message' });
-const getMicrophone = () => screen.getByRole('button', { name: 'Talk to agent' });
+const getMicrophone = () => screen.getByRole('button', { name: 'Microphone' });
 const getForm = () => getInput().closest('form')!;
 
 describe('AgentComposer', () => {
@@ -67,6 +71,7 @@ describe('AgentComposer', () => {
     useMultibandTrackVolumeMock.mockClear();
     permissions = undefined;
     agentAudio = undefined;
+    useVoiceAssistantMock.mockClear();
     firstOnDeviceError = undefined;
   });
 
@@ -300,6 +305,38 @@ describe('AgentComposer', () => {
       unmount();
 
       expect(setEnabled).not.toHaveBeenCalled();
+      expect(useVoiceAssistantMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves the agent audible with pauseAgentAudio when the token can't publish audio", () => {
+      const setEnabled = vi.fn();
+      agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
+      permissions = { canPublish: false, canPublishSources: [] };
+      render(<AgentComposer pauseAgentAudio />);
+
+      expect(setEnabled).not.toHaveBeenCalled();
+    });
+
+    it('can turn the microphone off while the session reconnects', async () => {
+      const user = userEvent.setup();
+      connectionState = ConnectionState.SignalReconnecting;
+      microphoneEnabled = true;
+      render(<AgentComposer />);
+
+      await user.click(getMicrophone());
+
+      expect(getInput()).toBeDisabled();
+      expect(toggleMicrophoneMock).toHaveBeenLastCalledWith(false);
+    });
+
+    it("follows the session's microphone, whatever isListening says", () => {
+      const { rerender } = render(<AgentComposer isListening />);
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'false');
+      expect(getInput()).toHaveAttribute('placeholder', 'Message');
+
+      microphoneEnabled = true;
+      rerender(<AgentComposer isListening={false} />);
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
     });
 
     it("plays the agent's audio only during a call with pauseAgentAudio", () => {
@@ -335,7 +372,7 @@ describe('AgentComposer', () => {
     it('is hidden without onListeningChange when using onSend', () => {
       render(<AgentComposer onSend={vi.fn()} />);
 
-      expect(screen.queryByRole('button', { name: 'Talk to agent' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Microphone' })).not.toBeInTheDocument();
     });
 
     it('reports listening changes', async () => {
@@ -446,6 +483,13 @@ describe('AgentComposer', () => {
       expect(onListeningChange).toHaveBeenCalledExactlyOnceWith(true);
     });
 
+    it('treats a null error as no error', () => {
+      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} microphoneError={null} />);
+
+      expect(getMicrophone()).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('');
+    });
+
     it('calls other failures unavailable', () => {
       render(
         <AgentComposer
@@ -486,15 +530,15 @@ describe('AgentComposer', () => {
       );
     });
 
-    it('says what the button does in a tooltip without an error', async () => {
+    it("shows the button's name in a tooltip, on or off", async () => {
       const user = userEvent.setup();
       const { rerender } = render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} />);
 
       await user.hover(getMicrophone());
-      expect(await screen.findByRole('tooltip')).toHaveTextContent('Talk to agent');
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone');
 
       rerender(<AgentComposer onSend={vi.fn()} isListening onListeningChange={vi.fn()} />);
-      expect(await screen.findByRole('tooltip')).toHaveTextContent('Stop talking');
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone');
       expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -601,7 +645,7 @@ describe('AgentComposer', () => {
         labels={{
           message: 'Mensaje',
           send: 'Enviar',
-          listen: 'Escuchar',
+          microphone: 'Micrófono',
           listening: 'Escuchando…',
         }}
       />,
@@ -610,7 +654,7 @@ describe('AgentComposer', () => {
     const input = screen.getByRole('textbox', { name: 'Mensaje' });
     expect(input).toHaveAttribute('placeholder', 'Escuchando…');
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Escuchar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Micrófono' })).toBeInTheDocument();
   });
 
   it('says it is connecting while the session connects', () => {
@@ -730,7 +774,7 @@ describe('AgentComposer', () => {
       permissions = { canPublish: true, canPublishSources: [1] };
       render(<AgentComposer />);
 
-      expect(screen.queryByRole('button', { name: 'Talk to agent' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Microphone' })).not.toBeInTheDocument();
     });
 
     it('shows the microphone when the token can publish audio', () => {

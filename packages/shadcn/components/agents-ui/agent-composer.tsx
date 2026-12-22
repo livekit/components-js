@@ -22,6 +22,7 @@ import {
 } from '@/hooks/agents-ui/use-agent-composer';
 import {
   AgentComposerMicrophone,
+  PauseAgentAudio,
   useSessionMicrophone,
 } from '@/components/agents-ui/agent-composer-microphone';
 
@@ -38,8 +39,7 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
-  listen: 'Talk to agent',
-  stopListening: 'Stop talking',
+  microphone: 'Microphone',
   microphoneBlocked: 'Microphone blocked',
   microphoneBlockedHint: "Allow it in your browser's site settings.",
   microphoneUnavailable: 'Microphone unavailable',
@@ -88,7 +88,7 @@ export interface AgentComposerProps
    * throws.
    */
   onSend?: UseAgentComposerProps['onSend'];
-  /** Whether the microphone is on. Without `onSend`, it follows the session's microphone. */
+  /** Whether the microphone is on. Without `onSend`, it's always the session's microphone. */
   isListening?: boolean;
   /** Called when the microphone button is pressed. With `onSend`, pass it to show the button. */
   onListeningChange?: (isListening: boolean) => void;
@@ -105,7 +105,7 @@ export interface AgentComposerProps
   onMicrophoneError?: (error: unknown) => void;
   /**
    * Pauses the agent's audio while the microphone is off, so the button starts and ends a call.
-   * Only used without `onSend`.
+   * Only used without `onSend`, and when the participant can publish audio.
    */
   pauseAgentAudio?: boolean;
   /** The default layout's placeholder, replaced by `labels.listening` while listening. */
@@ -207,7 +207,6 @@ function AgentComposerRoot({
 
 function SessionChatComposer({
   disabled,
-  isListening,
   onListeningChange,
   onMicrophoneError,
   pauseAgentAudio,
@@ -215,33 +214,34 @@ function SessionChatComposer({
 }: AgentComposerProps) {
   const { send } = useChat();
   const connectionState = useConnectionState();
-  const microphone = useSessionMicrophone({
-    isListening,
-    onListeningChange,
-    onMicrophoneError,
-    pauseAgentAudio,
-  });
+  const microphone = useSessionMicrophone({ onListeningChange, onMicrophoneError });
 
   const handleSend = async (message: string) => {
     await send(message);
   };
 
   return (
-    <AgentComposerRoot
-      {...props}
-      onSend={handleSend}
-      disabled={disabled || connectionState !== ConnectionState.Connected}
-      connecting={
-        connectionState === ConnectionState.Connecting ||
-        connectionState === ConnectionState.Reconnecting ||
-        connectionState === ConnectionState.SignalReconnecting
-      }
-      isListening={microphone.isListening}
-      onListeningChange={microphone.onListeningChange}
-      isMicrophonePending={props.isMicrophonePending ?? microphone.isMicrophonePending}
-      microphoneError={props.microphoneError ?? microphone.microphoneError}
-      microphoneTrack={props.microphoneTrack ?? microphone.microphoneTrack}
-    />
+    <>
+      <AgentComposerRoot
+        {...props}
+        onSend={handleSend}
+        disabled={disabled || connectionState !== ConnectionState.Connected}
+        connecting={
+          connectionState === ConnectionState.Connecting ||
+          connectionState === ConnectionState.Reconnecting ||
+          connectionState === ConnectionState.SignalReconnecting
+        }
+        isListening={microphone.isListening}
+        onListeningChange={microphone.onListeningChange}
+        isMicrophonePending={props.isMicrophonePending ?? microphone.isMicrophonePending}
+        microphoneError={props.microphoneError ?? microphone.microphoneError}
+        microphoneTrack={props.microphoneTrack ?? microphone.microphoneTrack}
+      />
+      {/* Without a microphone button, a paused agent would stay silent */}
+      {pauseAgentAudio && microphone.canPublishMicrophone && (
+        <PauseAgentAudio isListening={microphone.isListening} />
+      )}
+    </>
   );
 }
 

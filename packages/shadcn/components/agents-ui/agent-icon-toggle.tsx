@@ -176,7 +176,7 @@ export function AgentIconToggle({
           </Toggle>
         </TooltipTrigger>
         {content != null && (
-          <TooltipContent className="flex max-w-60 flex-col gap-0.5">{content}</TooltipContent>
+          <TooltipContent className="flex max-w-72 flex-col gap-0.5">{content}</TooltipContent>
         )}
       </Tooltip>
       {/* Changing a focused button's name is rarely announced, so announce errors here. It empties

@@ -109,9 +109,9 @@ export function AgentIconToggle({
   const ignorePresses =
     pending || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
   const errorKey = error && `${error.label}. ${error.hint}`;
-  // Tooltips don't open on touch, so show an error that follows a press. Until the press settles,
-  // hide the error from before it. It settles when `pressed` changes, or when an error comes that
-  // is new: a different one, or any after `pending` or a cleared error.
+  // Tooltips don't open on touch, so show an error that follows a press. The press settles when
+  // `pressed` changes, or when an error comes that is new: a different one, or any after `pending`
+  // or a cleared error.
   const [press, setPress] = useState<{ pressed: boolean; errorKey?: string; reset: boolean }>();
   useEffect(() => {
     if (!press) return;
@@ -125,7 +125,7 @@ export function AgentIconToggle({
     if (pressed !== press.pressed) setPress(undefined);
   }, [press, pending, pressed, errorKey]);
 
-  const shownError = press || pending ? undefined : error;
+  const shownError = pending ? undefined : error;
   const content = shownError ? (
     <>
       <span className="font-medium">{shownError.label}</span>
@@ -180,7 +180,7 @@ export function AgentIconToggle({
         )}
       </Tooltip>
       {/* Changing a focused button's name is rarely announced, so announce errors here. It empties
-          during a press, so the same error is announced again. */}
+          while pending, so the same error is announced again after a retry. */}
       <span role="status" className="sr-only">
         {shownError ? errorKey : ''}
       </span>

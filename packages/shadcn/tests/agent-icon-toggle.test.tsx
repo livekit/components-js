@@ -168,6 +168,17 @@ describe('AgentIconToggle', () => {
     expect(onPressedChange).not.toHaveBeenCalled();
   });
 
+  it('keeps its error when nothing answers a press', async () => {
+    render(<AgentIconToggle aria-label="Microphone" onPressedChange={vi.fn()} error={blocked} />);
+
+    fireEvent.click(screen.getByRole('button'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
+    expect(screen.getByRole('button').querySelector('.lucide-circle-alert')).toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
   it('ignores presses but keeps focus and its error when aria-disabled', async () => {
     const user = userEvent.setup();
     const onPressedChange = vi.fn();

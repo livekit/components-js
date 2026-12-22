@@ -3,6 +3,12 @@ import { StoryObj } from '@storybook/react-vite';
 import { MicIcon, MicOffIcon } from 'lucide-react';
 import { AgentIconToggle, AgentIconToggleProps, describeMediaError } from '@livekit/agents-ui';
 
+// Says what a press does, since the accessible name and `aria-pressed` already give the state
+function microphoneTooltip(pressed: boolean, pending?: boolean) {
+  if (pending) return pressed ? 'Turning off microphone…' : 'Turning on microphone…';
+  return pressed ? 'Turn off microphone' : 'Turn on microphone';
+}
+
 export default {
   component: AgentIconToggle,
   render: (args: AgentIconToggleProps) => {
@@ -13,12 +19,12 @@ export default {
         pressed={pressed}
         onPressedChange={setPressed}
         icon={pressed ? <MicIcon /> : <MicOffIcon />}
+        tooltip={args.tooltip || microphoneTooltip(pressed, args.pending)}
       />
     );
   },
   args: {
     'aria-label': 'Microphone',
-    tooltip: 'Microphone',
   },
   argTypes: {
     pending: { control: { type: 'boolean' } },
@@ -72,6 +78,7 @@ export const FailsOnPress: StoryObj<AgentIconToggleProps> = {
       <AgentIconToggle
         {...args}
         icon={<MicOffIcon />}
+        tooltip={microphoneTooltip(false, pending)}
         pending={pending}
         onPressedChange={() => {
           setPending(true);

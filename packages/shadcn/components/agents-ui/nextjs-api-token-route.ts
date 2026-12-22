@@ -1,3 +1,26 @@
+/**
+ * DEVELOPMENT EXAMPLE ONLY. DO NOT DEPLOY THIS ROUTE AS IT IS.
+ *
+ * This route gives a LiveKit token to any client that calls it, and it does not check who the
+ * caller is. For this reason, it throws an error when `NODE_ENV` is not `development`.
+ *
+ * In most cases, a production token endpoint must also do these steps:
+ *
+ * - Authenticate the request, for example with a session cookie or an auth header. If the caller
+ *   is not signed in, return a 401.
+ * - Authorize the request. Set the room name and the participant identity on the server, from the
+ *   signed-in user, and use room names that a client cannot guess. Do not accept these values from
+ *   the client. If you do, one user can join another user's room, or take another user's identity
+ *   and disconnect them.
+ * - Validate `room_config`. Copy only the fields that your app allows into a new
+ *   `RoomConfiguration`, and return a 4xx for everything else. If you pass the client's room
+ *   configuration to the token unchanged, a client can set room limits and metadata, and dispatch
+ *   any agent in your project with input that it wrote. For example, a client can choose the phone
+ *   number that an outbound calling agent dials.
+ *
+ * For more information, see "Authorizing requests" in
+ * https://docs.livekit.io/frontends/build/authentication/endpoint/
+ */
 import { NextResponse } from 'next/server';
 import {
   AccessToken,

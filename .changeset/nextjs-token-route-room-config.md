@@ -11,5 +11,8 @@ option and dispatch any agent.
   another agent returns a 400. If `AGENT_NAME` is blank, automatic dispatch works as before.
 - A request that sets a `deployment` returns a 400. A comment shows how to allow one.
 - A malformed `room_config` returns a 400, not a 500. An empty request body no longer fails.
+- A comment at the top of the file says that the route is a development example only. It lists
+  what a production endpoint must also do: authenticate the request, set the room name and
+  identity on the server, and validate `room_config`.
 - The route imports `RoomConfiguration` and `RoomAgentDispatch` from `livekit-server-sdk`, so the
   registry item no longer installs `@livekit/protocol`.

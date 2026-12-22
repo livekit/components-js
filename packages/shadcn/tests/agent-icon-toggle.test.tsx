@@ -42,6 +42,18 @@ describe('AgentIconToggle', () => {
     expect(screen.getByRole('button')).toHaveAttribute('data-error');
   });
 
+  it('marks an error with a badge, except while pending', () => {
+    const badge = () => screen.getByRole('button').querySelector('.lucide-circle-alert');
+    const { rerender } = render(<AgentIconToggle aria-label="Microphone" />);
+    expect(badge()).not.toBeInTheDocument();
+
+    rerender(<AgentIconToggle aria-label="Microphone" error={blocked} />);
+    expect(badge()).toBeInTheDocument();
+
+    rerender(<AgentIconToggle aria-label="Microphone" error={blocked} pending />);
+    expect(badge()).not.toBeInTheDocument();
+  });
+
   it('announces an error and shows its tooltip when a press fails', async () => {
     const { rerender } = render(
       <AgentIconToggle aria-label="Microphone" onPressedChange={vi.fn()} />,

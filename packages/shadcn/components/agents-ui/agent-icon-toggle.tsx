@@ -1,7 +1,7 @@
 'use client';
 
 import { type ComponentProps, type ReactNode, useEffect, useState } from 'react';
-import { LoaderIcon } from 'lucide-react';
+import { CircleAlertIcon, LoaderIcon } from 'lucide-react';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -58,7 +58,7 @@ export type AgentIconToggleProps = Omit<ComponentProps<typeof Toggle>, 'defaultP
    */
   icon?: ReactNode;
   /**
-   * What went wrong, shown in a tooltip and announced to screen readers. To show the same error
+   * What went wrong, marked with a badge, shown in a tooltip and announced to screen readers. To show the same error
    * again after a retry, set `pending` while the retry runs or clear the error when it starts.
    */
   error?: AgentIconToggleError;
@@ -158,7 +158,7 @@ export function AgentIconToggle({
             {...props}
             // Ignore presses; `disabled` would drop keyboard focus and the tooltip
             aria-disabled={ignorePresses || undefined}
-            className={cn('aria-busy:cursor-progress', className)}
+            className={cn('relative aria-busy:cursor-progress', className)}
           >
             {pending ? (
               <LoaderIcon className="animate-spin motion-reduce:animate-[spin_3s_linear_infinite]" />
@@ -166,6 +166,13 @@ export function AgentIconToggle({
               icon
             )}
             {children}
+            {/* Marks the error after its tooltip closes. Above a neighbor the button joins. */}
+            {shownError && (
+              <CircleAlertIcon
+                aria-hidden
+                className="fill-destructive text-background absolute -top-1.5 -right-1.5 z-10 size-4!"
+              />
+            )}
           </Toggle>
         </TooltipTrigger>
         {content != null && (

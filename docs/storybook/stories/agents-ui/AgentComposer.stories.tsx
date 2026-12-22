@@ -122,7 +122,7 @@ function useMockMicrophone(initialError?: unknown) {
     setListening(next);
   };
 
-  return { listening, onListeningChange: handleListeningChange, pending, error };
+  return { listening, onListeningChange: handleListeningChange, pending, error, track };
 }
 
 function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, ...props }: Args) {
@@ -145,6 +145,7 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
         onListeningChange={microphone.onListeningChange}
         isMicrophonePending={microphone.pending}
         microphoneError={microphone.error}
+        microphoneTrack={microphone.track}
         {...props}
         onSend={send}
       >

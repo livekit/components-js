@@ -1,15 +1,13 @@
 'use client';
 
 import { useCallback, useRef, type ComponentProps, type KeyboardEvent } from 'react';
-import { useChat, useConnectionState } from '@livekit/components-react';
-import { ConnectionState } from 'livekit-client';
 import {
-  AudioLinesIcon,
-  AudioLinesOffIcon,
-  LoaderIcon,
-  SendHorizontal,
-  SquareIcon,
-} from 'lucide-react';
+  type TrackReferenceOrPlaceholder,
+  useChat,
+  useConnectionState,
+} from '@livekit/components-react';
+import { ConnectionState, type LocalAudioTrack } from 'livekit-client';
+import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -54,7 +52,6 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
   microphone: <AudioLinesIcon />,
-  stop: <SquareIcon className="size-3 fill-current" />,
   microphonePending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
@@ -102,6 +99,11 @@ export interface AgentComposerProps
   isMicrophonePending?: boolean;
   /** Why the microphone couldn't start, such as a `NotAllowedError`. Without `onSend`, it's set for you. */
   microphoneError?: unknown;
+  /**
+   * The microphone's track, which the button shows as live bars while listening. Without it, the
+   * button shows a stop icon. Without `onSend`, it's set for you.
+   */
+  microphoneTrack?: LocalAudioTrack | TrackReferenceOrPlaceholder;
   /** Called when the session's microphone can't start. Only used without `onSend`. */
   onMicrophoneError?: (error: unknown) => void;
   /**
@@ -134,6 +136,7 @@ function AgentComposerRoot({
   onListeningChange,
   isMicrophonePending,
   microphoneError,
+  microphoneTrack,
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
@@ -181,6 +184,7 @@ function AgentComposerRoot({
         onListeningChange,
         isMicrophonePending,
         microphoneError,
+        microphoneTrack,
       }}
     >
       <Comp
@@ -239,6 +243,7 @@ function SessionChatComposer({
       onListeningChange={microphone.onListeningChange}
       isMicrophonePending={props.isMicrophonePending ?? microphone.isMicrophonePending}
       microphoneError={props.microphoneError ?? microphone.microphoneError}
+      microphoneTrack={props.microphoneTrack ?? microphone.microphoneTrack}
     />
   );
 }

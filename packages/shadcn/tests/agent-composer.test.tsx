@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { ConnectionState, RemoteTrackPublication } from 'livekit-client';
+import { ConnectionState, LocalAudioTrack, RemoteTrackPublication } from 'livekit-client';
 import {
   AgentComposer,
   AgentComposerActions,
@@ -17,6 +17,8 @@ const toggleMicrophoneMock = vi.fn();
 let connectionState = ConnectionState.Connected;
 let microphoneEnabled = false;
 let microphonePending = false;
+let microphoneTrack: LocalAudioTrack | undefined;
+const useMultibandTrackVolumeMock = vi.fn<(track: unknown) => number[]>(() => [0.2, 0.8, 0.4]);
 let permissions: { canPublish: boolean; canPublishSources: number[] } | undefined;
 let agentAudio: RemoteTrackPublication | undefined;
 // `useTrackToggle` keeps the first `onDeviceError` it's given, so the mock does too
@@ -31,10 +33,12 @@ vi.mock('@livekit/components-react', () => ({
     return {
       enabled: microphoneEnabled,
       pending: microphonePending,
+      track: microphoneTrack && { track: microphoneTrack },
       toggle: toggleMicrophoneMock,
     };
   },
   useLocalParticipantPermissions: () => permissions,
+  useMultibandTrackVolume: (track: unknown) => useMultibandTrackVolumeMock(track),
 }));
 
 function deferred() {
@@ -59,6 +63,8 @@ describe('AgentComposer', () => {
     connectionState = ConnectionState.Connected;
     microphoneEnabled = false;
     microphonePending = false;
+    microphoneTrack = undefined;
+    useMultibandTrackVolumeMock.mockClear();
     permissions = undefined;
     agentAudio = undefined;
     firstOnDeviceError = undefined;
@@ -657,7 +663,7 @@ describe('AgentComposer', () => {
       );
     });
 
-    it('shows a stop icon while listening', () => {
+    it('replaces the listening icon', () => {
       const icons = { microphone: icon('microphone'), stop: icon('stop') };
       const { rerender } = render(
         <AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} icons={icons} />,
@@ -670,6 +676,22 @@ describe('AgentComposer', () => {
       );
       expect(getMicrophone()).toContainElement(screen.getByTestId('stop'));
       expect(screen.queryByTestId('microphone')).not.toBeInTheDocument();
+    });
+
+    it("shows the session microphone's volume while listening", () => {
+      microphoneEnabled = true;
+      microphoneTrack = Object.create(LocalAudioTrack.prototype) as LocalAudioTrack;
+      render(<AgentComposer />);
+
+      expect(useMultibandTrackVolumeMock).toHaveBeenLastCalledWith(microphoneTrack);
+      expect(getMicrophone().querySelectorAll('[data-lk-index]')).toHaveLength(3);
+    });
+
+    it('shows a stop icon while listening without a track', () => {
+      render(<AgentComposer onSend={vi.fn()} onListeningChange={vi.fn()} isListening />);
+
+      expect(getMicrophone().querySelector('svg')).toBeInTheDocument();
+      expect(getMicrophone().querySelector('[data-lk-index]')).not.toBeInTheDocument();
     });
 
     it('uses the default for an icon passed as undefined', () => {

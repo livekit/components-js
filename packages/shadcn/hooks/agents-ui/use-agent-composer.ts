@@ -6,6 +6,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { type TrackReferenceOrPlaceholder } from '@livekit/components-react';
+import { type LocalAudioTrack } from 'livekit-client';
 
 export interface UseAgentComposerProps {
   /**
@@ -129,8 +131,8 @@ export interface AgentComposerIcons {
   sending: ReactNode;
   /** The microphone button. */
   microphone: ReactNode;
-  /** The microphone button while listening. */
-  stop: ReactNode;
+  /** The microphone button while listening. Replaces the live bars, or the stop icon without a track. */
+  stop?: ReactNode;
   /** The microphone button while the microphone starts. */
   microphonePending: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
@@ -147,6 +149,7 @@ export interface AgentComposerContextValue extends UseAgentComposerReturn {
   onListeningChange?: (isListening: boolean) => void;
   isMicrophonePending?: boolean;
   microphoneError?: unknown;
+  microphoneTrack?: LocalAudioTrack | TrackReferenceOrPlaceholder;
 }
 
 export const AgentComposerContext = createContext<AgentComposerContextValue | null>(null);

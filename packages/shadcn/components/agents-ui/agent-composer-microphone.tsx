@@ -6,11 +6,13 @@ import {
   useLocalParticipantPermissions,
   useTrackToggle,
 } from '@livekit/components-react';
-import { RemoteTrackPublication, Track } from 'livekit-client';
+import { LocalAudioTrack, RemoteTrackPublication, Track } from 'livekit-client';
+import { SquareIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import { useAgentComposerContext } from '@/hooks/agents-ui/use-agent-composer';
 
 /** `TrackSource.MICROPHONE`, spelled out to avoid importing the large protocol package. */
@@ -70,6 +72,8 @@ export function useSessionMicrophone({
     return () => agentAudio.setEnabled(true);
   }, [pauseAgentAudio, agentAudio]);
 
+  const microphoneTrack = microphone.track?.track;
+
   return {
     isListening: inCall,
     // Leaving it out hides the button when the token can't publish audio
@@ -82,7 +86,26 @@ export function useSessionMicrophone({
       : undefined,
     isMicrophonePending: microphone.pending,
     microphoneError,
+    microphoneTrack: microphoneTrack instanceof LocalAudioTrack ? microphoneTrack : undefined,
   };
+}
+
+/** Bars that follow the microphone, or a stop icon when there's no track to follow. */
+function ListeningIcon({
+  track,
+}: {
+  track: ComponentProps<typeof AgentAudioVisualizerBar>['audioTrack'];
+}) {
+  if (!track) return <SquareIcon className="size-3 fill-current" />;
+  return (
+    <AgentAudioVisualizerBar
+      size="icon"
+      state="speaking"
+      audioTrack={track}
+      aria-hidden
+      className="h-5 text-current"
+    />
+  );
 }
 
 /**
@@ -94,8 +117,9 @@ export type AgentComposerMicrophoneProps = Omit<
 >;
 
 /**
- * Turns the microphone on and off. It shows a stop icon while listening, a spinner while starting,
- * and a crossed-out waveform when the microphone can't start. Its tooltip names it, or says what
+ * Turns the microphone on and off. While listening, bars move with your voice, so you can see the
+ * microphone works; without a track, it shows a stop icon. It shows a spinner while starting, and a
+ * crossed-out waveform when the microphone can't start. Its tooltip names it, or says what
  * went wrong and how to fix it, and screen readers announce errors as they happen. `icons` on
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
@@ -114,6 +138,7 @@ export function AgentComposerMicrophone({
     onListeningChange,
     isMicrophonePending,
     microphoneError,
+    microphoneTrack,
     labels,
     icons,
     disabled: composerDisabled,
@@ -165,7 +190,7 @@ export function AgentComposerMicrophone({
               // A 44px hit area around the 36px button
               "text-muted-foreground hover:bg-accent hover:text-foreground relative h-9 min-w-9 cursor-pointer self-end aria-busy:cursor-progress after:absolute after:-inset-1 after:content-['']",
               // The tooltip trigger overwrites `data-state`
-              'aria-pressed:text-foreground',
+              'aria-pressed:bg-accent aria-pressed:text-accent-foreground',
               className,
             )}
             {...props}
@@ -176,7 +201,7 @@ export function AgentComposerMicrophone({
                 : error
                   ? icons.microphoneError
                   : isListening
-                    ? icons.stop
+                    ? (icons.stop ?? <ListeningIcon track={microphoneTrack} />)
                     : icons.microphone)}
           </Toggle>
         </TooltipTrigger>

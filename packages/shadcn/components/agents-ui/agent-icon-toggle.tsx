@@ -45,7 +45,7 @@ export function describeMediaError(
       }
     : {
         label: labels.unavailable ?? `${name} unavailable`,
-        hint: labels.unavailableHint ?? 'Try again.',
+        hint: labels.unavailableHint ?? 'Press to try again.',
       };
 }
 

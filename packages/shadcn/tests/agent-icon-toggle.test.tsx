@@ -232,7 +232,7 @@ describe('describeMediaError', () => {
   it('calls other errors unavailable', () => {
     expect(describeMediaError('Camera', new Error('NotReadableError'))).toEqual({
       label: 'Camera unavailable',
-      hint: 'Try again.',
+      hint: 'Press to try again.',
     });
   });
 

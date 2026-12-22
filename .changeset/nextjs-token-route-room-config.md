@@ -3,8 +3,8 @@
 ---
 
 The `nextjs-api-token-route` registry item now validates `room_config` before it adds it to the
-token. Before, it copied the request's room configuration unchanged, so a client could set any room
-option and dispatch any agent.
+token. Before, it copied the request's room configuration unchanged, so a client was able to set any
+room option and dispatch any agent.
 
 - The route copies only the agent dispatch into the token. It ignores other room options.
 - A client can dispatch only the agent in the `AGENT_NAME` environment variable. A request for

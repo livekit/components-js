@@ -312,6 +312,20 @@ describe('AgentControlBar with chatMode="always"', () => {
     });
   });
 
+  it.each([
+    ['default', false],
+    ['outline', false],
+    ['livekit', true],
+  ] as const)('with the %s variant, red for off is %s', (variant, isRed) => {
+    render(<AgentControlBar variant={variant} controls={{ microphone: true, chat: true }} />);
+
+    const { className } = screen.getByRole('button', { name: 'Toggle microphone' });
+    expect(className.includes('text-destructive')).toBe(isRed);
+    expect(screen.getByRole('button', { name: 'Toggle transcript' }).className).not.toContain(
+      'text-destructive',
+    );
+  });
+
   it('has one style, whatever the variant', () => {
     connectionState = ConnectionState.Connected;
     const { container, rerender } = render(<AgentControlBar chatMode="always" />);

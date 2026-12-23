@@ -50,6 +50,13 @@ const LK_TOGGLE_VARIANT_2 = [
   'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
 ];
 
+// `ghost` buttons with a border. A device button and its menu share one.
+const OUTLINE_BUTTON = 'border-input border border-solid shadow-xs';
+const OUTLINE_CONTROL = [
+  'shadow-xs [&_button]:shadow-none',
+  '[&_button]:border-input [&_button]:border [&_button]:border-solid [&_button+button]:border-l-0',
+];
+
 const MOTION_PROPS: MotionProps = {
   variants: {
     hidden: {
@@ -111,8 +118,7 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
 type Variant = 'default' | 'outline' | 'livekit';
 
 interface DeviceControlsProps {
-  /** `ghost` is the one style of `chatMode="always"`. */
-  variant: Variant | 'ghost';
+  variant: Variant;
   inputControls: UseInputControlsReturn;
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
@@ -131,7 +137,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
-  const toggleVariant = variant === 'livekit' ? 'default' : variant;
+  // Off isn't an error, so only `livekit` has red for it
+  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
 
   return (
     <>
@@ -150,6 +157,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -172,6 +180,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -189,7 +198,10 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
+          className={cn(
+            variant === 'outline' && OUTLINE_BUTTON,
+            variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+          )}
         />
       )}
     </>
@@ -410,7 +422,7 @@ function AlwaysChatLayout({
           )}
           {isConnected && (
             <DeviceControls
-              variant="ghost"
+              variant="default"
               inputControls={{
                 ...inputControls,
                 microphoneError: inputControls.microphoneError ?? call.microphoneError,
@@ -717,7 +729,6 @@ export function AgentControlBar({
               {/* Toggle Transcript */}
               {visibleControls.chat && (
                 <AgentIconToggle
-                  variant={variant === 'outline' ? 'outline' : 'default'}
                   pressed={isChatOpen || isChatOpenUncontrolled}
                   icon={<MessageSquareTextIcon />}
                   aria-label="Toggle transcript"
@@ -726,8 +737,13 @@ export function AgentControlBar({
                     else onIsChatOpenChange(state);
                   }}
                   className={agentTrackToggleVariants({
-                    variant: variant === 'outline' ? 'outline' : 'default',
-                    className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                    variant: variant === 'livekit' ? 'default' : 'ghost',
+                    className: cn(
+                      // Its icon doesn't change, so a background shows that chat is open
+                      variant !== 'livekit' && 'data-[state=on]:bg-accent',
+                      variant === 'outline' && OUTLINE_BUTTON,
+                      variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                    ),
                   })}
                 />
               )}

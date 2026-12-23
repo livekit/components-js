@@ -116,8 +116,8 @@ function AgentChatInput({ chatOpen, onSend, inputActions, className }: AgentChat
 type Variant = 'default' | 'outline' | 'livekit';
 
 interface DeviceControlsProps {
-  /** `soft` is the one style of `chatMode="always"`. */
-  variant: Variant | 'soft';
+  /** `ghost` is the one style of `chatMode="always"`. */
+  variant: Variant | 'ghost';
   inputControls: UseInputControlsReturn;
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
@@ -221,7 +221,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
     <>
       {visible.microphone && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle microphone"
           source={Track.Source.Microphone}
           pressed={choices.microphone}
@@ -230,7 +230,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.camera && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle camera"
           source={Track.Source.Camera}
           pressed={choices.camera}
@@ -239,7 +239,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.screenShare && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle screen share"
           title="Start the call to share your screen"
           source={Track.Source.ScreenShare}
@@ -362,6 +362,7 @@ function AlwaysChatLayout({
         {canStart && (
           <AgentCallButton
             ref={startRef}
+            variant="ghost"
             size="icon"
             connectingLabel="Start call"
             isConnected={isConnected}
@@ -386,7 +387,9 @@ function AlwaysChatLayout({
               onDeviceError?.(deviceError);
             }}
             className={cn(
-              'text-foreground hover:text-foreground col-start-3 row-start-3 mt-2',
+              // The same hover as the device buttons, in dark mode too
+              'text-foreground hover:text-foreground dark:hover:bg-accent',
+              'col-start-3 row-start-3 mt-2',
               // Your own buttons take room from the text, so the bar needs to be wider
               inputActions != null
                 ? '@xs/agent-control-bar:col-start-2 @xs/agent-control-bar:row-start-2 @xs/agent-control-bar:mt-0'
@@ -394,7 +397,7 @@ function AlwaysChatLayout({
             )}
           />
         )}
-        <AgentComposerSubmit className="col-start-3 row-start-2" />
+        <AgentComposerSubmit className="col-start-3 row-start-2 disabled:bg-transparent" />
       </AgentComposer>
 
       <motion.div
@@ -426,7 +429,7 @@ function AlwaysChatLayout({
           )}
           {isConnected && (
             <DeviceControls
-              variant="soft"
+              variant="ghost"
               inputControls={{
                 ...inputControls,
                 microphoneError: inputControls.microphoneError ?? startMicrophoneError,

@@ -19,7 +19,7 @@ const HOVER_CLASS_NAMES: Partial<
 > = {
   default: 'hover:text-primary-foreground',
   destructive: 'hover:text-white',
-  // The same gray as the other buttons in the composer and the control bar
+  // The same gray as the composer's other buttons
   secondary: 'hover:bg-foreground/10 hover:text-secondary-foreground',
   link: 'hover:bg-transparent hover:text-primary',
 };

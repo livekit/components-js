@@ -35,12 +35,12 @@ export const agentTrackToggleVariants = cva(['size-9'], {
         'data-[state=on]:hover:bg-foreground/10 data-[state=on]:hover:border-foreground/12',
         'dark:data-[state=on]:hover:bg-foreground/10',
       ],
-      // The same gray on or off, with a dimmer icon for off
-      soft: [
-        'bg-secondary hover:bg-foreground/10',
+      // No background on or off, with a dimmer icon for off
+      ghost: [
+        'bg-transparent hover:bg-accent',
         'data-[state=off]:text-muted-foreground data-[state=off]:hover:text-foreground',
-        'data-[state=on]:bg-secondary data-[state=on]:text-foreground',
-        'data-[state=on]:hover:bg-foreground/10',
+        'data-[state=on]:bg-transparent data-[state=on]:text-foreground',
+        'data-[state=on]:hover:bg-accent',
       ],
     },
   },
@@ -78,10 +78,10 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      */
     size?: 'sm' | 'default' | 'lg';
     /**
-     * The variant of the toggle. `soft` is gray whether the track is on or off.
+     * The variant of the toggle. `ghost` has no background, whether the track is on or off.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | 'soft';
+    variant?: 'default' | 'outline' | 'ghost';
     /**
      * The track source to toggle (Microphone, Camera, or ScreenShare).
      */

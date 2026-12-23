@@ -116,8 +116,8 @@ function AgentChatInput({ chatOpen, onSend, inputActions, className }: AgentChat
 type Variant = 'default' | 'outline' | 'livekit';
 
 interface DeviceControlsProps {
-  /** `soft` is the one style of `chatMode="always"`. */
-  variant: Variant | 'soft';
+  /** `ghost` is the one style of `chatMode="always"`. */
+  variant: Variant | 'ghost';
   inputControls: UseInputControlsReturn;
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
@@ -223,7 +223,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
     <>
       {visible.microphone && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle microphone"
           source={Track.Source.Microphone}
           pressed={choices.microphone}
@@ -232,7 +232,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.camera && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle camera"
           source={Track.Source.Camera}
           pressed={choices.camera}
@@ -241,7 +241,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.screenShare && (
         <AgentTrackToggle
-          variant="soft"
+          variant="ghost"
           aria-label="Toggle screen share"
           title="Start the call to share your screen"
           source={Track.Source.ScreenShare}
@@ -386,7 +386,7 @@ function AlwaysChatLayout({
               call.start();
             }}
             className={agentTrackToggleVariants({
-              variant: 'soft',
+              variant: 'ghost',
               className: cn(
                 // An action, so not dimmed like a device that's off
                 'data-[state=off]:text-foreground',
@@ -399,7 +399,7 @@ function AlwaysChatLayout({
             })}
           />
         )}
-        <AgentComposerSubmit className="col-start-3 row-start-2" />
+        <AgentComposerSubmit className="col-start-3 row-start-2 disabled:bg-transparent" />
       </AgentComposer>
 
       <motion.div
@@ -431,7 +431,7 @@ function AlwaysChatLayout({
           )}
           {isConnected && (
             <DeviceControls
-              variant="soft"
+              variant="ghost"
               inputControls={{
                 ...inputControls,
                 microphoneError: inputControls.microphoneError ?? call.microphoneError,

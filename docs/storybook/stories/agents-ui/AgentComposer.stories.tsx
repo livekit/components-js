@@ -11,13 +11,11 @@ import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessio
 import {
   AgentChatTranscript,
   AgentComposer,
-  AgentComposerAttachments,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerSubmit,
   AgentComposerProps,
 } from '@livekit/agents-ui';
-import { YourAttachButton } from './YourAttachButton';
 
 interface Args extends AgentComposerProps {
   placeholder: string;
@@ -71,18 +69,12 @@ function useMockChat({
     }, replyDelay);
   };
 
-  const send: AgentComposerProps['onSend'] = async (message, options) => {
+  const send = async (message: string) => {
     await wait(sendDelay);
     if (failSend) throw new Error("Couldn't send");
     setMessages((previous) => [
       ...previous,
-      {
-        id: crypto.randomUUID(),
-        timestamp: Date.now(),
-        message,
-        from: LOCAL_PARTICIPANT,
-        attachedFiles: options?.attachments,
-      },
+      { id: crypto.randomUUID(), timestamp: Date.now(), message, from: LOCAL_PARTICIPANT },
     ]);
     reply();
   };
@@ -116,7 +108,6 @@ export default {
   subcomponents: {
     AgentComposerField,
     AgentComposerInput,
-    AgentComposerAttachments,
     AgentComposerSubmit,
   },
   render: (args: Args) => <MockChat {...args} />,
@@ -161,21 +152,18 @@ export const Disabled: StoryObj<Args> = {
   },
 };
 
-/**
- * Custom parts, with your own buttons before the text. The dashed one is a stand-in that attaches files, which the kit
- * shows above the text until they're sent. They can go without text.
- */
-export const WithInputActions: StoryObj<Args> = {
+/** Custom parts: your own button in the text row, for something that changes the message. */
+export const WithButton: StoryObj<Args> = {
   render: (args: Args) => (
     <MockChat {...args}>
-      <div className="border-input flex flex-col gap-2 rounded-lg border p-2">
-        <AgentComposerAttachments />
-        <AgentComposerField>
-          <YourAttachButton />
-          <AgentComposerInput placeholder={args.placeholder} />
-          <AgentComposerSubmit />
-        </AgentComposerField>
-      </div>
+      <AgentComposerField className="border-input rounded-lg border p-2">
+        {/* A stand-in for your own button, dashed to set it apart from the kit's */}
+        <div className="text-muted-foreground flex h-9 shrink-0 items-center rounded-md border-muted-foreground/60 border border-dashed px-2 text-xs">
+          Your button
+        </div>
+        <AgentComposerInput placeholder={args.placeholder} />
+        <AgentComposerSubmit />
+      </AgentComposerField>
     </MockChat>
   ),
 };

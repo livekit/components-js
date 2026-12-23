@@ -3,7 +3,6 @@ import { StoryObj } from '@storybook/react-vite';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { MockCallProvider } from '../../.storybook/lk-decorators/MockCallProvider';
 import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
-import { YourAttachButton } from './YourAttachButton';
 
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
@@ -154,17 +153,7 @@ export const AlwaysChatWithControlsBeforeCall: StoryObj<AgentControlBarProps> = 
   args: { ...ALWAYS_CHAT_ARGS, showControlsBeforeCall: true },
 };
 
-/**
- * With your own buttons before the text, from `inputActions`. The dashed one is a stand-in that
- * attaches files, which the kit shows above the text until they're sent.
- */
-export const AlwaysChatWithInputActions: StoryObj<AgentControlBarProps> = {
-  ...AlwaysChat,
-  args: { ...ALWAYS_CHAT_ARGS, inputActions: <YourAttachButton /> },
-};
-
-/** The same bar at several widths, on its own, with `actions`, with `inputActions`, and with
- * `showControlsBeforeCall`. */
+/** The same bar at several widths, on its own, with `actions`, and with `showControlsBeforeCall`. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
@@ -175,7 +164,6 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
           <span className="text-muted-foreground text-xs">{width}px</span>
           <AgentControlBar {...args} style={{ width }} />
           <AgentControlBar {...args} actions={actions} style={{ width }} />
-          <AgentControlBar {...args} inputActions={<YourAttachButton />} style={{ width }} />
           <AgentControlBar {...args} showControlsBeforeCall style={{ width }} />
         </div>
       ))}

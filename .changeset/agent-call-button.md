@@ -10,5 +10,6 @@ Add `AgentCallButton`, a button that starts a call, with a `useAgentCallButton` 
   in `AgentComposer`, and use the text as the tooltip and the name for screen readers.
 - It starts the session by default. `onStartCall` replaces that, such as to create a conversation
   first.
+- `tracks` sets the devices a call starts with, such as to start muted. `onStartCall` gets them too.
 
 `AgentControlBar` uses it as the start button of `chatMode="always"`.

@@ -28,7 +28,11 @@ vi.mock('@livekit/components-react', () => ({
     activeDeviceId: 'a',
     setActiveMediaDevice: vi.fn(),
   }),
-  useTrackToggle: () => ({ enabled: microphoneEnabled, pending: false, toggle: toggleMock }),
+  useTrackToggle: ({ source }: { source: string }) => ({
+    enabled: microphoneEnabled,
+    pending: false,
+    toggle: (enabled?: boolean) => toggleMock(source, enabled),
+  }),
   usePersistentUserChoices: () => ({
     saveAudioInputEnabled: vi.fn(),
     saveVideoInputEnabled: vi.fn(),
@@ -249,6 +253,95 @@ describe('AgentControlBar with chatMode="always"', () => {
       expect(sendMock).toHaveBeenCalledWith('Look', { attachments: [file] });
     },
   );
+
+  describe('showControlsBeforeCall', () => {
+    const bar = (props = {}) => (
+      <AgentControlBar chatMode="always" showControlsBeforeCall {...props} />
+    );
+    const getMicrophone = () => screen.getByRole('button', { name: 'Toggle microphone' });
+    const getCamera = () => screen.getByRole('button', { name: 'Toggle camera' });
+
+    it('shows the controls before a call, with only the microphone on', () => {
+      render(bar());
+
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
+      expect(getCamera()).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Toggle screen share' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      expect(queryEnd()).not.toBeInTheDocument();
+    });
+
+    it('hides what controls turns off', () => {
+      render(bar({ controls: { microphone: false } }));
+
+      expect(queryMicrophone()).not.toBeInTheDocument();
+      expect(getCamera()).toBeInTheDocument();
+    });
+
+    it('starts muted, without touching a device before the call', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(bar());
+
+      await user.click(getMicrophone());
+      expect(getMicrophone()).toHaveAttribute('aria-pressed', 'false');
+      expect(toggleMock).not.toHaveBeenCalled();
+      await user.click(getStart());
+      expect(startMock.mock.calls[0][0].tracks.microphone.enabled).toBe(false);
+
+      connectionState = ConnectionState.Connected;
+      rerender(bar());
+      expect(toggleMock).not.toHaveBeenCalled();
+    });
+
+    it('gives onStartCall what to start with', async () => {
+      const user = userEvent.setup();
+      const onStartCall = vi.fn();
+      render(bar({ onStartCall }));
+
+      await user.click(getMicrophone());
+      await user.click(getStart());
+
+      expect(onStartCall).toHaveBeenCalledExactlyOnceWith({
+        tracks: { microphone: { enabled: false, publishOptions: { preConnectBuffer: true } } },
+      });
+    });
+
+    it('turns the camera on once, when the call is on', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(bar());
+
+      await user.click(getCamera());
+      await user.click(getStart());
+      expect(toggleMock).not.toHaveBeenCalled();
+
+      connectionState = ConnectionState.Connected;
+      rerender(bar());
+      rerender(bar());
+      expect(toggleMock).toHaveBeenCalledExactlyOnceWith('camera', true);
+    });
+
+    it('applies muting while the call connects', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(bar());
+
+      await user.click(getStart());
+      await user.click(getMicrophone());
+      connectionState = ConnectionState.Connected;
+      rerender(bar());
+
+      expect(toggleMock).toHaveBeenCalledExactlyOnceWith('microphone', false);
+    });
+  });
+
+  it('is not red while the text box is closed', () => {
+    render(<AgentControlBar controls={{ chat: true }} />);
+
+    expect(screen.getByRole('button', { name: 'Toggle transcript' }).className).not.toContain(
+      'text-destructive',
+    );
+  });
 
   it('has one style, whatever the variant', () => {
     connectionState = ConnectionState.Connected;

@@ -162,10 +162,10 @@ export const Disabled: StoryObj<Args> = {
 };
 
 /**
- * Your own attach button, dashed to set it apart from the kit's. The kit shows the files above the
- * text until they're sent, and they can go without text.
+ * Custom parts, with your own buttons before the text. The dashed one is a stand-in that attaches files, which the kit
+ * shows above the text until they're sent. They can go without text.
  */
-export const WithAttachments: StoryObj<Args> = {
+export const WithInputActions: StoryObj<Args> = {
   render: (args: Args) => (
     <MockChat {...args}>
       <div className="border-input flex flex-col gap-2 rounded-lg border p-2">
@@ -176,22 +176,6 @@ export const WithAttachments: StoryObj<Args> = {
           <AgentComposerSubmit />
         </AgentComposerField>
       </div>
-    </MockChat>
-  ),
-};
-
-/** Custom parts: your own button in the text row, for something that changes the message. */
-export const WithButton: StoryObj<Args> = {
-  render: (args: Args) => (
-    <MockChat {...args}>
-      <AgentComposerField className="border-input rounded-lg border p-2">
-        {/* A stand-in for your own button, dashed to set it apart from the kit's */}
-        <div className="text-muted-foreground flex h-9 shrink-0 items-center rounded-md border-muted-foreground/60 border border-dashed px-2 text-xs">
-          Your button
-        </div>
-        <AgentComposerInput placeholder={args.placeholder} />
-        <AgentComposerSubmit />
-      </AgentComposerField>
     </MockChat>
   ),
 };

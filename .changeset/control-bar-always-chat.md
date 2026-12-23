@@ -11,7 +11,13 @@
 - `inputActions` adds your own buttons before the text, in both chat modes, such as one that attaches
   files.
 - `actions` adds your own controls to the row with the call controls, such as a model selector.
+- `showControlsBeforeCall` shows the microphone, camera, and screen share buttons before a call too, so
+  people can choose what's on when it starts, such as to start muted.
 - `onStartCall` replaces how a call starts, and `onCallError` reports when it can't.
   `controls.start` hides the start button.
 - `AgentTrackControl` and `AgentTrackToggle` have a `soft` variant, gray whether the device is on or
   off. `chatMode="always"` always uses it, and ignores `variant`.
+- The button that opens the text box is a ghost button when closed, instead of red, with
+  `variant="default"`.
+- The End call button's text is in sentence case, except with `variant="livekit"`, where it stays
+  uppercase.

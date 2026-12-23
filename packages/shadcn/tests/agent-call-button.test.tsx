@@ -71,6 +71,19 @@ describe('AgentCallButton', () => {
     expect(startMock).not.toHaveBeenCalled();
   });
 
+  it('passes on the devices to start with', async () => {
+    const user = userEvent.setup();
+    const tracks = { microphone: { enabled: false } };
+    const onStartCall = vi.fn();
+    const { rerender } = render(<AgentCallButton tracks={tracks} />);
+    await user.click(getButton());
+    expect(startMock).toHaveBeenCalledWith(expect.objectContaining({ tracks }));
+
+    rerender(<AgentCallButton tracks={tracks} onStartCall={onStartCall} />);
+    await user.click(getButton());
+    expect(onStartCall).toHaveBeenCalledExactlyOnceWith({ tracks });
+  });
+
   it('does not start when disabled, or when onClick prevents it', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<AgentCallButton onClick={(event) => event.preventDefault()} />);

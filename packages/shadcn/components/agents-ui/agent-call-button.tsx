@@ -87,6 +87,7 @@ export function AgentCallButton({
   connectingLabel = 'Connecting',
   isConnected,
   onStartCall,
+  tracks,
   onCallError,
   onDeviceError,
   onClick,
@@ -96,6 +97,7 @@ export function AgentCallButton({
   const { startCall, isInCall, isConnecting, callError, microphoneError } = useAgentCallButton({
     isConnected,
     onStartCall,
+    tracks,
     onCallError,
     onDeviceError,
   });

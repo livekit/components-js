@@ -29,6 +29,7 @@ import {
   type UseInputControlsProps,
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
+import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
 
 const LK_TOGGLE_VARIANT_1 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
@@ -49,6 +50,13 @@ const LK_TOGGLE_VARIANT_2 = [
   'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
   'data-[state=on]:focus-visible:border-blue-700/50',
   'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+];
+
+// Closed chat isn't a device that's off, so it isn't red
+const GHOST_WHEN_OFF = [
+  'data-[state=off]:bg-transparent data-[state=off]:text-foreground',
+  'data-[state=off]:hover:bg-accent data-[state=off]:hover:text-accent-foreground',
+  'data-[state=off]:focus-visible:ring-ring/50',
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -200,15 +208,67 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
   );
 }
 
+interface DeviceChoices {
+  microphone: boolean;
+  camera: boolean;
+}
+
+interface BeforeCallControlsProps {
+  visible: DeviceControlsProps['visible'];
+  choices: DeviceChoices;
+  onChoicesChange: (choices: DeviceChoices) => void;
+}
+
+/**
+ * Chooses what's on when the call starts. These have no device menus: listing devices asks for
+ * permission, which waits for the call.
+ */
+function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallControlsProps) {
+  return (
+    <>
+      {visible.microphone && (
+        <AgentTrackToggle
+          variant="soft"
+          aria-label="Toggle microphone"
+          source={Track.Source.Microphone}
+          pressed={choices.microphone}
+          onPressedChange={(microphone) => onChoicesChange({ ...choices, microphone })}
+        />
+      )}
+      {visible.camera && (
+        <AgentTrackToggle
+          variant="soft"
+          aria-label="Toggle camera"
+          source={Track.Source.Camera}
+          pressed={choices.camera}
+          onPressedChange={(camera) => onChoicesChange({ ...choices, camera })}
+        />
+      )}
+      {visible.screenShare && (
+        <AgentTrackToggle
+          variant="soft"
+          aria-label="Toggle screen share"
+          title="Start the call to share your screen"
+          source={Track.Source.ScreenShare}
+          pressed={false}
+          aria-disabled
+          className="cursor-not-allowed opacity-50"
+        />
+      )}
+    </>
+  );
+}
+
 interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
   isConnected: boolean;
   canStart: boolean;
   onSend?: AgentComposerProps['onSend'];
   inputActions?: ReactNode;
-  onStartCall?: () => void | Promise<void>;
+  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
   onCallError?: (error: unknown) => void;
   onDeviceError?: UseInputControlsProps['onDeviceError'];
   actions?: ReactNode;
+  showControlsBeforeCall: boolean;
   endCall: ReactNode;
 }
 
@@ -227,8 +287,33 @@ function AlwaysChatLayout({
   onCallError,
   onDeviceError,
   actions,
+  showControlsBeforeCall,
   endCall,
 }: AlwaysChatLayoutProps) {
+  const [choices, setChoices] = useState<DeviceChoices>({ microphone: true, camera: false });
+  // The camera waits until the call is on, so an error is clearly the camera's, not the
+  // microphone's. The microphone only needs a change made while the call was connecting.
+  const startedWithMicrophone = useRef(true);
+  const applyChoices = useRef<Partial<DeviceChoices>>({});
+  useEffect(() => {
+    if (!isConnected) {
+      applyChoices.current = showControlsBeforeCall ? choices : {};
+      return;
+    }
+    const { microphone, camera } = applyChoices.current;
+    if (visible.microphone && microphone !== undefined) {
+      applyChoices.current = { ...applyChoices.current, microphone: undefined };
+      if (microphone !== startedWithMicrophone.current) {
+        void inputControls.microphoneToggle.toggle(microphone);
+      }
+      startedWithMicrophone.current = true;
+    }
+    if (visible.camera && camera) {
+      applyChoices.current = { ...applyChoices.current, camera: undefined };
+      void inputControls.cameraToggle.toggle(true);
+    }
+  });
+
   // A call can go on without the microphone, whose button then shows why it didn't start
   const [startMicrophoneError, setStartMicrophoneError] = useState<Error>();
   const microphoneEnabled = inputControls.microphoneToggle.enabled;
@@ -253,7 +338,7 @@ function AlwaysChatLayout({
   }, [isConnected]);
 
   const showStart = canStart && !isConnected;
-  const hasControls = isConnected || actions != null;
+  const hasControls = isConnected || showControlsBeforeCall || actions != null;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
@@ -287,7 +372,20 @@ function AlwaysChatLayout({
             size="icon"
             connectingLabel="Start call"
             isConnected={isConnected}
-            onClick={() => setStartMicrophoneError(undefined)}
+            tracks={
+              showControlsBeforeCall
+                ? {
+                    microphone: {
+                      enabled: choices.microphone,
+                      publishOptions: { preConnectBuffer: true },
+                    },
+                  }
+                : undefined
+            }
+            onClick={() => {
+              startedWithMicrophone.current = !showControlsBeforeCall || choices.microphone;
+              setStartMicrophoneError(undefined);
+            }}
             onStartCall={onStartCall}
             onCallError={onCallError}
             onDeviceError={(deviceError) => {
@@ -330,6 +428,9 @@ function AlwaysChatLayout({
           // Padding instead of a grid gap, so the closed row takes no space
           className="flex flex-wrap items-center gap-1 pt-2 outline-none"
         >
+          {!isConnected && showControlsBeforeCall && (
+            <BeforeCallControls visible={visible} choices={choices} onChoicesChange={setChoices} />
+          )}
           {isConnected && (
             <DeviceControls
               variant="soft"
@@ -423,11 +524,21 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   actions?: ReactNode;
   /**
-   * Starts the call, instead of the session's `start`, such as to create a conversation first.
+   * Shows the microphone, camera, and screen share buttons before a call too, so people can choose
+   * what's on when it starts, such as to start muted. Nothing asks for permission until the call
+   * starts. Before a call, all three show unless `controls` hides them, since permissions aren't
+   * known yet. Only used with `chatMode="always"`.
+   *
+   * @default false
+   */
+  showControlsBeforeCall?: boolean;
+  /**
+   * Starts the call, instead of the session's `start`, such as to create a conversation first. Pass
+   * `options` on to the session's `start`, so a call can start muted.
    * Return a promise to show the button as busy until it settles, and reject to show an error.
    * Only used with `chatMode="always"`.
    */
-  onStartCall?: () => void | Promise<void>;
+  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
   /**
    * The callback for when a call can't start. A blocked or missing microphone goes to
    * `onDeviceError` instead. Only used with `chatMode="always"`.
@@ -502,6 +613,7 @@ export function AgentControlBar({
   onSend,
   inputActions,
   actions,
+  showControlsBeforeCall = false,
   onStartCall,
   onCallError,
   controls,
@@ -526,11 +638,13 @@ export function AgentControlBar({
     await (options ? sendMessage(message, options) : sendMessage(message));
   };
 
+  // Permissions come with the connection, so before a call assume there are some
+  const isBeforeCall = chatMode === 'always' && showControlsBeforeCall && !isConnected;
   const visibleControls = {
     leave: controls?.leave ?? true,
-    microphone: controls?.microphone ?? publishPermissions.microphone,
-    screenShare: controls?.screenShare ?? publishPermissions.screenShare,
-    camera: controls?.camera ?? publishPermissions.camera,
+    microphone: controls?.microphone ?? (isBeforeCall || publishPermissions.microphone),
+    screenShare: controls?.screenShare ?? (isBeforeCall || publishPermissions.screenShare),
+    camera: controls?.camera ?? (isBeforeCall || publishPermissions.camera),
     chat: controls?.chat ?? publishPermissions.data,
   };
 
@@ -560,7 +674,7 @@ export function AgentControlBar({
       <span
         className={cn(
           'sr-only',
-          !isAlwaysChat && 'uppercase',
+          isLivekit && 'uppercase',
           // Your own controls need the room for longer
           actions ? '@md/agent-control-bar:not-sr-only' : '@sm/agent-control-bar:not-sr-only',
         )}
@@ -606,6 +720,7 @@ export function AgentControlBar({
           onCallError={onCallError}
           onDeviceError={onDeviceError}
           actions={actions}
+          showControlsBeforeCall={showControlsBeforeCall}
           endCall={endCall}
         />
       ) : (
@@ -645,7 +760,10 @@ export function AgentControlBar({
                   }}
                   className={agentTrackToggleVariants({
                     variant: variant === 'outline' ? 'outline' : 'default',
-                    className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                    className: cn(
+                      variant === 'default' && GHOST_WHEN_OFF,
+                      variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                    ),
                   })}
                 />
               )}

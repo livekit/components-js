@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConnectionState, Track } from 'livekit-client';
-import { useSessionContext } from '@livekit/components-react';
+import { type SessionConnectOptions, useSessionContext } from '@livekit/components-react';
 
 const DEVICE_ERROR_NAMES = [
   'NotAllowedError',
@@ -19,9 +19,14 @@ function isDeviceError(error: unknown): error is Error {
   );
 }
 
+/** What a call starts with. Pass it to the session's `start`. */
+export type StartCallOptions = Pick<SessionConnectOptions, 'tracks'>;
+
 export interface UseAgentCallButtonProps {
   /** Starts the call instead of the session's `start`. */
-  onStartCall?: () => void | Promise<void>;
+  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
+  /** The devices to start the call with. Defaults to the session's own, the microphone. */
+  tracks?: StartCallOptions['tracks'];
   /** Called when a call can't start, unless the microphone is why. */
   onCallError?: (error: unknown) => void;
   /** Called when the microphone can't start with the call. */
@@ -45,6 +50,7 @@ export interface UseAgentCallButtonReturn {
 /** The logic of a button that starts a call. `AgentCallButton` uses it. */
 export function useAgentCallButton({
   onStartCall,
+  tracks,
   onCallError,
   onDeviceError,
   isConnected,
@@ -76,7 +82,9 @@ export function useAgentCallButton({
     setMicrophoneError(undefined);
     setStarting(true);
     try {
-      await (onStartCall ? onStartCall() : session.start({ signal: controller.signal }));
+      await (onStartCall
+        ? onStartCall({ tracks })
+        : session.start({ signal: controller.signal, tracks }));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (isDeviceError(error)) {

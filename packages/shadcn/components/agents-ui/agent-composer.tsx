@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useChat, useConnectionState } from '@livekit/components-react';
 import { ConnectionState } from 'livekit-client';
-import { FileIcon, ImageIcon, LoaderIcon, SendHorizontal, XIcon } from 'lucide-react';
+import { LoaderIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -38,12 +38,6 @@ export interface AgentComposerLabels {
   send: string;
   /** The send button's tooltip and accessible name while a message sends. */
   sending: string;
-  /** The accessible name of the list of attached files. */
-  attachments: string;
-  /** What screen readers hear when the number of attached files changes. */
-  attachedCount: (count: number) => string;
-  /** The accessible name of the button that removes a file. Gets the file's name. */
-  removeAttachment: (name: string) => string;
 }
 
 export const defaultAgentComposerLabels: AgentComposerLabels = {
@@ -52,9 +46,6 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
-  attachments: 'Attached files',
-  attachedCount: (count) => `${count} ${count === 1 ? 'file' : 'files'} attached`,
-  removeAttachment: (name) => `Remove ${name}`,
 };
 
 /**
@@ -91,9 +82,6 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
     sending: labels.sending ?? defaultAgentComposerLabels.sending,
-    attachments: labels.attachments ?? defaultAgentComposerLabels.attachments,
-    attachedCount: labels.attachedCount ?? defaultAgentComposerLabels.attachedCount,
-    removeAttachment: labels.removeAttachment ?? defaultAgentComposerLabels.removeAttachment,
   };
 }
 
@@ -227,8 +215,8 @@ function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
   const { send } = useChat();
   const connectionState = useConnectionState();
 
-  const handleSend: UseAgentComposerProps['onSend'] = async (message, options) => {
-    await (options ? send(message, options) : send(message));
+  const handleSend = async (message: string) => {
+    await send(message);
   };
 
   return (
@@ -250,10 +238,8 @@ function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
  * adds a new line; on touch screens, Return adds a new line and the button sends. Pass parts as
  * children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
  * `AgentComposerSubmit`, and any buttons that change the message, such as one that adds an emoji.
- * `AgentComposerAttachments` shows files that your own button attaches with
- * `useAgentComposerAttachments`.
  *
- * It only writes and sends messages. For microphone, camera, and call controls, use `AgentControlBar`.
+ * It only writes and sends text. For microphone, camera, and call controls, use `AgentControlBar`.
  *
  * Use `data-disabled` to style the disabled state and `data-sending` while a message sends.
  *
@@ -404,108 +390,11 @@ export function AgentComposerInput({
       }}
       onKeyDown={handleKeyDown}
       className={cn(
-        'field-sizing-content max-h-16 min-h-8 min-w-0 flex-1 resize-none bg-transparent py-2 text-base [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
+        'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 text-base [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
         className,
       )}
       {...props}
     />
-  );
-}
-
-/** What `useAgentComposerAttachments` returns. */
-export interface UseAgentComposerAttachmentsReturn extends Pick<
-  UseAgentComposerReturn,
-  'attachments' | 'addAttachments' | 'removeAttachment'
-> {
-  /** Whether files can't be added now, because the composer is disabled or a message is sending. */
-  disabled: boolean;
-}
-
-/**
- * Attaches files to the message from your own button inside `AgentComposer`, or in
- * `AgentControlBar`'s `inputActions`. Show them with `AgentComposerAttachments`.
- *
- * An agent only gets the text by default. To read the files, handle byte streams on the `lk.chat`
- * topic in your agent: https://docs.livekit.io/agents/multimodality/vision/images/
- *
- * @example
- * ```tsx
- * function AttachButton() {
- *   const { addAttachments, disabled } = useAgentComposerAttachments();
- *   return (
- *     <input
- *       type="file"
- *       aria-label="Attach a file"
- *       disabled={disabled}
- *       onChange={(event) => {
- *         addAttachments(event.target.files ?? []);
- *         event.target.value = '';
- *       }}
- *     />
- *   );
- * }
- * ```
- */
-export function useAgentComposerAttachments(): UseAgentComposerAttachmentsReturn {
-  const { attachments, addAttachments, removeAttachment, disabled, sending } =
-    useAgentComposerContext('useAgentComposerAttachments');
-  return { attachments, addAttachments, removeAttachment, disabled: disabled || sending };
-}
-
-/**
- * The files attached to the message, each with a button to remove it. It has no look without any, but
- * keep it rendered so screen readers hear when files are added.
- *
- * @extends ComponentProps<'ul'>
- */
-export function AgentComposerAttachments({ className, ...props }: ComponentProps<'ul'>) {
-  const { attachments, removeAttachment, sending, labels, inputRef } = useAgentComposerContext(
-    'AgentComposerAttachments',
-  );
-  return (
-    <>
-      <span role="status" className="sr-only">
-        {attachments.length > 0 && labels.attachedCount(attachments.length)}
-      </span>
-      {attachments.length > 0 && (
-        <ul
-          // Safari drops list semantics without it
-          role="list"
-          data-slot="agent-composer-attachments"
-          aria-label={labels.attachments}
-          className={cn(
-            'flex max-h-20 min-w-0 flex-wrap gap-1 overflow-y-auto [scrollbar-width:thin]',
-            className,
-          )}
-          {...props}
-        >
-          {attachments.map((file, index) => (
-            <li
-              key={index}
-              className="bg-secondary flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md pl-2 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0"
-            >
-              {file.type.startsWith('image/') ? <ImageIcon /> : <FileIcon />}
-              <span title={file.name} className="max-w-40 truncate">
-                {file.name}
-              </span>
-              <button
-                type="button"
-                aria-label={labels.removeAttachment(file.name)}
-                disabled={sending}
-                onClick={() => {
-                  removeAttachment(file);
-                  // The button is gone, so its focus would be lost
-                  inputRef.current?.focus();
-                }}
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex size-7 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-inset disabled:opacity-50"
-              >
-                <XIcon />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 

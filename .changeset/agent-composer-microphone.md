@@ -13,4 +13,5 @@ Add `AgentComposerMicrophone`, which turns the session's microphone on so the ag
 - Without `onSend`, it hides when the participant can't publish audio. With `pauseAgentAudio`, it
   starts and ends a call: the agent's audio is paused while it's off, so you only hear the agent
   during a call. It's off by default, so the agent stays audible as before.
+- It's the same size as the send button, whichever shadcn style your project uses.
 - `icons` replaces its icons, and `labels` its text.

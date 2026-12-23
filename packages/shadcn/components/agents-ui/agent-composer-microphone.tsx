@@ -10,6 +10,7 @@ import { LocalAudioTrack, RemoteTrackPublication, Track } from 'livekit-client';
 import { SquareIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { buttonVariants } from '@/components/ui/button';
 import {
   AgentIconToggle,
   type AgentIconToggleProps,
@@ -179,8 +180,12 @@ export function AgentComposerMicrophone({
             : icons.microphone)
       }
       className={cn(
-        // A 44px hit area around the 36px button
-        "text-muted-foreground hover:bg-accent hover:text-foreground h-9 min-w-9 self-end after:absolute after:-inset-1 after:content-['']",
+        // The send button's size, which differs between shadcn styles. `Toggle`'s own minimum width
+        // and padding could make it wider.
+        buttonVariants({ variant: null, size: 'icon' }),
+        'min-w-fit px-0',
+        // A hit area 4px larger on each side
+        "text-muted-foreground hover:bg-accent hover:text-foreground self-end after:absolute after:-inset-1 after:content-['']",
         className,
       )}
       {...props}

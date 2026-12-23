@@ -499,7 +499,7 @@ export function AgentComposerSubmit({
       aria-busy={sending || undefined}
       title={title ?? label}
       className={cn(
-        // A 44px hit area around the 36px button
+        // A hit area 4px larger on each side
         "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
         className,
       )}

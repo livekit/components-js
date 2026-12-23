@@ -8,6 +8,7 @@ import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
   isChatOpen: boolean;
+  acceptAttachments: boolean;
   isConnected?: boolean;
   'controls.microphone': boolean;
   'controls.camera': boolean;
@@ -22,6 +23,7 @@ export default {
     const props = {
       variant: args.variant,
       isChatOpen: args.isChatOpen,
+      acceptAttachments: args.acceptAttachments,
       isConnected: args.isConnected,
       controls: {
         microphone: args['controls.microphone'],
@@ -37,6 +39,7 @@ export default {
   args: {
     variant: 'livekit',
     isChatOpen: false,
+    acceptAttachments: false,
     'controls.microphone': true,
     'controls.camera': true,
     'controls.screenShare': true,
@@ -50,6 +53,7 @@ export default {
       control: { type: 'radio' },
     },
     isChatOpen: { control: { type: 'boolean' } },
+    acceptAttachments: { control: { type: 'boolean' } },
     isConnected: { control: { type: 'boolean' } },
     'controls.microphone': { control: { type: 'boolean' } },
     'controls.camera': { control: { type: 'boolean' } },
@@ -170,7 +174,13 @@ export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
 };
 
-/** The same bar at several widths. */
+/** With an attach button beside the text. Attached files show above it until they're sent. */
+export const AlwaysChatWithAttachments: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  args: { ...ALWAYS_CHAT_ARGS, acceptAttachments: true },
+};
+
+/** The same bar at several widths, on its own, with your own controls, and with attachments. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
@@ -181,6 +191,7 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
           <span className="text-muted-foreground text-xs">{width}px</span>
           <AgentControlBar {...args} style={{ width }} />
           <AgentControlBar {...args} actions={actions} style={{ width }} />
+          <AgentControlBar {...args} acceptAttachments style={{ width }} />
         </div>
       ))}
     </div>

@@ -266,6 +266,39 @@ describe('AgentChatTranscript message text', () => {
   });
 });
 
+describe('AgentChatTranscript attachments', () => {
+  it("shows a message's images and files, without a bubble when there's no text", () => {
+    URL.createObjectURL = vi.fn((file: File) => `blob:${file.name}`) as any;
+    URL.revokeObjectURL = vi.fn();
+    const attachedFiles = [
+      new File(['a'], 'photo.png', { type: 'image/png' }),
+      new File(['b'], 'notes.txt', { type: 'text/plain' }),
+    ];
+    const { unmount } = render(
+      <AgentChatTranscript
+        messages={[
+          {
+            id: 'user',
+            type: 'chatMessage',
+            timestamp: 1,
+            from: { isLocal: true } as any,
+            message: '',
+            attachedFiles,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('img', { name: 'photo.png' })).toHaveAttribute('src', 'blob:photo.png');
+    const link = screen.getByRole('link', { name: 'notes.txt' });
+    expect(link).toHaveAttribute('download', 'notes.txt');
+    expect(screen.queryByTestId('message-response')).not.toBeInTheDocument();
+
+    unmount();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('AgentChatTranscript labels', () => {
   it('uses a custom thinking label', () => {
     render(<AgentChatTranscript agentState="thinking" labels={{ thinking: 'Pensando...' }} />);

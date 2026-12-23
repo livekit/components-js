@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConnectionState } from 'livekit-client';
 import {
@@ -8,6 +8,7 @@ import {
   AgentComposerInput,
   AgentComposerSubmit,
 } from '@/components/agents-ui/agent-composer';
+import { useAgentComposer } from '@/hooks/agents-ui/use-agent-composer';
 
 const sendMock = vi.fn();
 let connectionState = ConnectionState.Connected;
@@ -351,5 +352,104 @@ describe('AgentComposer', () => {
     render(<AgentComposer onSend={vi.fn()} labels={{ send: undefined }} />);
 
     expect(getSubmit()).toBeInTheDocument();
+  });
+
+  describe('attachments', () => {
+    const photo = new File(['a'], 'photo.png', { type: 'image/png' });
+    const notes = new File(['b'], 'notes.txt', { type: 'text/plain' });
+    const getPicker = () => document.querySelector<HTMLInputElement>('input[type=file]')!;
+    const queryFiles = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
+
+    it('has no attach button by default', () => {
+      render(<AgentComposer onSend={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
+    });
+
+    it('opens the file picker, limited to the accepted types', async () => {
+      const user = userEvent.setup();
+      render(<AgentComposer onSend={vi.fn()} acceptAttachments="image/*" />);
+      const click = vi.spyOn(getPicker(), 'click');
+
+      await user.click(screen.getByRole('button', { name: 'Attach files' }));
+
+      expect(click).toHaveBeenCalledOnce();
+      expect(getPicker()).toHaveAttribute('accept', 'image/*');
+    });
+
+    it('sends files with the text, then clears both', async () => {
+      const user = userEvent.setup();
+      const onSend = vi.fn();
+      render(<AgentComposer onSend={onSend} acceptAttachments />);
+
+      await user.upload(getPicker(), [photo, notes]);
+      expect(queryFiles()).toEqual(['photo.png', 'notes.txt']);
+      expect(screen.getByRole('status')).toHaveTextContent('2 files attached');
+      await user.type(getInput(), 'Look{Enter}');
+
+      expect(onSend).toHaveBeenCalledExactlyOnceWith('Look', { attachments: [photo, notes] });
+      await waitFor(() => expect(queryFiles()).toEqual([]));
+      expect(getInput()).toHaveValue('');
+    });
+
+    it('adds files from a list that empties right after, as a file input does', () => {
+      const { result } = renderHook(() => useAgentComposer({ onSend: vi.fn() }));
+      const add = (file: File) => {
+        const list = [file];
+        result.current.addAttachments(list);
+        list.length = 0;
+      };
+
+      act(() => {
+        add(photo);
+        add(notes);
+      });
+
+      expect(result.current.attachments).toEqual([photo, notes]);
+    });
+
+    it('sends files without text', async () => {
+      const user = userEvent.setup();
+      const onSend = vi.fn();
+      render(<AgentComposer onSend={onSend} acceptAttachments />);
+
+      await user.upload(getPicker(), photo);
+      await user.click(getSubmit());
+
+      expect(onSend).toHaveBeenCalledExactlyOnceWith('', { attachments: [photo] });
+    });
+
+    it('removes a file and keeps focus in the composer', async () => {
+      const user = userEvent.setup();
+      render(<AgentComposer onSend={vi.fn()} acceptAttachments />);
+
+      await user.upload(getPicker(), [photo, notes]);
+      await user.click(screen.getByRole('button', { name: 'Remove photo.png' }));
+
+      expect(queryFiles()).toEqual(['notes.txt']);
+      expect(getInput()).toHaveFocus();
+    });
+
+    it('keeps files when sending fails', async () => {
+      const user = userEvent.setup();
+      const onError = vi.fn();
+      const onSend = vi.fn().mockRejectedValue(new Error('Offline'));
+      render(<AgentComposer onSend={onSend} onError={onError} acceptAttachments />);
+
+      await user.upload(getPicker(), photo);
+      await user.click(getSubmit());
+
+      await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+      expect(queryFiles()).toEqual(['photo.png']);
+    });
+
+    it("sends files through the session's chat", async () => {
+      const user = userEvent.setup();
+      render(<AgentComposer acceptAttachments />);
+
+      await user.upload(getPicker(), photo);
+      await user.type(getInput(), 'Look{Enter}');
+
+      expect(sendMock).toHaveBeenCalledWith('Look', { attachments: [photo] });
+    });
   });
 });

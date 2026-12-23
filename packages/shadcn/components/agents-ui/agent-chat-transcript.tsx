@@ -2,6 +2,7 @@
 
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { type AgentState, type ReceivedMessage } from '@livekit/components-react';
+import { FileIcon } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
@@ -308,6 +309,36 @@ function asHistory(message: ReceivedMessage): TrackedMessage {
   };
 }
 
+/** A URL for showing a file, released when it's no longer shown. */
+function useFileUrl(file: File) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return url;
+}
+
+/** An image, or any other file as a link that downloads it. */
+function MessageAttachment({ file }: { file: File }) {
+  const url = useFileUrl(file);
+
+  if (file.type.startsWith('image/')) {
+    return <img src={url} alt={file.name} className="max-h-48 max-w-full rounded-lg" />;
+  }
+  return (
+    <a
+      href={url}
+      download={file.name}
+      className="bg-secondary text-secondary-foreground hover:bg-foreground/10 focus-visible:ring-ring/50 flex h-9 max-w-full min-w-0 items-center gap-2 rounded-lg px-3 text-sm outline-none focus-visible:ring-[3px]"
+    >
+      <FileIcon className="size-4 shrink-0" />
+      <span className="truncate">{file.name}</span>
+    </a>
+  );
+}
+
 function ScrollToEndOnLocalMessage({ messages }: { messages: ReceivedMessage[] }) {
   const { scrollToEnd } = useMessageScroller();
   const lastMessage = messages.at(-1);
@@ -382,6 +413,8 @@ export function AgentChatTranscript({
           >
             {messages.map((receivedMessage) => {
               const { id, timestamp, from, message } = receivedMessage;
+              const attachedFiles =
+                ('attachedFiles' in receivedMessage && receivedMessage.attachedFiles) || [];
               const time = new Date(timestamp);
               const isUser = from?.isLocal;
               const locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
@@ -401,19 +434,29 @@ export function AgentChatTranscript({
                 <MessageScrollerItem key={id} messageId={id} scrollAnchor={_scrollAnchor}>
                   <Message align={isUser ? 'end' : 'start'} title={title}>
                     <MessageContent>
-                      <Bubble
-                        align={isUser ? 'end' : 'start'}
-                        variant={isUser ? 'secondary' : 'ghost'}
-                      >
-                        <BubbleContent>
-                          {/* Typed text, not Markdown, so its line breaks stay as written */}
-                          {isUser ? (
-                            <div className="whitespace-pre-wrap">{message}</div>
-                          ) : (
-                            <Streamdown>{message}</Streamdown>
-                          )}
-                        </BubbleContent>
-                      </Bubble>
+                      {attachedFiles.length > 0 && (
+                        <div className="flex max-w-[80%] flex-wrap gap-1 group-data-[align=end]/message:justify-end group-data-[align=end]/message:self-end">
+                          {attachedFiles.map((file, index) => (
+                            <MessageAttachment key={index} file={file} />
+                          ))}
+                        </div>
+                      )}
+                      {/* Files can come without text */}
+                      {(message || attachedFiles.length === 0) && (
+                        <Bubble
+                          align={isUser ? 'end' : 'start'}
+                          variant={isUser ? 'secondary' : 'ghost'}
+                        >
+                          <BubbleContent>
+                            {/* Typed text, not Markdown, so its line breaks stay as written */}
+                            {isUser ? (
+                              <div className="whitespace-pre-wrap">{message}</div>
+                            ) : (
+                              <Streamdown>{message}</Streamdown>
+                            )}
+                          </BubbleContent>
+                        </Bubble>
+                      )}
                     </MessageContent>
                   </Message>
                 </MessageScrollerItem>

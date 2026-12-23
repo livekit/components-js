@@ -227,6 +227,20 @@ describe('AgentControlBar with chatMode="always"', () => {
     expect(queryEnd()).not.toBeInTheDocument();
   });
 
+  it.each(['always', 'toggle'] as const)('sends attached files in %s mode', async (chatMode) => {
+    const user = userEvent.setup();
+    connectionState = ConnectionState.Connected;
+    const file = new File(['a'], 'photo.png', { type: 'image/png' });
+    render(<AgentControlBar chatMode={chatMode} isChatOpen acceptAttachments />);
+
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file);
+    expect(screen.getByRole('listitem')).toHaveTextContent('photo.png');
+    await user.type(getInput(), 'Look{Enter}');
+
+    // Always mode adds nothing of its own: the composer sends through the session's chat
+    expect(sendMock).toHaveBeenCalledWith('Look', { attachments: [file] });
+  });
+
   it('has one style, whatever the variant', () => {
     connectionState = ConnectionState.Connected;
     const { container, rerender } = render(<AgentControlBar chatMode="always" />);

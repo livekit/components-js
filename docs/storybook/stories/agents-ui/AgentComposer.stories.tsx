@@ -69,12 +69,18 @@ function useMockChat({
     }, replyDelay);
   };
 
-  const send = async (message: string) => {
+  const send: AgentComposerProps['onSend'] = async (message, options) => {
     await wait(sendDelay);
     if (failSend) throw new Error("Couldn't send");
     setMessages((previous) => [
       ...previous,
-      { id: crypto.randomUUID(), timestamp: Date.now(), message, from: LOCAL_PARTICIPANT },
+      {
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+        message,
+        from: LOCAL_PARTICIPANT,
+        attachedFiles: options?.attachments,
+      },
     ]);
     reply();
   };
@@ -150,6 +156,11 @@ export const Disabled: StoryObj<Args> = {
   args: {
     disabled: true,
   },
+};
+
+/** An attach button. Files show above the text until they're sent, and can go without text. */
+export const WithAttachments: StoryObj<Args> = {
+  args: { acceptAttachments: true },
 };
 
 /** Custom parts: your own button in the text row, for something that changes the message. */

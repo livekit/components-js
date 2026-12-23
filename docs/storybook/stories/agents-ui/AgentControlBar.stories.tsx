@@ -172,15 +172,15 @@ export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
 };
 
 /**
- * With your own attach button before the text, dashed to set it apart from the kit's. The kit shows
- * the files above the text until they're sent.
+ * With your own buttons before the text, from `inputActions`. The dashed one is a stand-in that
+ * attaches files, which the kit shows above the text until they're sent.
  */
-export const AlwaysChatWithAttachments: StoryObj<AgentControlBarProps> = {
+export const AlwaysChatWithInputActions: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, inputActions: <YourAttachButton /> },
 };
 
-/** The same bar at several widths, on its own, with your own controls, and with attachments. */
+/** The same bar at several widths, on its own, with `actions`, and with `inputActions`. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },

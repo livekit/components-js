@@ -162,10 +162,10 @@ export const Disabled: StoryObj<Args> = {
 };
 
 /**
- * Your own attach button, dashed to set it apart from the kit's. The kit shows the files above the
- * text until they're sent, and they can go without text.
+ * Your own buttons before the text. The dashed one is a stand-in that attaches files, which the kit
+ * shows above the text until they're sent. They can go without text.
  */
-export const WithAttachments: StoryObj<Args> = {
+export const WithInputActions: StoryObj<Args> = {
   render: (args: Args) => (
     <MockChat {...args}>
       <div className="border-input flex flex-col gap-2 rounded-lg border p-2">

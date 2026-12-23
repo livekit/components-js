@@ -1,68 +1,88 @@
 'use client';
 
-import { useCallback, useRef, type ComponentProps, type KeyboardEvent } from 'react';
 import {
-  type TrackReferenceOrPlaceholder,
-  useChat,
-  useConnectionState,
-} from '@livekit/components-react';
-import { ConnectionState, type LocalAudioTrack } from 'livekit-client';
-import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { useChat, useConnectionState } from '@livekit/components-react';
+import { ConnectionState } from 'livekit-client';
+import { LoaderIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
-  AgentComposerContext,
   useAgentComposer,
-  useAgentComposerContext,
-  type AgentComposerIcons,
-  type AgentComposerLabels,
   type UseAgentComposerProps,
+  type UseAgentComposerReturn,
 } from '@/hooks/agents-ui/use-agent-composer';
-import {
-  AgentComposerMicrophone,
-  PauseAgentAudio,
-  useSessionMicrophone,
-} from '@/components/agents-ui/agent-composer-microphone';
 
-export type { AgentComposerIcons, AgentComposerLabels } from '@/hooks/agents-ui/use-agent-composer';
-export {
-  AgentComposerMicrophone,
-  type AgentComposerMicrophoneProps,
-} from '@/components/agents-ui/agent-composer-microphone';
+/**
+ * Text the composer shows and announces. Pass any of these to `AgentComposer`'s `labels` to
+ * translate or reword them.
+ */
+export interface AgentComposerLabels {
+  /** The input's accessible name. */
+  message: string;
+  /** The input's placeholder. */
+  placeholder: string;
+  /** The input's placeholder while the session connects. */
+  connecting: string;
+  /** The send button's tooltip and accessible name. */
+  send: string;
+  /** The send button's tooltip and accessible name while a message sends. */
+  sending: string;
+}
 
 export const defaultAgentComposerLabels: AgentComposerLabels = {
   message: 'Message',
   placeholder: 'Message',
-  listening: 'Listening…',
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
-  microphone: 'Microphone',
-  microphoneBlocked: 'Microphone blocked',
-  microphoneBlockedHint: "Allow it in your browser's site settings.",
-  microphoneNotFound: 'No microphone found',
-  microphoneNotFoundHint: 'Connect one, then try again.',
-  microphoneUnavailable: 'Microphone unavailable',
-  microphoneUnavailableHint: 'Press to try again.',
 };
+
+/**
+ * Icons the composer's buttons show. Pass any of these to `AgentComposer`'s `icons` to replace
+ * them.
+ */
+export interface AgentComposerIcons {
+  /** The send button. */
+  send: ReactNode;
+  /** The send button while a message sends. */
+  sending: ReactNode;
+}
 
 export const defaultAgentComposerIcons: AgentComposerIcons = {
   send: <SendHorizontal />,
   sending: (
     <LoaderIcon className="animate-spin motion-reduce:animate-[spin_1.5s_linear_infinite]" />
   ),
-  microphone: <AudioLinesIcon />,
-  microphoneError: <AudioLinesOffIcon />,
 };
 
-/** Fills in a default for each value that's missing or `undefined`, such as an untranslated label. */
-function withDefaults<T extends object>(defaults: T, values: Partial<T> = {}): T {
-  const defined = Object.fromEntries(
-    Object.entries(values).filter(([, value]) => value !== undefined),
-  );
-  return { ...defaults, ...defined };
+/** Fills in defaults for any icon that's missing or `undefined`. */
+function withDefaultIcons(icons: Partial<AgentComposerIcons> = {}): AgentComposerIcons {
+  return {
+    send: icons.send ?? defaultAgentComposerIcons.send,
+    sending: icons.sending ?? defaultAgentComposerIcons.sending,
+  };
+}
+
+/** Fills in defaults for any label that's missing or `undefined`, such as an untranslated one. */
+function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComposerLabels {
+  return {
+    message: labels.message ?? defaultAgentComposerLabels.message,
+    placeholder: labels.placeholder ?? defaultAgentComposerLabels.placeholder,
+    connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
+    send: labels.send ?? defaultAgentComposerLabels.send,
+    sending: labels.sending ?? defaultAgentComposerLabels.sending,
+  };
 }
 
 /** The default layout's field: a bordered box with a focus ring around the input. */
@@ -73,8 +93,25 @@ const DEFAULT_FIELD_CLASS_NAME = cn(
   'has-[[data-slot=agent-composer-input]:focus-visible]:ring-[3px]',
 );
 
+interface AgentComposerContextValue extends UseAgentComposerReturn {
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  labels: AgentComposerLabels;
+  icons: AgentComposerIcons;
+  connecting: boolean;
+}
+
 // `FormEvent` in older React types and `SubmitEvent` in newer ones
 type FormSubmitEvent = Parameters<NonNullable<ComponentProps<'form'>['onSubmit']>>[0];
+
+const AgentComposerContext = createContext<AgentComposerContextValue | null>(null);
+
+function useAgentComposerContext(component: string) {
+  const context = useContext(AgentComposerContext);
+  if (!context) {
+    throw new Error(`${component} must be used inside AgentComposer`);
+  }
+  return context;
+}
 
 /**
  * Props for the AgentComposer component.
@@ -90,27 +127,7 @@ export interface AgentComposerProps
    * throws.
    */
   onSend?: UseAgentComposerProps['onSend'];
-  /** Whether the microphone is on. Without `onSend`, it's always the session's microphone. */
-  isListening?: boolean;
-  /** Called when the microphone button is pressed. With `onSend`, pass it to show the button. */
-  onListeningChange?: (isListening: boolean) => void;
-  /** Whether the microphone is starting. Without `onSend`, it's set for you. */
-  isMicrophonePending?: boolean;
-  /** Why the microphone couldn't start, such as a `NotAllowedError`. Without `onSend`, it's set for you. */
-  microphoneError?: unknown;
-  /**
-   * The microphone's track, which the button shows as live bars while listening. Without it, the
-   * button shows a stop icon. Without `onSend`, it's set for you.
-   */
-  microphoneTrack?: LocalAudioTrack | TrackReferenceOrPlaceholder;
-  /** Called when the session's microphone can't start. Only used without `onSend`. */
-  onMicrophoneError?: (error: unknown) => void;
-  /**
-   * Pauses the agent's audio while the microphone is off, so the button starts and ends a call.
-   * Only used without `onSend`, and when the participant can publish audio.
-   */
-  pauseAgentAudio?: boolean;
-  /** The default layout's placeholder, replaced by `labels.listening` while listening. */
+  /** Placeholder text for the default layout's input. Defaults to `labels.placeholder`. */
   placeholder?: string;
   /** Text the composer shows and announces. */
   labels?: Partial<AgentComposerLabels>;
@@ -131,11 +148,6 @@ function AgentComposerRoot({
   onValueChange,
   disabled,
   onError,
-  isListening,
-  onListeningChange,
-  isMicrophonePending,
-  microphoneError,
-  microphoneTrack,
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
@@ -145,8 +157,7 @@ function AgentComposerRoot({
   children,
   onSubmit,
   ...props
-}: Omit<AgentComposerProps, 'onMicrophoneError' | 'pauseAgentAudio'> &
-  Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
+}: AgentComposerProps & Pick<UseAgentComposerProps, 'onSend'> & { connecting?: boolean }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composer = useAgentComposer({
     onSend,
@@ -156,8 +167,8 @@ function AgentComposerRoot({
     disabled,
     onError,
   });
-  const labels = withDefaults(defaultAgentComposerLabels, labelsProp);
-  const icons = withDefaults(defaultAgentComposerIcons, iconsProp);
+  const labels = withDefaultLabels(labelsProp);
+  const icons = withDefaultIcons(iconsProp);
   const Comp = asChild ? Slot.Root : 'form';
 
   const handleSubmit = (event: FormSubmitEvent) => {
@@ -179,26 +190,19 @@ function AgentComposerRoot({
         labels,
         icons,
         connecting,
-        isListening,
-        onListeningChange,
-        isMicrophonePending,
-        microphoneError,
-        microphoneTrack,
       }}
     >
       <Comp
         data-slot="agent-composer"
         data-disabled={composer.disabled ? '' : undefined}
         data-sending={composer.sending ? '' : undefined}
-        data-listening={isListening ? '' : undefined}
         onSubmit={handleSubmit}
         className={cn('flex flex-col gap-1.5 text-sm', className)}
         {...props}
       >
         {children ?? (
           <AgentComposerField className={DEFAULT_FIELD_CLASS_NAME}>
-            <AgentComposerInput placeholder={isListening ? undefined : placeholder} />
-            <AgentComposerMicrophone />
+            <AgentComposerInput placeholder={placeholder} />
             <AgentComposerSubmit />
           </AgentComposerField>
         )}
@@ -207,58 +211,40 @@ function AgentComposerRoot({
   );
 }
 
-function SessionChatComposer({
-  disabled,
-  onListeningChange,
-  onMicrophoneError,
-  pauseAgentAudio,
-  ...props
-}: AgentComposerProps) {
+function SessionChatComposer({ disabled, ...props }: AgentComposerProps) {
   const { send } = useChat();
   const connectionState = useConnectionState();
-  const microphone = useSessionMicrophone({ onListeningChange, onMicrophoneError });
 
   const handleSend = async (message: string) => {
     await send(message);
   };
 
   return (
-    <>
-      <AgentComposerRoot
-        {...props}
-        onSend={handleSend}
-        disabled={disabled || connectionState !== ConnectionState.Connected}
-        connecting={
-          connectionState === ConnectionState.Connecting ||
-          connectionState === ConnectionState.Reconnecting ||
-          connectionState === ConnectionState.SignalReconnecting
-        }
-        isListening={microphone.isListening}
-        onListeningChange={microphone.onListeningChange}
-        isMicrophonePending={props.isMicrophonePending ?? microphone.isMicrophonePending}
-        microphoneError={props.microphoneError ?? microphone.microphoneError}
-        microphoneTrack={props.microphoneTrack ?? microphone.microphoneTrack}
-      />
-      {/* Without a microphone button, a paused agent would stay silent */}
-      {pauseAgentAudio && microphone.canPublishMicrophone && (
-        <PauseAgentAudio isListening={microphone.isListening} />
-      )}
-    </>
+    <AgentComposerRoot
+      {...props}
+      onSend={handleSend}
+      disabled={disabled || connectionState !== ConnectionState.Connected}
+      connecting={
+        connectionState === ConnectionState.Connecting ||
+        connectionState === ConnectionState.Reconnecting ||
+        connectionState === ConnectionState.SignalReconnecting
+      }
+    />
   );
 }
 
 /**
- * A text input for sending messages to an agent, with microphone and send buttons. Enter sends and
- * Shift+Enter adds a new line; on touch screens, Return adds a new line and the button sends. Pass
- * parts as children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
- * `AgentComposerActions`, `AgentComposerMicrophone`, and `AgentComposerSubmit`.
+ * A text input for sending messages to an agent, with a send button. Enter sends and Shift+Enter
+ * adds a new line; on touch screens, Return adds a new line and the button sends. Pass parts as
+ * children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
+ * `AgentComposerSubmit`, and any buttons that change the message, such as one that adds an emoji.
  *
- * Use `data-disabled` to style the disabled state, `data-sending` while a message sends, and
- * `data-listening` while the microphone is on.
+ * It only writes and sends text. For microphone, camera, and call controls, use `AgentControlBar`.
+ *
+ * Use `data-disabled` to style the disabled state and `data-sending` while a message sends.
  *
  * Without `onSend`, it sends through the session's chat, so it must be inside `SessionProvider`.
- * With `pauseAgentAudio`, the microphone button starts and ends a call. Pass `onSend` to use it
- * anywhere, such as with your own transport or in tests.
+ * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
  *
  * @extends ComponentProps<'form'>
  *
@@ -267,32 +253,20 @@ function SessionChatComposer({
  * <AgentComposer />
  *
  * <AgentComposer onSend={handleSend}>
- *   <AgentComposerField className="flex-col items-stretch rounded-lg border p-2">
+ *   <AgentComposerField className="rounded-lg border p-2">
+ *     <EmojiButton />
  *     <AgentComposerInput placeholder="Ask anything" />
- *     <div className="flex items-center justify-between">
- *       <AgentComposerActions>{actions}</AgentComposerActions>
- *       <AgentComposerSubmit />
- *     </div>
+ *     <AgentComposerSubmit />
  *   </AgentComposerField>
  * </AgentComposer>
  * ```
  */
-export function AgentComposer({
-  onMicrophoneError,
-  pauseAgentAudio,
-  ...props
-}: AgentComposerProps) {
+export function AgentComposer(props: AgentComposerProps) {
   // Switching between the two remounts the composer, so pick one for its lifetime
   if (props.onSend) {
     return <AgentComposerRoot {...props} onSend={props.onSend} />;
   }
-  return (
-    <SessionChatComposer
-      {...props}
-      onMicrophoneError={onMicrophoneError}
-      pauseAgentAudio={pauseAgentAudio}
-    />
-  );
+  return <SessionChatComposer {...props} />;
 }
 
 /**
@@ -346,8 +320,7 @@ function prefersNewLineOnEnter() {
 
 /**
  * The composer's text field. It grows with its content and takes all textarea props. Its
- * placeholder changes while the session connects, and while the microphone is on unless you pass
- * `placeholder`.
+ * placeholder changes while the session connects.
  *
  * @extends ComponentProps<'textarea'>
  */
@@ -370,7 +343,6 @@ export function AgentComposerInput({
     inputRef,
     labels,
     connecting,
-    isListening,
     sending,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerInput');
@@ -406,12 +378,7 @@ export function AgentComposerInput({
       data-slot="agent-composer-input"
       rows={1}
       value={value}
-      // A passed placeholder wins over "Listening…"
-      placeholder={
-        connecting
-          ? labels.connecting
-          : (placeholder ?? (isListening ? labels.listening : labels.placeholder))
-      }
+      placeholder={connecting ? labels.connecting : (placeholder ?? labels.placeholder)}
       aria-label={ariaLabel ?? labels.message}
       disabled={disabled || composerDisabled}
       // Locked while sending, but not disabled, so it keeps focus for the next message
@@ -426,37 +393,6 @@ export function AgentComposerInput({
         'field-sizing-content max-h-16 min-h-8 flex-1 resize-none bg-transparent py-2 text-base [scrollbar-width:thin] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
         className,
       )}
-      {...props}
-    />
-  );
-}
-
-/**
- * Props for the AgentComposerActions component.
- */
-export interface AgentComposerActionsProps extends ComponentProps<'div'> {
-  /**
-   * Render as the child element instead of a `<div>`.
-   * @defaultValue false
-   */
-  asChild?: boolean;
-}
-
-/**
- * A slot for extra controls beside the input, such as attachments or a voice mode switch.
- *
- * @extends ComponentProps<'div'>
- */
-export function AgentComposerActions({
-  asChild = false,
-  className,
-  ...props
-}: AgentComposerActionsProps) {
-  const Comp = asChild ? Slot.Root : 'div';
-  return (
-    <Comp
-      data-slot="agent-composer-actions"
-      className={cn('flex items-center gap-1', className)}
       {...props}
     />
   );

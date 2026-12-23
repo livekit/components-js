@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { AudioLinesIcon, MessageSquareTextIcon, SquareIcon } from 'lucide-react';
+import { MessageSquareTextIcon, SquareIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
+import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
 import {
   AgentComposer,
   AgentComposerAttach,
@@ -22,11 +23,10 @@ import {
   AgentTrackToggle,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
-import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
+import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
 import {
   useInputControls,
   usePublishPermissions,
-  useStartCall,
   type UseInputControlsProps,
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
@@ -206,8 +206,6 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
   );
 }
 
-const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
-
 interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
   isConnected: boolean;
   canStart: boolean;
@@ -237,12 +235,16 @@ function AlwaysChatLayout({
   actions,
   endCall,
 }: AlwaysChatLayoutProps) {
-  const call = useStartCall({ onStartCall, onCallError, onDeviceError, isConnected });
-  const { clearMicrophoneError } = call;
+  // A call can go on without the microphone, whose button then shows why it didn't start
+  const [startMicrophoneError, setStartMicrophoneError] = useState<Error>();
   const microphoneEnabled = inputControls.microphoneToggle.enabled;
   useEffect(() => {
-    if (microphoneEnabled) clearMicrophoneError();
-  }, [microphoneEnabled, clearMicrophoneError]);
+    if (microphoneEnabled) setStartMicrophoneError(undefined);
+  }, [microphoneEnabled]);
+  useEffect(() => {
+    if (!isConnected) return;
+    return () => setStartMicrophoneError(undefined);
+  }, [isConnected]);
 
   const startRef = useRef<HTMLButtonElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -258,11 +260,6 @@ function AlwaysChatLayout({
 
   const showStart = canStart && !isConnected;
   const hasControls = isConnected || actions != null;
-  const startError = call.microphoneError
-    ? describeMediaError('Microphone', call.microphoneError)
-    : call.callError != null
-      ? START_CALL_FAILED
-      : undefined;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
@@ -290,29 +287,26 @@ function AlwaysChatLayout({
           {acceptAttachments && <AgentComposerAttach accept={toAccept(acceptAttachments)} />}
           <AgentComposerInput placeholder="Type something..." className="pl-1" />
         </div>
-        {showStart && (
-          <AgentIconToggle
+        {canStart && (
+          <AgentCallButton
             ref={startRef}
-            icon={<AudioLinesIcon />}
-            tooltip="Start call"
-            aria-label="Start call"
-            // Its name says what a press does, so it's a plain button to screen readers
-            aria-pressed={undefined}
-            pending={call.pending}
-            error={startError}
-            onPressedChange={call.start}
-            className={agentTrackToggleVariants({
-              variant: 'soft',
-              className: cn(
-                // An action, so not dimmed like a device that's off
-                'data-[state=off]:text-foreground',
-                'col-start-3 row-start-3 mt-2',
-                // The attach button takes room from the text, so the bar needs to be wider
-                acceptAttachments
-                  ? '@xs/agent-control-bar:col-start-2 @xs/agent-control-bar:row-start-2 @xs/agent-control-bar:mt-0'
-                  : '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-2 @2xs/agent-control-bar:mt-0',
-              ),
-            })}
+            size="icon"
+            connectingLabel="Start call"
+            isConnected={isConnected}
+            onClick={() => setStartMicrophoneError(undefined)}
+            onStartCall={onStartCall}
+            onCallError={onCallError}
+            onDeviceError={(deviceError) => {
+              setStartMicrophoneError(deviceError.error);
+              onDeviceError?.(deviceError);
+            }}
+            className={cn(
+              'text-foreground hover:text-foreground col-start-3 row-start-3 mt-2',
+              // The attach button takes room from the text, so the bar needs to be wider
+              acceptAttachments
+                ? '@xs/agent-control-bar:col-start-2 @xs/agent-control-bar:row-start-2 @xs/agent-control-bar:mt-0'
+                : '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-2 @2xs/agent-control-bar:mt-0',
+            )}
           />
         )}
         <AgentComposerSubmit className="col-start-3 row-start-2" />
@@ -347,7 +341,7 @@ function AlwaysChatLayout({
               variant="soft"
               inputControls={{
                 ...inputControls,
-                microphoneError: inputControls.microphoneError ?? call.microphoneError,
+                microphoneError: inputControls.microphoneError ?? startMicrophoneError,
               }}
               visible={visible}
             />

@@ -98,6 +98,29 @@
       "registryDependencies": ["utils", "button"]
     },
     {
+      "name": "agent-call-button",
+      "type": "registry:component",
+      "title": "Agent Call Button",
+      "description": "A button for starting a call with the agent, with connecting and error states.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-call-button.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-call-button.ts",
+          "type": "registry:hook"
+        }
+      ],
+      "dependencies": [
+        "livekit-client@^2.0.0",
+        "@livekit/components-react@^2.0.0",
+        "class-variance-authority",
+        "lucide-react"
+      ],
+      "registryDependencies": ["utils", "button", "@agents-ui/agent-icon-toggle"]
+    },
+    {
       "name": "agent-control-bar",
       "type": "registry:component",
       "title": "Agent Control Bar",
@@ -127,7 +150,8 @@
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-disconnect-button",
         "@agents-ui/agent-audio-visualizer-bar",
-        "@agents-ui/agent-composer"
+        "@agents-ui/agent-composer",
+        "@agents-ui/agent-call-button"
       ]
     },
     {
@@ -449,6 +473,7 @@
       "files": [],
       "registryDependencies": [
         "@agents-ui/agent-disconnect-button",
+        "@agents-ui/agent-call-button",
         "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-track-control",

@@ -1,0 +1,156 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ConnectionState, Track } from 'livekit-client';
+import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
+import {
+  AgentComposer,
+  AgentComposerField,
+  AgentComposerInput,
+  AgentComposerSubmit,
+} from '@/components/agents-ui/agent-composer';
+
+const startMock = vi.fn();
+let connectionState: ConnectionState;
+
+vi.mock('@livekit/components-react', () => ({
+  useSessionContext: () => ({
+    connectionState,
+    isConnected: connectionState === ConnectionState.Connected,
+    start: startMock,
+  }),
+}));
+
+const getButton = (name = 'Start call') => screen.getByRole('button', { name });
+
+describe('AgentCallButton', () => {
+  beforeEach(() => {
+    startMock.mockReset().mockResolvedValue(undefined);
+    connectionState = ConnectionState.Disconnected;
+  });
+
+  it('starts the session', async () => {
+    const user = userEvent.setup();
+    render(<AgentCallButton />);
+    expect(screen.getByText('Start call')).not.toHaveClass('sr-only');
+    expect(getButton()).not.toHaveAttribute('aria-pressed');
+
+    await user.click(getButton());
+
+    expect(startMock).toHaveBeenCalledOnce();
+  });
+
+  it.each(['icon', 'icon-sm', 'icon-lg'] as const)(
+    'hides the text at size %s, and keeps it as the name',
+    (size) => {
+      const { rerender } = render(<AgentCallButton size={size}>Talk</AgentCallButton>);
+      expect(getButton('Talk')).toBeInTheDocument();
+      expect(screen.getByText('Talk')).toHaveClass('sr-only');
+
+      connectionState = ConnectionState.Connecting;
+      rerender(
+        <AgentCallButton size={size} connectingLabel="Calling">
+          Talk
+        </AgentCallButton>,
+      );
+      expect(getButton('Calling')).toHaveAttribute('aria-busy', 'true');
+    },
+  );
+
+  it('starts with onStartCall instead, once while it connects', async () => {
+    const user = userEvent.setup();
+    const onStartCall = vi.fn(() => new Promise<void>(() => {}));
+    const onClick = vi.fn();
+    render(<AgentCallButton onStartCall={onStartCall} onClick={onClick} />);
+
+    await user.click(getButton());
+    await user.click(getButton('Connecting'));
+
+    expect(onStartCall).toHaveBeenCalledOnce();
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it('does not start when disabled, or when onClick prevents it', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<AgentCallButton onClick={(event) => event.preventDefault()} />);
+    await user.click(getButton());
+
+    rerender(<AgentCallButton disabled />);
+    await user.click(getButton());
+
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it('says when the call cannot start, and retries', async () => {
+    const user = userEvent.setup();
+    const error = new Error('No token');
+    const onCallError = vi.fn();
+    startMock.mockRejectedValueOnce(error);
+    render(<AgentCallButton onCallError={onCallError} />);
+
+    await user.click(getButton());
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "Couldn't start the call. Press to try again.",
+      ),
+    );
+    expect(onCallError).toHaveBeenCalledExactlyOnceWith(error);
+
+    await user.click(getButton());
+    expect(startMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('says when the microphone is blocked', async () => {
+    const user = userEvent.setup();
+    const error = new DOMException('Denied', 'NotAllowedError');
+    const onCallError = vi.fn();
+    const onDeviceError = vi.fn();
+    startMock.mockRejectedValueOnce(error);
+    render(<AgentCallButton onCallError={onCallError} onDeviceError={onDeviceError} />);
+
+    await user.click(getButton());
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked'));
+    expect(onDeviceError).toHaveBeenCalledExactlyOnceWith({
+      source: Track.Source.Microphone,
+      error,
+    });
+    expect(onCallError).not.toHaveBeenCalled();
+  });
+
+  it('renders nothing during a call', () => {
+    connectionState = ConnectionState.Connected;
+    const { container, rerender } = render(<AgentCallButton />);
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(<AgentCallButton isConnected={false} />);
+    expect(getButton()).toBeInTheDocument();
+  });
+
+  it('starts a call from the composer without sending or losing the text', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    const composer = () => (
+      <AgentComposer onSend={onSend}>
+        <AgentComposerField>
+          <AgentComposerInput />
+          <AgentCallButton size="icon" />
+          <AgentComposerSubmit />
+        </AgentComposerField>
+      </AgentComposer>
+    );
+    const { rerender } = render(composer());
+
+    await user.type(screen.getByRole('textbox'), 'Hello');
+    await user.click(getButton());
+    connectionState = ConnectionState.Connected;
+    rerender(composer());
+
+    expect(startMock).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Start call' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('Hello');
+  });
+});

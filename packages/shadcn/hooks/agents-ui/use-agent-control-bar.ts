@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConnectionState, Track } from 'livekit-client';
+import { useCallback, useEffect, useState } from 'react';
+import { Track } from 'livekit-client';
 import {
   type TrackReference,
   useTrackToggle,
@@ -200,102 +200,5 @@ export function useInputControls({
     handleCameraDeviceSelectError,
     microphoneError,
     cameraError,
-  };
-}
-
-const DEVICE_ERROR_NAMES = [
-  'NotAllowedError',
-  'NotFoundError',
-  'NotReadableError',
-  'OverconstrainedError',
-];
-
-/** Whether the microphone, rather than the connection, is why a call couldn't start. */
-function isDeviceError(error: unknown): error is Error {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    DEVICE_ERROR_NAMES.includes(String(error.name))
-  );
-}
-
-export interface UseStartCallProps {
-  /** Starts the call instead of the session's `start`. */
-  onStartCall?: () => void | Promise<void>;
-  /** Called when a call can't start, unless the microphone is why. */
-  onCallError?: (error: unknown) => void;
-  /** Called when the microphone can't start with the call. */
-  onDeviceError?: UseInputControlsProps['onDeviceError'];
-  /** Whether the call is on. */
-  isConnected: boolean;
-}
-
-export interface UseStartCallReturn {
-  start: () => void;
-  /** Whether the call is starting. */
-  pending: boolean;
-  /** Why the call couldn't start. Cleared by the next `start`. */
-  callError?: unknown;
-  /** Why the microphone couldn't start with the call. The call can still go on without it. */
-  microphoneError?: Error;
-  /** Forgets `microphoneError`, such as once the microphone is on. */
-  clearMicrophoneError: () => void;
-}
-
-/** Starts the session as a call. */
-export function useStartCall({
-  onStartCall,
-  onCallError,
-  onDeviceError,
-  isConnected,
-}: UseStartCallProps): UseStartCallReturn {
-  const { start: startSession, connectionState } = useSessionContext();
-  const [starting, setStarting] = useState(false);
-  const [callError, setCallError] = useState<unknown>();
-  const [microphoneError, setMicrophoneError] = useState<Error>();
-  const startRef = useRef<AbortController>(undefined);
-
-  useEffect(() => {
-    if (!isConnected) return;
-    // The session's `start` also waits for the agent, which may never join, so don't wait for it
-    setStarting(false);
-    return () => {
-      // The call ended, so stop a `start` that's still waiting for the agent
-      startRef.current?.abort();
-      startRef.current = undefined;
-      setMicrophoneError(undefined);
-    };
-  }, [isConnected]);
-
-  const start = async () => {
-    startRef.current?.abort();
-    const controller = new AbortController();
-    startRef.current = controller;
-    setCallError(undefined);
-    setMicrophoneError(undefined);
-    setStarting(true);
-    try {
-      await (onStartCall ? onStartCall() : startSession({ signal: controller.signal }));
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (isDeviceError(error)) {
-        setMicrophoneError(error);
-        onDeviceError?.({ source: Track.Source.Microphone, error });
-      } else {
-        setCallError(error);
-        onCallError?.(error);
-      }
-    } finally {
-      if (startRef.current === controller) setStarting(false);
-    }
-  };
-
-  return {
-    start: () => void start(),
-    pending: !isConnected && (starting || connectionState === ConnectionState.Connecting),
-    callError,
-    microphoneError,
-    clearMicrophoneError: useCallback(() => setMicrophoneError(undefined), []),
   };
 }

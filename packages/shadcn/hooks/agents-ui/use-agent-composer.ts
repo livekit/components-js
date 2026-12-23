@@ -161,8 +161,8 @@ export interface AgentComposerIcons {
   microphoneError: ReactNode;
   /** The call button before a call. */
   startCall: ReactNode;
-  /** The call button during a call. Replaces the live bars. */
-  endCall?: ReactNode;
+  /** The call button during a call. */
+  endCall: ReactNode;
 }
 
 /** What was chosen before a call starts. */

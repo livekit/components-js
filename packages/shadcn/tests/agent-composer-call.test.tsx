@@ -204,16 +204,17 @@ describe('AgentComposer calls', () => {
       expect(toggleMicrophoneMock).toHaveBeenCalledExactlyOnceWith(true);
     });
 
-    it('is not red while muted', () => {
+    it('only shows the call button in red', () => {
       connectionState = ConnectionState.Connected;
       render(<AgentComposer call />);
 
       expect(queryMicrophone()).toHaveAttribute('data-state', 'off');
       expect(queryMicrophone()!.className).not.toMatch(/off\S*(bg|text)-destructive/);
       expect(screen.getByRole('combobox').className).not.toMatch(/off\S*(bg|text)-destructive/);
+      expect(getCall().className).toContain('data-[state=on]:text-destructive');
     });
 
-    it('shows live bars on the call button, which rest while muted', () => {
+    it('shows live bars on the microphone button, and a stop icon on the call button', () => {
       const track = Object.create(LocalAudioTrack.prototype);
       const bars = (props: Partial<AgentComposerProps>) => (
         <AgentComposer
@@ -226,8 +227,9 @@ describe('AgentComposer calls', () => {
         />
       );
       const { rerender } = render(bars({ isListening: true }));
-      expect(getCall().querySelectorAll('[data-lk-index]')).toHaveLength(3);
-      expect(queryMicrophone()!.querySelector('[data-lk-index]')).toBeNull();
+      expect(queryMicrophone()!.querySelectorAll('[data-lk-index]').length).toBeGreaterThan(0);
+      expect(getCall().querySelector('[data-lk-index]')).toBeNull();
+      expect(getCall().querySelector('.lucide-square')).toBeInTheDocument();
       expect(volumeMock).toHaveBeenLastCalledWith(track);
 
       rerender(bars({ isListening: false }));

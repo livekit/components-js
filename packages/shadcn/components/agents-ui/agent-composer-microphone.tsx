@@ -132,17 +132,15 @@ function ListeningIcon({
   );
 }
 
-/**
- * Mutes during a call, with the control bar's microphone control. It has no bars, since the call
- * button shows them.
- */
+/** Mutes during a call, with the control bar's microphone control. */
 function CallMicrophone({
   className,
+  audioTrack,
   onMediaDeviceError,
   deviceSelectLabel,
   requestPermissionsWhenPressed,
   ...props
-}: Omit<AgentTrackControlProps, 'kind' | 'source' | 'variant' | 'size' | 'audioTrack'>) {
+}: Omit<AgentTrackControlProps, 'kind' | 'source' | 'variant' | 'size'>) {
   const room = useMaybeRoomContext();
   const size = buttonVariants({ variant: null, size: 'icon' });
   // The menu switches the room's microphone, so there's none without a room
@@ -150,7 +148,7 @@ function CallMicrophone({
     return (
       <AgentTrackToggle
         {...props}
-        // Red would read as an error in the composer
+        // Only the call button is red
         variant="subtle"
         source="microphone"
         className={cn(size, 'min-w-fit self-end px-0', className)}
@@ -160,10 +158,11 @@ function CallMicrophone({
   return (
     <AgentTrackControl
       {...props}
-      // Red would read as an error in the composer
+      // Only the call button is red
       variant="subtle"
       kind="audioinput"
       source="microphone"
+      audioTrack={audioTrack}
       onMediaDeviceError={onMediaDeviceError}
       deviceSelectLabel={deviceSelectLabel}
       requestPermissionsWhenPressed={requestPermissionsWhenPressed}
@@ -237,6 +236,7 @@ export function AgentComposerMicrophone({
         disabled={isBeforeCall ? disabled || callDisabled || isCallPending : isDisabled}
         onPressedChange={isBeforeCall ? onStartsWithMicrophoneChange : onListeningChange}
         requestPermissionsWhenPressed={!isBeforeCall}
+        audioTrack={isBeforeCall ? undefined : microphoneTrack}
         onMediaDeviceError={onMicrophoneListError}
         error={microphoneError}
         errorLabels={errorLabels}

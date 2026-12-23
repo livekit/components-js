@@ -17,7 +17,13 @@ import {
   useMaybeSessionContext,
 } from '@livekit/components-react';
 import { ConnectionState, type LocalAudioTrack } from 'livekit-client';
-import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
+import {
+  AudioLinesIcon,
+  AudioLinesOffIcon,
+  LoaderIcon,
+  SendHorizontal,
+  SquareIcon,
+} from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -83,6 +89,7 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
   microphone: <AudioLinesIcon />,
   microphoneError: <AudioLinesOffIcon />,
   startCall: <AudioLinesIcon />,
+  endCall: <SquareIcon className="size-3 fill-current" />,
 };
 
 /** Fills in a default for each value that's missing or `undefined`, such as an untranslated label. */

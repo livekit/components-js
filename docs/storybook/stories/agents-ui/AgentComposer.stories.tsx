@@ -332,9 +332,9 @@ function MockCall({
 }
 
 /**
- * The composer stays put during a call. The waveform starts a mock call and turns into live bars
- * that end it, and the microphone control beside it mutes without hanging up. It uses your real
- * microphone.
+ * The composer stays put during a call. The waveform starts a mock call and turns into a stop button
+ * that ends it. The microphone control beside it shows live bars, and mutes without hanging up. It
+ * uses your real microphone.
  */
 export const Call: StoryObj<Args> = {
   render: (args: Args) => <MockCall {...args} />,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, type ComponentProps, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react';
 import {
   type TrackReferenceOrPlaceholder,
   useChat,
@@ -8,13 +8,7 @@ import {
   useMaybeSessionContext,
 } from '@livekit/components-react';
 import { ConnectionState, type LocalAudioTrack } from 'livekit-client';
-import {
-  AudioLinesIcon,
-  AudioLinesOffIcon,
-  LoaderIcon,
-  SendHorizontal,
-  SquareIcon,
-} from 'lucide-react';
+import { AudioLinesIcon, AudioLinesOffIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
@@ -23,6 +17,7 @@ import {
   AgentComposerContext,
   useAgentComposer,
   useAgentComposerContext,
+  type AgentComposerCallOptions,
   type AgentComposerCallState,
   type AgentComposerIcons,
   type AgentComposerLabels,
@@ -35,7 +30,11 @@ import {
 } from '@/components/agents-ui/agent-composer-microphone';
 import { AgentComposerCall, useSessionCall } from '@/components/agents-ui/agent-composer-call';
 
-export type { AgentComposerIcons, AgentComposerLabels } from '@/hooks/agents-ui/use-agent-composer';
+export type {
+  AgentComposerCallOptions,
+  AgentComposerIcons,
+  AgentComposerLabels,
+} from '@/hooks/agents-ui/use-agent-composer';
 export {
   AgentComposerMicrophone,
   type AgentComposerMicrophoneProps,
@@ -75,7 +74,6 @@ export const defaultAgentComposerIcons: AgentComposerIcons = {
   microphone: <AudioLinesIcon />,
   microphoneError: <AudioLinesOffIcon />,
   startCall: <AudioLinesIcon />,
-  endCall: <SquareIcon className="size-3 fill-current" />,
 };
 
 /** Fills in a default for each value that's missing or `undefined`, such as an untranslated label. */
@@ -146,10 +144,10 @@ export interface AgentComposerProps
   isInCall?: boolean;
   /**
    * Called with `true` to start a call and `false` to end it, instead of starting and ending the
-   * session. Shows the call button. Inside `SessionProvider`, the microphone button still controls
+   * session. Start with the microphone off when `options.microphone` is `false`. Shows the call button. Inside `SessionProvider`, the microphone button still controls
    * the session's microphone unless you pass `onSend` and `onListeningChange`.
    */
-  onCallChange?: (isInCall: boolean) => void;
+  onCallChange?: (isInCall: boolean, options: AgentComposerCallOptions) => void;
   /** Whether a call is starting. Only used with `onCallChange`. */
   isCallPending?: boolean;
   /** Why the call couldn't start. The call button's tooltip says so. Only used with `onCallChange`. */
@@ -170,6 +168,12 @@ export interface AgentComposerProps
   asChild?: boolean;
 }
 
+/** Whether the next call starts with the microphone on. */
+interface MicrophoneChoice {
+  startsWithMicrophone?: boolean;
+  onStartsWithMicrophoneChange?: (startsWithMicrophone: boolean) => void;
+}
+
 function AgentComposerRoot({
   onSend,
   value,
@@ -188,6 +192,8 @@ function AgentComposerRoot({
   isCallPending,
   callError,
   callDisabled,
+  startsWithMicrophone,
+  onStartsWithMicrophoneChange,
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
@@ -202,7 +208,7 @@ function AgentComposerRoot({
     connecting?: boolean;
     onMicrophoneListError?: (error: Error) => void;
     callDisabled?: boolean;
-  }) {
+  } & MicrophoneChoice) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composer = useAgentComposer({
     onSend,
@@ -246,6 +252,8 @@ function AgentComposerRoot({
         isCallPending,
         callError,
         callDisabled: callDisabled ?? disabled,
+        startsWithMicrophone,
+        onStartsWithMicrophoneChange,
       }}
     >
       <Comp
@@ -271,7 +279,7 @@ function AgentComposerRoot({
   );
 }
 
-type SessionComposerProps = Omit<AgentComposerProps, 'call' | 'onCallError'>;
+type SessionComposerProps = Omit<AgentComposerProps, 'call' | 'onCallError'> & MicrophoneChoice;
 
 /** Whether the microphone is on, as the composer shows it: it can open before its call connects. */
 function isListeningInCall(isListening: boolean, call: AgentComposerCallState) {
@@ -359,7 +367,12 @@ function CallComposer({
     throw new Error('AgentComposer with `call` must be used inside SessionProvider');
   }
   const sessionCall = useSessionCall(session, onCallError);
-  const call = onCallChange ? { isInCall, onCallChange, isCallPending, callError } : sessionCall;
+  const [startsWithMicrophone, setStartsWithMicrophone] = useState(true);
+  const call = {
+    ...(onCallChange ? { isInCall, onCallChange, isCallPending, callError } : sessionCall),
+    startsWithMicrophone,
+    onStartsWithMicrophoneChange: setStartsWithMicrophone,
+  };
   const { onSend } = props;
 
   if (!onSend) {

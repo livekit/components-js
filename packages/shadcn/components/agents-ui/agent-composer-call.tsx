@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useRef, useState } from 'react';
 import { type UseSessionReturn } from '@livekit/components-react';
 import { ConnectionState } from 'livekit-client';
 
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
+import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import {
   AgentIconToggle,
   type AgentIconToggleProps,
@@ -14,6 +15,7 @@ import {
 import {
   describeMicrophoneLabels,
   useAgentComposerContext,
+  type AgentComposerCallOptions,
   type AgentComposerCallState,
 } from '@/hooks/agents-ui/use-agent-composer';
 
@@ -53,7 +55,7 @@ export function useSessionCall(
   }, [isInCall]);
 
   const onCallChange = useCallback(
-    (next: boolean) => {
+    (next: boolean, { microphone }: AgentComposerCallOptions) => {
       if (!session) return;
       const previous = startRef.current;
       if (!next) {
@@ -69,7 +71,11 @@ export function useSessionCall(
       setCallError(undefined);
       setStarting(true);
       session
-        .start({ signal: controller.signal })
+        .start({
+          signal: controller.signal,
+          // The default turns it on
+          ...(!microphone && { tracks: { microphone: { enabled: false } } }),
+        })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           setCallError(error);
@@ -90,6 +96,23 @@ export function useSessionCall(
   };
 }
 
+/** Bars that follow the microphone, and rest while it's muted. */
+function CallIcon({
+  track,
+}: {
+  track: ComponentProps<typeof AgentAudioVisualizerBar>['audioTrack'];
+}) {
+  return (
+    <AgentAudioVisualizerBar
+      size="icon"
+      state="speaking"
+      audioTrack={track}
+      aria-hidden
+      className="h-5 text-current"
+    />
+  );
+}
+
 /**
  * Props for the AgentComposerCall component.
  */
@@ -100,7 +123,7 @@ export type AgentComposerCallProps = Omit<
 
 /**
  * Starts a call, then ends it. It shows a waveform before a call, a spinner while the call starts,
- * and a red stop icon during one. When a call can't start, its tooltip says why. To mute without
+ * and bars that move with your voice during one, which rest while you're muted. When a call can't start, its tooltip says why. To mute without
  * hanging up, use `AgentComposerMicrophone` beside it. `icons` and `labels` on `AgentComposer`
  * replace its icons and text, and children replace every icon. Renders nothing unless
  * `AgentComposer` has `call` or `onCallChange`.
@@ -120,6 +143,9 @@ export function AgentComposerCall({
     isCallPending = false,
     callError,
     callDisabled,
+    isListening,
+    microphoneTrack,
+    startsWithMicrophone = true,
     labels,
     icons,
   } = useAgentComposerContext('AgentComposerCall');
@@ -143,19 +169,21 @@ export function AgentComposerCall({
       pending={isCallPending}
       error={error}
       tooltip={label}
-      onPressedChange={onCallChange}
+      onPressedChange={(next) => onCallChange(next, { microphone: startsWithMicrophone })}
       // A call can always end
       disabled={disabled || (callDisabled && !isInCall)}
       aria-label={label}
-      icon={children ?? (isInCall ? icons.endCall : icons.startCall)}
+      icon={
+        children ??
+        (isInCall
+          ? (icons.endCall ?? <CallIcon track={isListening ? microphoneTrack : undefined} />)
+          : icons.startCall)
+      }
       className={cn(
         // The send button's size, as in `AgentComposerMicrophone`
         buttonVariants({ variant: null, size: 'icon' }),
         'min-w-fit px-0',
         "text-muted-foreground hover:bg-accent hover:text-foreground self-end after:absolute after:-inset-1 after:content-['']",
-        'data-[state=on]:bg-destructive/10 data-[state=on]:text-destructive',
-        'data-[state=on]:hover:bg-destructive/20 data-[state=on]:hover:text-destructive',
-        'data-[state=on]:focus-visible:ring-destructive/30',
         className,
       )}
       {...props}

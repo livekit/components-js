@@ -190,7 +190,7 @@ function TrackDeviceSelect({
  */
 export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, 'variant'> & {
   /**
-   * The variant of the control. `subtle` isn't red while off, for use beside an end call button.
+   * The variant of the control. `subtle` isn't red while off, for use in `AgentComposer`.
    * @defaultValue 'default'
    */
   variant?: 'default' | 'outline' | 'subtle' | null;
@@ -249,6 +249,12 @@ export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, '
    */
   'aria-label'?: string;
   /**
+   * Whether to ask for permission to list devices once `pressed`. Turn it off when `pressed` is
+   * only a choice for later, before the track starts. Opening the menu still asks.
+   * @defaultValue true
+   */
+  requestPermissionsWhenPressed?: boolean;
+  /**
    * The device menu's accessible name.
    */
   deviceSelectLabel?: string;
@@ -292,6 +298,7 @@ export function AgentTrackControl({
   tooltip,
   'aria-label': ariaLabel = `Toggle ${source}`,
   deviceSelectLabel,
+  requestPermissionsWhenPressed = true,
 }: AgentTrackControlProps) {
   const room = useMaybeRoomContext();
   const [requestPermissionsState, setRequestPermissionsState] = useState(false);
@@ -308,10 +315,10 @@ export function AgentTrackControl({
     // this, the list stays label-less until a page reload, since the device observer only
     // re-fetches when `requestPermissions` changes value. Screen share has no `kind` and no
     // associated device list, so it should never trigger a mic/camera permission request.
-    if (pressed && kind) {
+    if (pressed && kind && requestPermissionsWhenPressed) {
       setRequestPermissionsState(true);
     }
-  }, [pressed, kind]);
+  }, [pressed, kind, requestPermissionsWhenPressed]);
 
   const handleOpenChange = (open: boolean) => {
     if (open) {

@@ -132,14 +132,17 @@ function ListeningIcon({
   );
 }
 
-/** Mutes during a call, with the control bar's microphone control. */
+/**
+ * Mutes during a call, with the control bar's microphone control. It has no bars, since the call
+ * button shows them.
+ */
 function CallMicrophone({
   className,
-  audioTrack,
   onMediaDeviceError,
   deviceSelectLabel,
+  requestPermissionsWhenPressed,
   ...props
-}: Omit<AgentTrackControlProps, 'kind' | 'source' | 'variant' | 'size'>) {
+}: Omit<AgentTrackControlProps, 'kind' | 'source' | 'variant' | 'size' | 'audioTrack'>) {
   const room = useMaybeRoomContext();
   const size = buttonVariants({ variant: null, size: 'icon' });
   // The menu switches the room's microphone, so there's none without a room
@@ -147,7 +150,7 @@ function CallMicrophone({
     return (
       <AgentTrackToggle
         {...props}
-        // Only the call button is red
+        // Red would read as an error in the composer
         variant="subtle"
         source="microphone"
         className={cn(size, 'min-w-fit self-end px-0', className)}
@@ -157,13 +160,13 @@ function CallMicrophone({
   return (
     <AgentTrackControl
       {...props}
-      // Only the call button is red
+      // Red would read as an error in the composer
       variant="subtle"
       kind="audioinput"
       source="microphone"
-      audioTrack={audioTrack}
       onMediaDeviceError={onMediaDeviceError}
       deviceSelectLabel={deviceSelectLabel}
+      requestPermissionsWhenPressed={requestPermissionsWhenPressed}
       // As tall as the send button, whose size differs between shadcn styles
       className={cn(size, 'w-auto gap-0 self-end border-0 [&>button]:h-full!', className)}
     />
@@ -176,7 +179,14 @@ function CallMicrophone({
 export type AgentComposerMicrophoneProps = Omit<
   AgentIconToggleProps,
   'pressed' | 'onPressedChange' | 'icon' | 'error' | 'tooltip' | 'pending'
->;
+> & {
+  /**
+   * Shows the button before a call too, where it chooses whether the call starts muted. Only used
+   * when the composer has a call button.
+   * @defaultValue false
+   */
+  showBeforeCall?: boolean;
+};
 
 /**
  * Turns the microphone on and off. While listening, bars move with your voice, so you can see the
@@ -186,13 +196,14 @@ export type AgentComposerMicrophoneProps = Omit<
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
  *
- * When the composer has a call button, it only shows during a call, where it mutes without hanging
- * up. Inside `SessionProvider` it's then the same control as in `AgentControlBar`, with a menu to
+ * When the composer has a call button, it only shows during a call unless `showBeforeCall` is set,
+ * and mutes without hanging up. Inside `SessionProvider` it's then the same control as in `AgentControlBar`, with a menu to
  * pick a microphone, and only takes `disabled`, `aria-label`, and `className`.
  *
  * @extends AgentIconToggleProps
  */
 export function AgentComposerMicrophone({
+  showBeforeCall = false,
   disabled,
   className,
   children,
@@ -208,12 +219,17 @@ export function AgentComposerMicrophone({
     onMicrophoneListError,
     isInCall,
     onCallChange,
+    isCallPending,
+    callDisabled,
+    startsWithMicrophone = true,
+    onStartsWithMicrophoneChange,
     labels,
     icons,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
   const hasCallButton = !!onCallChange;
-  if (!onListeningChange || (hasCallButton && !isInCall)) return null;
+  const isBeforeCall = hasCallButton && !isInCall;
+  if (!onListeningChange || (isBeforeCall && !showBeforeCall)) return null;
 
   const errorLabels = describeMicrophoneLabels(labels);
   // Listening can always stop, such as while the session reconnects
@@ -222,11 +238,12 @@ export function AgentComposerMicrophone({
   if (hasCallButton) {
     return (
       <CallMicrophone
-        pressed={isListening}
-        pending={isMicrophonePending}
-        disabled={isDisabled}
-        audioTrack={microphoneTrack}
-        onPressedChange={onListeningChange}
+        // Before a call, it's a choice for when the call starts, so the microphone stays off
+        pressed={isBeforeCall ? startsWithMicrophone : isListening}
+        pending={!isBeforeCall && isMicrophonePending}
+        disabled={isBeforeCall ? disabled || callDisabled || isCallPending : isDisabled}
+        onPressedChange={isBeforeCall ? onStartsWithMicrophoneChange : onListeningChange}
+        requestPermissionsWhenPressed={!isBeforeCall}
         onMediaDeviceError={onMicrophoneListError}
         error={microphoneError}
         errorLabels={errorLabels}

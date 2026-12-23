@@ -77,7 +77,7 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      */
     size?: 'sm' | 'default' | 'lg';
     /**
-     * The variant of the toggle. `subtle` isn't red while off, for use beside an end call button.
+     * The variant of the toggle. `subtle` isn't red while off, for use in `AgentComposer`.
      * @defaultValue 'default'
      */
     variant?: 'default' | 'outline' | 'subtle';

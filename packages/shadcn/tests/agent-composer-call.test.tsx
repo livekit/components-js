@@ -1,16 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConnectionState } from 'livekit-client';
+import { ConnectionState, LocalAudioTrack } from 'livekit-client';
 import {
   AgentComposer,
+  AgentComposerCall,
   AgentComposerField,
+  AgentComposerInput,
+  AgentComposerMicrophone,
   type AgentComposerProps,
 } from '@/components/agents-ui/agent-composer';
 
 const toggleMicrophoneMock = vi.fn();
 const startMock = vi.fn();
 const endMock = vi.fn();
+const requestPermissionsMock = vi.fn();
+const volumeMock = vi.fn<(track: unknown) => number[]>(() => [0, 0, 0]);
 let connectionState: ConnectionState;
 let microphoneEnabled: boolean;
 let hasSession: boolean;
@@ -23,7 +28,10 @@ vi.mock('@livekit/components-react', () => ({
   useMaybeSessionContext: () =>
     hasSession ? { connectionState, start: startMock, end: endMock } : undefined,
   useMaybeRoomContext: () => (hasSession ? {} : undefined),
-  useMediaDeviceSelect: () => ({ devices, activeDeviceId: 'a', setActiveMediaDevice: vi.fn() }),
+  useMediaDeviceSelect: (options: { requestPermissions: boolean }) => {
+    requestPermissionsMock(options.requestPermissions);
+    return { devices, activeDeviceId: 'a', setActiveMediaDevice: vi.fn() };
+  },
   useTrackToggle: () => ({
     enabled: microphoneEnabled,
     pending: false,
@@ -31,7 +39,7 @@ vi.mock('@livekit/components-react', () => ({
     toggle: toggleMicrophoneMock,
   }),
   useLocalParticipantPermissions: () => undefined,
-  useMultibandTrackVolume: () => [0, 0, 0],
+  useMultibandTrackVolume: (track: unknown) => volumeMock(track),
 }));
 
 const getCall = () => screen.getByRole('button', { name: /^(Start|End) call$/ });
@@ -79,6 +87,8 @@ describe('AgentComposer calls', () => {
 
       await user.click(button);
       expect(startMock).toHaveBeenCalledOnce();
+      // The session's default turns the microphone on
+      expect(startMock.mock.calls[0][0].tracks).toBeUndefined();
 
       connectionState = ConnectionState.Connected;
       rerender(<AgentComposer call />);
@@ -172,14 +182,63 @@ describe('AgentComposer calls', () => {
       expect(screen.getByRole('combobox', { name: 'Choose microphone' })).toBeInTheDocument();
     });
 
-    it('only shows the call button in red', () => {
+    it('can choose to start muted, without opening the microphone', async () => {
+      const user = userEvent.setup();
+      requestPermissionsMock.mockClear();
+      const composer = () => (
+        <AgentComposer call>
+          <AgentComposerInput />
+          <AgentComposerMicrophone showBeforeCall />
+          <AgentComposerCall />
+        </AgentComposer>
+      );
+      const { rerender } = render(composer());
+      expect(queryMicrophone()).toHaveAttribute('aria-pressed', 'true');
+      expect(getInput()).toHaveAttribute('placeholder', 'Message');
+
+      await user.click(queryMicrophone()!);
+      expect(queryMicrophone()).toHaveAttribute('aria-pressed', 'false');
+      expect(toggleMicrophoneMock).not.toHaveBeenCalled();
+      expect(requestPermissionsMock).not.toHaveBeenCalledWith(true);
+
+      await user.click(getCall());
+      expect(startMock.mock.calls[0][0].tracks).toEqual({ microphone: { enabled: false } });
+
+      // During the call it controls the real microphone
+      connectionState = ConnectionState.Connected;
+      rerender(composer());
+      await user.click(queryMicrophone()!);
+      expect(toggleMicrophoneMock).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it('is not red while muted', () => {
       connectionState = ConnectionState.Connected;
       render(<AgentComposer call />);
 
       expect(queryMicrophone()).toHaveAttribute('data-state', 'off');
       expect(queryMicrophone()!.className).not.toMatch(/off\S*(bg|text)-destructive/);
       expect(screen.getByRole('combobox').className).not.toMatch(/off\S*(bg|text)-destructive/);
-      expect(getCall().className).toContain('destructive');
+    });
+
+    it('shows live bars on the call button, which rest while muted', () => {
+      const track = Object.create(LocalAudioTrack.prototype);
+      const bars = (props: Partial<AgentComposerProps>) => (
+        <AgentComposer
+          onSend={vi.fn()}
+          onCallChange={vi.fn()}
+          onListeningChange={vi.fn()}
+          isInCall
+          microphoneTrack={track}
+          {...props}
+        />
+      );
+      const { rerender } = render(bars({ isListening: true }));
+      expect(getCall().querySelectorAll('[data-lk-index]')).toHaveLength(3);
+      expect(queryMicrophone()!.querySelector('[data-lk-index]')).toBeNull();
+      expect(volumeMock).toHaveBeenLastCalledWith(track);
+
+      rerender(bars({ isListening: false }));
+      expect(volumeMock).toHaveBeenLastCalledWith(undefined);
     });
 
     it('can end a call while the session reconnects', async () => {
@@ -231,11 +290,11 @@ describe('AgentComposer calls', () => {
       const { rerender } = renderCall({ onCallChange });
 
       await user.click(getCall());
-      expect(onCallChange).toHaveBeenLastCalledWith(true);
+      expect(onCallChange).toHaveBeenLastCalledWith(true, { microphone: true });
 
       rerender(<AgentComposer onSend={vi.fn()} onCallChange={onCallChange} isInCall />);
       await user.click(getCall());
-      expect(onCallChange).toHaveBeenLastCalledWith(false);
+      expect(onCallChange).toHaveBeenLastCalledWith(false, { microphone: true });
       expect(startMock).not.toHaveBeenCalled();
       expect(endMock).not.toHaveBeenCalled();
     });

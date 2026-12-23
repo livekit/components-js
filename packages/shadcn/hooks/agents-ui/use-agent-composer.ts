@@ -161,8 +161,14 @@ export interface AgentComposerIcons {
   microphoneError: ReactNode;
   /** The call button before a call. */
   startCall: ReactNode;
-  /** The call button during a call. */
-  endCall: ReactNode;
+  /** The call button during a call. Replaces the live bars. */
+  endCall?: ReactNode;
+}
+
+/** What was chosen before a call starts. */
+export interface AgentComposerCallOptions {
+  /** Whether to start with the microphone on. `false` if it was muted before the call. */
+  microphone: boolean;
 }
 
 /** The call that `AgentComposer`'s call button starts and ends. */
@@ -170,7 +176,7 @@ export interface AgentComposerCallState {
   /** Whether a call is on, muted or not. */
   isInCall?: boolean;
   /** Called with `true` to start a call and `false` to end it. */
-  onCallChange?: (isInCall: boolean) => void;
+  onCallChange?: (isInCall: boolean, options: AgentComposerCallOptions) => void;
   /** Whether a call is starting. */
   isCallPending?: boolean;
   /** Why the call couldn't start. The call button shows it until a call is on. */
@@ -192,6 +198,9 @@ export interface AgentComposerContextValue extends UseAgentComposerReturn, Agent
   onMicrophoneListError?: (error: Error) => void;
   /** Whether a call can't start. The composer can be disabled only because there's no call yet. */
   callDisabled?: boolean;
+  /** Whether the next call starts with the microphone on. */
+  startsWithMicrophone?: boolean;
+  onStartsWithMicrophoneChange?: (startsWithMicrophone: boolean) => void;
 }
 
 export const AgentComposerContext = createContext<AgentComposerContextValue | null>(null);

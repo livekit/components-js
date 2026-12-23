@@ -525,7 +525,8 @@ export function AgentControlBar({
     >
       <span
         className={cn(
-          'sr-only uppercase',
+          'sr-only',
+          !isAlwaysChat && 'uppercase',
           // Your own controls need the room for longer
           actions ? '@md/agent-control-bar:not-sr-only' : '@sm/agent-control-bar:not-sr-only',
         )}

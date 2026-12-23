@@ -196,6 +196,9 @@ describe('AgentIconToggle', () => {
     expect(onPressedChange).not.toHaveBeenCalled();
     expect(screen.getByRole('button')).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
+    // A press closes a tooltip that's already open, so hover again to see it
+    await user.unhover(screen.getByRole('button'));
+    await user.hover(screen.getByRole('button'));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
   });
 

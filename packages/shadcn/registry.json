@@ -78,14 +78,10 @@
       "name": "agent-composer",
       "type": "registry:component",
       "title": "Agent Composer",
-      "description": "A text input for sending chat messages to an agent, with microphone and send buttons, composable parts, and a headless hook.",
+      "description": "A text input for sending chat messages to an agent, with a send button, composable parts, and a headless hook.",
       "files": [
         {
           "path": "components/agents-ui/agent-composer.tsx",
-          "type": "registry:component"
-        },
-        {
-          "path": "components/agents-ui/agent-composer-microphone.tsx",
           "type": "registry:component"
         },
         {
@@ -99,18 +95,13 @@
         "lucide-react",
         "radix-ui"
       ],
-      "registryDependencies": [
-        "utils",
-        "button",
-        "@agents-ui/agent-audio-visualizer-bar",
-        "@agents-ui/agent-icon-toggle"
-      ]
+      "registryDependencies": ["utils", "button"]
     },
     {
       "name": "agent-control-bar",
       "type": "registry:component",
       "title": "Agent Control Bar",
-      "description": "A control bar for managing media tracks (microphone, camera, screen share), disconnecting the agent session, and opening the chat input, with appropriate icons and loading states.",
+      "description": "A control bar for managing media tracks (microphone, camera, screen share), starting and ending the agent session, and chatting, with appropriate icons and loading states.",
       "files": [
         {
           "path": "components/agents-ui/agent-control-bar.tsx",

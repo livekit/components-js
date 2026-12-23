@@ -6,7 +6,10 @@ import { type TokenSourceConfigurable, type TokenSourceFixed } from 'livekit-cli
 
 import { type AgentControlBarControls } from '@/components/agents-ui/agent-control-bar';
 import { AgentSessionProvider } from '@/components/agents-ui/agent-session-provider';
-import type { AudioVisualizerConfig } from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
+import type {
+  AgentSessionViewLabels,
+  AudioVisualizerConfig,
+} from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
 import { PopupView } from './popup-view';
 import { Trigger } from './trigger';
 
@@ -68,6 +71,8 @@ export interface AgentPopupProps {
    * @default { type: 'bar', size: 'lg' }
    */
   audioVisualizer?: AudioVisualizerConfig;
+  /** Text for when the agent listens or thinks, for screen readers and the open transcript. */
+  labels?: Partial<AgentSessionViewLabels>;
 }
 
 export function AgentPopup_01({
@@ -83,6 +88,7 @@ export function AgentPopup_01({
     type: 'bar',
     size: 'lg',
   },
+  labels,
 }: AgentPopupProps) {
   const session = useSession(tokenSource);
   const [popupOpen, setPopupOpen] = useState(false);
@@ -151,6 +157,7 @@ export function AgentPopup_01({
           isPreConnectBufferEnabled={isPreConnectBufferEnabled}
           preConnectMessage={preConnectMessage}
           audioVisualizer={audioVisualizer}
+          labels={labels}
           controls={finalControls}
           onDisconnect={handleToggle}
         />

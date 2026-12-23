@@ -1,8 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, type MotionProps, motion } from 'motion/react';
-import { useAgent, useSessionContext, useSessionMessages } from '@livekit/components-react';
+import {
+  type AgentState,
+  useAgent,
+  useSessionContext,
+  useSessionMessages,
+} from '@livekit/components-react';
 import { AgentChatTranscript } from '@/components/agents-ui/agent-chat-transcript';
 import {
   AgentControlBar,
@@ -125,6 +130,66 @@ export function Fade({ top = false, bottom = false, className }: FadeProps) {
   );
 }
 
+/**
+ * What screen readers hear when the agent's state changes. Pass any of these to
+ * `AgentSessionView_01`'s `labels` to translate or reword them.
+ */
+export interface AgentSessionViewLabels {
+  /** When the agent starts listening. */
+  listening: string;
+  /**
+   * When the agent has been thinking for a second. The open transcript shows it at once instead,
+   * and has its own default, "Thinking...".
+   */
+  thinking: string;
+}
+
+export const defaultAgentSessionViewLabels: AgentSessionViewLabels = {
+  listening: 'Agent is listening',
+  thinking: 'Agent is thinking',
+};
+
+/** How long the agent must think before it's announced, so a short pause before a reply isn't. */
+const ANNOUNCE_THINKING_MS = 1000;
+
+interface AgentStateStatusProps {
+  state: AgentState;
+  /** Whether the transcript is open, which announces "thinking" itself. */
+  isChatOpen: boolean;
+  labels?: Partial<AgentSessionViewLabels>;
+}
+
+/**
+ * Tells screen readers what the visualizer shows. It's empty while the agent speaks: the voice says
+ * that already, and emptying it lets the next "listening" be announced again.
+ */
+function AgentStateStatus({ state, isChatOpen, labels }: AgentStateStatusProps) {
+  // Set after mount, so the empty region exists before its first text
+  const [announcedState, setAnnouncedState] = useState<AgentState>();
+
+  useEffect(() => {
+    if (state !== 'thinking') {
+      setAnnouncedState(state);
+      return;
+    }
+    const timer = setTimeout(() => setAnnouncedState(state), ANNOUNCE_THINKING_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  let text = '';
+  if (announcedState === 'listening') {
+    text = labels?.listening ?? defaultAgentSessionViewLabels.listening;
+  } else if (announcedState === 'thinking' && !isChatOpen) {
+    text = labels?.thinking ?? defaultAgentSessionViewLabels.thinking;
+  }
+
+  return (
+    <span role="status" className="sr-only">
+      {text}
+    </span>
+  );
+}
+
 export interface AgentSessionView_01Props {
   /**
    * Theme mode forwarded to the aura visualizer (`audioVisualizer.type === 'aura'`) so
@@ -163,6 +228,8 @@ export interface AgentSessionView_01Props {
    * @default { type: 'bar' }
    */
   audioVisualizer?: AudioVisualizerConfig;
+  /** Text for when the agent listens or thinks, for screen readers and the open transcript. */
+  labels?: Partial<AgentSessionViewLabels>;
   /** Optional class name merged onto the outer `<section>` container. */
   className?: string;
   /** Called when the user clicks the leave control, in addition to ending the session. */
@@ -175,6 +242,7 @@ export function AgentSessionView_01({
   isPreConnectBufferEnabled = true,
   audioVisualizer = { type: 'bar' },
   themeMode,
+  labels,
   onDisconnect,
   ref,
   className,
@@ -199,6 +267,7 @@ export function AgentSessionView_01({
       )}
       {...props}
     >
+      <AgentStateStatus state={agentState} isChatOpen={isChatOpen} labels={labels} />
       <Fade top className="absolute inset-x-4 top-0 z-10 h-40" />
       {/* transcript */}
       <AnimatePresence>
@@ -210,6 +279,7 @@ export function AgentSessionView_01({
             <AgentChatTranscript
               agentState={agentState}
               messages={messages}
+              labels={{ thinking: labels?.thinking }}
               className="mx-auto max-w-2xl **:data-[slot=message-scroller-content]:p-4 **:data-[slot=message-scroller-content]:pt-40! @md/agent-session-block:**:data-[slot=message-scroller-content]:p-6"
             />
           </motion.div>

@@ -101,7 +101,7 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
     >
       <AgentComposerField>
         <AgentComposerInput ref={inputRef} placeholder="Type something..." />
-        <AgentComposerSubmit />
+        <AgentComposerSubmit className="disabled:text-secondary-foreground disabled:opacity-50" />
       </AgentComposerField>
     </AgentComposer>
   );
@@ -110,7 +110,8 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
 type Variant = 'default' | 'outline' | 'livekit';
 
 interface DeviceControlsProps {
-  variant: Variant;
+  /** `soft` is the one style of `chatMode="always"`. */
+  variant: Variant | 'soft';
   inputControls: UseInputControlsReturn;
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
@@ -129,13 +130,14 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
+  const toggleVariant = variant === 'livekit' ? 'default' : variant;
 
   return (
     <>
       {/* Toggle Microphone */}
       {visible.microphone && (
         <AgentTrackControl
-          variant={variant === 'outline' ? 'outline' : 'default'}
+          variant={toggleVariant}
           kind="audioinput"
           aria-label="Toggle microphone"
           source={Track.Source.Microphone}
@@ -158,7 +160,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
       {/* Toggle Camera */}
       {visible.camera && (
         <AgentTrackControl
-          variant={variant === 'outline' ? 'outline' : 'default'}
+          variant={toggleVariant}
           kind="videoinput"
           aria-label="Toggle camera"
           source={Track.Source.Camera}
@@ -180,7 +182,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
       {/* Toggle Screen Share */}
       {visible.screenShare && (
         <AgentTrackToggle
-          variant={variant === 'outline' ? 'outline' : 'default'}
+          variant={toggleVariant}
           aria-label="Toggle screen share"
           source={Track.Source.ScreenShare}
           pressed={screenShareToggle.enabled}
@@ -195,7 +197,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
 
 const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
 
-interface AlwaysChatLayoutProps extends DeviceControlsProps {
+interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
   isConnected: boolean;
   canStart: boolean;
   onSend?: (message: string) => void | Promise<void>;
@@ -211,7 +213,6 @@ interface AlwaysChatLayoutProps extends DeviceControlsProps {
  * bar the call button moves down to the controls row, so the text keeps its width.
  */
 function AlwaysChatLayout({
-  variant,
   inputControls,
   visible,
   isConnected,
@@ -251,13 +252,13 @@ function AlwaysChatLayout({
       : undefined;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-2">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
       {/* `contents` puts the form's parts on this grid, with the controls outside the form */}
       <AgentComposer
         // Switching between the session's chat and `onSend` would remount it, so pick once
         onSend={onSend}
         onError={console.error}
-        className={cn('contents', variant === 'livekit' && '[&_button]:rounded-full')}
+        className="contents"
       >
         <AgentComposerInput
           placeholder="Type something..."
@@ -270,7 +271,6 @@ function AlwaysChatLayout({
         {showStart && (
           <AgentIconToggle
             ref={startRef}
-            variant={variant === 'outline' ? 'outline' : 'default'}
             icon={<AudioLinesIcon />}
             tooltip="Start call"
             aria-label="Start call"
@@ -279,7 +279,15 @@ function AlwaysChatLayout({
             pending={call.pending}
             error={startError}
             onPressedChange={call.start}
-            className="text-muted-foreground hover:bg-accent hover:text-foreground col-start-3 row-start-2 mt-2 size-9 min-w-9 p-0 @2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0"
+            className={agentTrackToggleVariants({
+              variant: 'soft',
+              className: cn(
+                // An action, so not dimmed like a device that's off
+                'data-[state=off]:text-foreground',
+                'col-start-3 row-start-2 mt-2',
+                '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
+              ),
+            })}
           />
         )}
         <AgentComposerSubmit className="col-start-3 row-start-1" />
@@ -309,7 +317,7 @@ function AlwaysChatLayout({
         >
           {isConnected && (
             <DeviceControls
-              variant={variant}
+              variant="soft"
               inputControls={{
                 ...inputControls,
                 microphoneError: inputControls.microphoneError ?? call.microphoneError,
@@ -369,7 +377,7 @@ export interface AgentControlBarControls {
 
 export interface AgentControlBarProps extends UseInputControlsProps {
   /**
-   * The visual style of the control bar.
+   * The visual style of the control bar. `chatMode="always"` has one style, so it ignores this.
    *
    * @default 'default'
    */
@@ -504,6 +512,7 @@ export function AgentControlBar({
   };
 
   const isAlwaysChat = chatMode === 'always';
+  const isLivekit = variant === 'livekit' && !isAlwaysChat;
   const isEmpty = Object.values(visibleControls).every((value) => !value);
 
   if (isEmpty && !isAlwaysChat && !actions) {
@@ -517,10 +526,12 @@ export function AgentControlBar({
       onClick={onDisconnect}
       disabled={!isConnected}
       className={cn(
+        (isAlwaysChat || isLivekit) &&
+          'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20',
         // As wide as the send button while its text is hidden
         isAlwaysChat && 'has-[>svg]:px-2.5',
-        variant === 'livekit' &&
-          'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
+        isLivekit &&
+          'focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
       )}
     >
       <span
@@ -549,7 +560,7 @@ export function AgentControlBar({
       aria-label="Voice assistant controls"
       className={cn(
         '@container/agent-control-bar bg-background border-input/50 dark:border-muted flex flex-col border p-3 drop-shadow-md/3',
-        variant === 'livekit' ? 'rounded-[31px]' : 'rounded-lg',
+        isLivekit ? 'rounded-[31px]' : 'rounded-lg',
         isAlwaysChat && [
           'transition-[color,box-shadow]',
           'has-[[data-slot=agent-composer-input]:focus-visible]:border-ring',
@@ -562,7 +573,6 @@ export function AgentControlBar({
     >
       {isAlwaysChat ? (
         <AlwaysChatLayout
-          variant={variant}
           inputControls={inputControls}
           visible={visibleControls}
           isConnected={isConnected}

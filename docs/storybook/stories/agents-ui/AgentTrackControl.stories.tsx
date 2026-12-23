@@ -25,7 +25,7 @@ export default {
   },
   argTypes: {
     variant: {
-      options: ['default', 'outline'],
+      options: ['default', 'outline', 'soft'],
       control: { type: 'select' },
     },
     source: {

@@ -227,6 +227,18 @@ describe('AgentControlBar with chatMode="always"', () => {
     expect(queryEnd()).not.toBeInTheDocument();
   });
 
+  it('has one style, whatever the variant', () => {
+    connectionState = ConnectionState.Connected;
+    const { container, rerender } = render(<AgentControlBar chatMode="always" />);
+    const classes = () => [...container.querySelectorAll('*')].map((e) => e.getAttribute('class'));
+    const before = classes();
+    // Red is for errors and End call, not for a device that's off
+    expect(queryMicrophone()!.className).not.toContain('text-destructive');
+
+    rerender(<AgentControlBar chatMode="always" variant="livekit" />);
+    expect(classes()).toEqual(before);
+  });
+
   it('shows your own controls in the toggle layout too', () => {
     render(<AgentControlBar actions={<button>Model</button>} />);
 

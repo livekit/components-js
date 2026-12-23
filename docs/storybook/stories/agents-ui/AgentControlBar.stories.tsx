@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Decorator, StoryObj } from '@storybook/react-vite';
 import { SessionProvider, type UseSessionReturn, useSession } from '@livekit/components-react';
 import { ConnectionState, TokenSource } from 'livekit-client';
-import { ChevronDownIcon } from 'lucide-react';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 
@@ -136,22 +135,17 @@ const MockCallProvider: Decorator = (Story) => {
   );
 };
 
-/** A stand-in for your own control. It shrinks to its icon on a narrow bar. */
-function ModelSelector() {
+/** A stand-in for your own controls, dashed to set it apart from the kit's. */
+function YourActions() {
   return (
-    <button
-      type="button"
-      aria-label="Model"
-      className="text-muted-foreground hover:bg-accent hover:text-foreground flex h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm"
-    >
-      <span className="hidden truncate @sm/agent-control-bar:inline">Model name</span>
-      <ChevronDownIcon className="size-4 shrink-0" />
-    </button>
+    <div className="text-muted-foreground flex h-9 items-center rounded-md border-muted-foreground/60 border border-dashed px-2 text-xs whitespace-nowrap">
+      <span className="@sm/agent-control-bar:hidden">Yours</span>
+      <span className="hidden @sm/agent-control-bar:inline">Your actions</span>
+    </div>
   );
 }
 
 const ALWAYS_CHAT_ARGS: Partial<AgentControlBarProps> = {
-  variant: 'default',
   chatMode: 'always',
   controls: { microphone: true, camera: true, screenShare: true },
   onSend: () => new Promise((resolve) => setTimeout(resolve, 800)),
@@ -167,16 +161,19 @@ export const AlwaysChat: StoryObj<AgentControlBarProps> = {
   render: (args) => <AgentControlBar {...args} className="w-[min(32rem,calc(100vw-2rem))]" />,
 };
 
-/** With your own control in the controls row, which is there before a call too. */
+/**
+ * With your own controls in the controls row, such as a model selector. The dashed box marks where
+ * they go, and the row is there before a call too.
+ */
 export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
-  args: { ...ALWAYS_CHAT_ARGS, actions: <ModelSelector /> },
+  args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
 };
 
 /** The same bar at several widths. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
-  args: { ...ALWAYS_CHAT_ARGS, actions: <ModelSelector /> },
+  args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
   render: ({ actions, ...args }) => (
     <div className="flex flex-col gap-4">
       {[260, 343, 400, 512].map((width) => (

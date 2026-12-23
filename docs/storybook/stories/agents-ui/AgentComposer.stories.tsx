@@ -8,7 +8,6 @@ import {
 } from '@livekit/components-react';
 import { Participant, Room } from 'livekit-client';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
-import { SmilePlusIcon } from 'lucide-react';
 import {
   AgentChatTranscript,
   AgentComposer,
@@ -158,14 +157,10 @@ export const WithButton: StoryObj<Args> = {
   render: (args: Args) => (
     <MockChat {...args}>
       <AgentComposerField className="border-input rounded-lg border p-2">
-        {/* A stand-in for your own button */}
-        <button
-          type="button"
-          aria-label="Add emoji"
-          className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-9 shrink-0 items-center justify-center rounded-md [&_svg]:size-4"
-        >
-          <SmilePlusIcon />
-        </button>
+        {/* A stand-in for your own button, dashed to set it apart from the kit's */}
+        <div className="text-muted-foreground flex h-9 shrink-0 items-center rounded-md border-muted-foreground/60 border border-dashed px-2 text-xs">
+          Your button
+        </div>
         <AgentComposerInput placeholder={args.placeholder} />
         <AgentComposerSubmit />
       </AgentComposerField>

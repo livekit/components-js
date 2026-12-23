@@ -11,3 +11,5 @@
 - `actions` adds your own controls to the row with the call controls, such as a model selector.
 - `onStartCall` replaces how a call starts, and `onCallError` reports when it can't.
   `controls.start` hides the start button.
+- `AgentTrackControl` and `AgentTrackToggle` have a `soft` variant, gray whether the device is on or
+  off. `chatMode="always"` always uses it, and ignores `variant`.

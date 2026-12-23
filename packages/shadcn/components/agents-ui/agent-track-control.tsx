@@ -55,6 +55,13 @@ const selectVariants = cva(
           'dark:peer-data-[state=on]/track:bg-accent',
           'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
         ],
+        soft: [
+          'border-none text-muted-foreground hover:text-foreground',
+          'bg-secondary hover:bg-foreground/10 dark:bg-secondary dark:hover:bg-foreground/10',
+          'peer-data-[state=on]/track:bg-secondary',
+          'peer-data-[state=off]/track:text-muted-foreground',
+          'peer-data-[state=off]/track:focus-visible:border-ring peer-data-[state=off]/track:focus-visible:ring-ring/50',
+        ],
       },
       size: {
         default: 'w-[180px]',
@@ -93,7 +100,7 @@ type TrackDeviceSelectProps = React.ComponentProps<typeof SelectTrigger> &
      * The variant of the select.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | null;
+    variant?: 'default' | 'outline' | 'soft' | null;
     /**
      * Whether to request permissions for the media device.
      */
@@ -174,7 +181,12 @@ function TrackDeviceSelect({
 /**
  * Props for the AgentTrackControl component.
  */
-export type AgentTrackControlProps = VariantProps<typeof toggleVariants> & {
+export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, 'variant'> & {
+  /**
+   * The variant of the control. `soft` is gray whether the track is on or off.
+   * @defaultValue 'default'
+   */
+  variant?: 'default' | 'outline' | 'soft' | null;
   /**
    * The type of media device (audioinput or videoinput).
    */
@@ -328,7 +340,10 @@ export function AgentTrackControl({
             <span
               className={cn([
                 'h-full min-h-0.5 w-0.5 origin-center',
-                'group-data-[state=on]/track:bg-foreground group-data-[state=off]/track:bg-destructive',
+                'group-data-[state=on]/track:bg-foreground',
+                variant === 'soft'
+                  ? 'group-data-[state=off]/track:bg-muted-foreground'
+                  : 'group-data-[state=off]/track:bg-destructive',
                 'data-lk-muted:bg-muted',
               ])}
             />
@@ -347,7 +362,7 @@ export function AgentTrackControl({
           className={cn([
             'relative',
             'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
-            !resolvedPressed && 'before:bg-destructive/20',
+            !resolvedPressed && variant !== 'soft' && 'before:bg-destructive/20',
           ])}
         />
       )}

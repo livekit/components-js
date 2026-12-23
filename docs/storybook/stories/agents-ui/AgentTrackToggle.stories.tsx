@@ -29,7 +29,7 @@ export default {
       control: { type: 'radio' },
     },
     variant: {
-      options: ['default', 'outline'],
+      options: ['default', 'outline', 'soft'],
     },
     source: {
       options: ['microphone', 'camera', 'screen_share'],

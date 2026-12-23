@@ -1,8 +1,7 @@
 import * as React from 'react';
-import { Decorator, StoryObj } from '@storybook/react-vite';
-import { SessionProvider, type UseSessionReturn, useSession } from '@livekit/components-react';
-import { ConnectionState, TokenSource } from 'livekit-client';
+import { StoryObj } from '@storybook/react-vite';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
+import { MockCallProvider } from '../../.storybook/lk-decorators/MockCallProvider';
 import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 
 interface Args {
@@ -108,31 +107,6 @@ export const NoControls: StoryObj<AgentControlBarProps> = {
       </>
     );
   },
-};
-
-/** A session that pretends to connect, so a call starts and ends without a server or an agent. */
-const MockCallProvider: Decorator = (Story) => {
-  const session = useSession(
-    React.useMemo(() => TokenSource.literal({ serverUrl: '', participantToken: '' }), []),
-  );
-  const [connectionState, setConnectionState] = React.useState(ConnectionState.Disconnected);
-  const mockSession = {
-    ...session,
-    connectionState,
-    isConnected: connectionState === ConnectionState.Connected,
-    start: async () => {
-      setConnectionState(ConnectionState.Connecting);
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      setConnectionState(ConnectionState.Connected);
-    },
-    end: async () => setConnectionState(ConnectionState.Disconnected),
-  } as UseSessionReturn;
-
-  return (
-    <SessionProvider session={mockSession}>
-      <Story />
-    </SessionProvider>
-  );
 };
 
 /** A stand-in for your own controls, dashed to set it apart from the kit's. */

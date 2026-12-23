@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { AudioLinesIcon, MessageSquareTextIcon, SquareIcon } from 'lucide-react';
+import { MessageSquareTextIcon, SquareIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
+import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
 import {
   AgentComposer,
   AgentComposerField,
@@ -19,15 +20,14 @@ import {
   AgentTrackToggle,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
-import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
+import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
 import {
   useInputControls,
   usePublishPermissions,
-  useStartCall,
-  type StartCallOptions,
   type UseInputControlsProps,
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
+import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
 
 const LK_TOGGLE_VARIANT_1 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
@@ -196,8 +196,6 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
   );
 }
 
-const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
-
 interface DeviceChoices {
   microphone: boolean;
   camera: boolean;
@@ -279,16 +277,6 @@ function AlwaysChatLayout({
   endCall,
 }: AlwaysChatLayoutProps) {
   const [choices, setChoices] = useState<DeviceChoices>({ microphone: true, camera: false });
-  const call = useStartCall({
-    onStartCall,
-    onCallError,
-    onDeviceError,
-    isConnected,
-    tracks: showControlsBeforeCall
-      ? { microphone: { enabled: choices.microphone, publishOptions: { preConnectBuffer: true } } }
-      : undefined,
-  });
-
   // The camera waits until the call is on, so an error is clearly the camera's, not the
   // microphone's. The microphone only needs a change made while the call was connecting.
   const startedWithMicrophone = useRef(true);
@@ -312,11 +300,16 @@ function AlwaysChatLayout({
     }
   });
 
-  const { clearMicrophoneError } = call;
+  // A call can go on without the microphone, whose button then shows why it didn't start
+  const [startMicrophoneError, setStartMicrophoneError] = useState<Error>();
   const microphoneEnabled = inputControls.microphoneToggle.enabled;
   useEffect(() => {
-    if (microphoneEnabled) clearMicrophoneError();
-  }, [microphoneEnabled, clearMicrophoneError]);
+    if (microphoneEnabled) setStartMicrophoneError(undefined);
+  }, [microphoneEnabled]);
+  useEffect(() => {
+    if (!isConnected) return;
+    return () => setStartMicrophoneError(undefined);
+  }, [isConnected]);
 
   const startRef = useRef<HTMLButtonElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -332,11 +325,6 @@ function AlwaysChatLayout({
 
   const showStart = canStart && !isConnected;
   const hasControls = isConnected || showControlsBeforeCall || actions != null;
-  const startError = call.microphoneError
-    ? describeMediaError('Microphone', call.microphoneError)
-    : call.callError != null
-      ? START_CALL_FAILED
-      : undefined;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
@@ -355,29 +343,39 @@ function AlwaysChatLayout({
             showStart ? 'col-span-2 @2xs/agent-control-bar:col-span-1' : 'col-span-2',
           )}
         />
-        {showStart && (
-          <AgentIconToggle
+        {canStart && (
+          <AgentCallButton
             ref={startRef}
-            icon={<AudioLinesIcon />}
-            tooltip="Start call"
-            aria-label="Start call"
-            // Its name says what a press does, so it's a plain button to screen readers
-            aria-pressed={undefined}
-            pending={call.pending}
-            error={startError}
-            onPressedChange={() => {
+            variant="ghost"
+            size="icon"
+            connectingLabel="Start call"
+            isConnected={isConnected}
+            tracks={
+              showControlsBeforeCall
+                ? {
+                    microphone: {
+                      enabled: choices.microphone,
+                      publishOptions: { preConnectBuffer: true },
+                    },
+                  }
+                : undefined
+            }
+            onClick={() => {
               startedWithMicrophone.current = !showControlsBeforeCall || choices.microphone;
-              call.start();
+              setStartMicrophoneError(undefined);
             }}
-            className={agentTrackToggleVariants({
-              variant: 'ghost',
-              className: cn(
-                // An action, so not dimmed like a device that's off
-                'data-[state=off]:text-foreground',
-                'col-start-3 row-start-2 mt-2',
-                '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
-              ),
-            })}
+            onStartCall={onStartCall}
+            onCallError={onCallError}
+            onDeviceError={(deviceError) => {
+              setStartMicrophoneError(deviceError.error);
+              onDeviceError?.(deviceError);
+            }}
+            className={cn(
+              // The same hover as the device buttons, in dark mode too
+              'text-foreground hover:text-foreground dark:hover:bg-accent',
+              'col-start-3 row-start-2 mt-2',
+              '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
+            )}
           />
         )}
         <AgentComposerSubmit className="col-start-3 row-start-1 disabled:bg-transparent" />
@@ -413,7 +411,7 @@ function AlwaysChatLayout({
               variant="ghost"
               inputControls={{
                 ...inputControls,
-                microphoneError: inputControls.microphoneError ?? call.microphoneError,
+                microphoneError: inputControls.microphoneError ?? startMicrophoneError,
               }}
               visible={visible}
             />

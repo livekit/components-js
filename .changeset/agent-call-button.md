@@ -11,5 +11,7 @@ Add `AgentCallButton`, a button that starts a call, with a `useAgentCallButton` 
 - It starts the session by default. `onStartCall` replaces that, such as to create a conversation
   first.
 - `tracks` sets the devices a call starts with, such as to start muted. `onStartCall` gets them too.
+- `showError={false}` turns off its error tooltip and badge, to show your own message with
+  `onCallError` and `onDeviceError`.
 
 `AgentControlBar` uses it as the start button of `chatMode="always"`.

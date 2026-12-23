@@ -39,6 +39,7 @@ export default {
     children: { control: { type: 'text' } },
     connectingLabel: { control: { type: 'text' } },
     disabled: { control: { type: 'boolean' } },
+    showError: { control: { type: 'boolean' } },
     onCallError: { action: 'onCallError' },
     onDeviceError: { action: 'onDeviceError' },
   },
@@ -74,6 +75,37 @@ export const MicrophoneBlocked: StoryObj<AgentCallButtonProps> = {
   args: {
     size: 'icon',
     onStartCall: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')),
+  },
+};
+
+/** A button on its own, such as on a website, with its error in the page instead of a tooltip. Every
+ * call fails to start. */
+export const InlineError: StoryObj<AgentCallButtonProps> = {
+  args: {
+    size: 'lg',
+    variant: 'default',
+    children: 'Start a chat',
+    showError: false,
+    onStartCall: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      throw new Error('No token');
+    },
+  },
+  render: function InlineErrorStory(args) {
+    const [message, setMessage] = React.useState<string>();
+    return (
+      <div className="flex flex-col items-center gap-2">
+        <AgentCallButton
+          {...args}
+          onClick={() => setMessage(undefined)}
+          onCallError={() => setMessage("We couldn't connect you. Try again.")}
+          onDeviceError={() => setMessage('Allow your microphone to start a chat.')}
+        />
+        <p role="alert" className="text-destructive min-h-5 text-sm">
+          {message}
+        </p>
+      </div>
+    );
   },
 };
 

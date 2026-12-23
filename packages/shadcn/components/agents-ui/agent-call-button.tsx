@@ -57,6 +57,12 @@ export interface AgentCallButtonProps
    * @defaultValue 'Connecting'
    */
   connectingLabel?: ReactNode;
+  /**
+   * Whether the button says what went wrong, with a tooltip and a badge. Turn it off to show your own
+   * message with `onCallError` and `onDeviceError`.
+   * @defaultValue true
+   */
+  showError?: boolean;
 }
 
 /**
@@ -85,6 +91,7 @@ export function AgentCallButton({
   icon = <AudioLinesIcon />,
   children = 'Start call',
   connectingLabel = 'Connecting',
+  showError = true,
   isConnected,
   onStartCall,
   tracks,
@@ -107,6 +114,7 @@ export function AgentCallButton({
   const isIconOnly = size?.startsWith('icon');
   const label = isConnecting ? connectingLabel : children;
   const callFailed = callError != null ? START_CALL_FAILED : undefined;
+  const error = describeMediaError('Microphone', microphoneError) ?? callFailed;
 
   return (
     <AgentIconToggle
@@ -114,7 +122,7 @@ export function AgentCallButton({
       icon={icon}
       tooltip={isIconOnly ? label : undefined}
       pending={isConnecting}
-      error={describeMediaError('Microphone', microphoneError) ?? callFailed}
+      error={showError ? error : undefined}
       // Its name says what a press does, so it's a plain button to screen readers
       aria-pressed={undefined}
       onClick={isConnecting ? undefined : onClick}

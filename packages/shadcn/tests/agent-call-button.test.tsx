@@ -133,6 +133,26 @@ describe('AgentCallButton', () => {
     expect(onCallError).not.toHaveBeenCalled();
   });
 
+  it.each([new Error('No token'), new DOMException('Denied', 'NotAllowedError')])(
+    'leaves the error to the app without showError: %s',
+    async (error) => {
+      const user = userEvent.setup();
+      const onError = vi.fn();
+      startMock.mockRejectedValueOnce(error);
+      render(<AgentCallButton showError={false} onCallError={onError} onDeviceError={onError} />);
+
+      await user.click(getButton());
+
+      await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+      expect(getButton()).not.toHaveAttribute('data-error');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+      await user.click(getButton());
+      expect(startMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('renders nothing during a call', () => {
     connectionState = ConnectionState.Connected;
     const { container, rerender } = render(<AgentCallButton />);

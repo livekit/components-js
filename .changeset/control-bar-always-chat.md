@@ -15,3 +15,4 @@
   `controls.start` hides the start button.
 - `AgentTrackControl` and `AgentTrackToggle` have a `soft` variant, gray whether the device is on or
   off. `chatMode="always"` always uses it, and ignores `variant`.
+- The End call button's text is in sentence case, in both chat modes.

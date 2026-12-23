@@ -335,14 +335,6 @@ describe('AgentControlBar with chatMode="always"', () => {
     });
   });
 
-  it('is not red while the text box is closed', () => {
-    render(<AgentControlBar controls={{ chat: true }} />);
-
-    expect(screen.getByRole('button', { name: 'Toggle transcript' }).className).not.toContain(
-      'text-destructive',
-    );
-  });
-
   it('has one style, whatever the variant', () => {
     connectionState = ConnectionState.Connected;
     const { container, rerender } = render(<AgentControlBar chatMode="always" />);

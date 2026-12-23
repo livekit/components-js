@@ -23,6 +23,18 @@ describe('AgentDisconnectButton', () => {
     } as any);
   });
 
+  it('does not submit the form it is in', async () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <AgentDisconnectButton />
+      </form>,
+    );
+    await userEvent.click(screen.getByRole('button'));
+    expect(mockEnd).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   describe('Rendering', () => {
     it('renders with default props', () => {
       render(<AgentDisconnectButton />);

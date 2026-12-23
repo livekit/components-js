@@ -11,11 +11,13 @@ import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessio
 import {
   AgentChatTranscript,
   AgentComposer,
+  AgentComposerAttachments,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerSubmit,
   AgentComposerProps,
 } from '@livekit/agents-ui';
+import { YourAttachButton } from './YourAttachButton';
 
 interface Args extends AgentComposerProps {
   placeholder: string;
@@ -114,6 +116,7 @@ export default {
   subcomponents: {
     AgentComposerField,
     AgentComposerInput,
+    AgentComposerAttachments,
     AgentComposerSubmit,
   },
   render: (args: Args) => <MockChat {...args} />,
@@ -158,9 +161,23 @@ export const Disabled: StoryObj<Args> = {
   },
 };
 
-/** An attach button. Files show above the text until they're sent, and can go without text. */
+/**
+ * Your own attach button, dashed to set it apart from the kit's. The kit shows the files above the
+ * text until they're sent, and they can go without text.
+ */
 export const WithAttachments: StoryObj<Args> = {
-  args: { acceptAttachments: true },
+  render: (args: Args) => (
+    <MockChat {...args}>
+      <div className="border-input flex flex-col gap-2 rounded-lg border p-2">
+        <AgentComposerAttachments />
+        <AgentComposerField>
+          <YourAttachButton />
+          <AgentComposerInput placeholder={args.placeholder} />
+          <AgentComposerSubmit />
+        </AgentComposerField>
+      </div>
+    </MockChat>
+  ),
 };
 
 /** Custom parts: your own button in the text row, for something that changes the message. */

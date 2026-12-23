@@ -339,7 +339,7 @@ describe('AgentComposer', () => {
       expect(getMicrophone()).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it("plays the agent's audio only during a call with pauseAgentAudio", () => {
+    it("plays the agent's audio only while the microphone is on with pauseAgentAudio", () => {
       const setEnabled = vi.fn();
       agentAudio = Object.assign(Object.create(RemoteTrackPublication.prototype), { setEnabled });
       const { rerender, unmount } = render(<AgentComposer pauseAgentAudio />);

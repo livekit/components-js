@@ -89,6 +89,10 @@
           "type": "registry:component"
         },
         {
+          "path": "components/agents-ui/agent-composer-call.tsx",
+          "type": "registry:component"
+        },
+        {
           "path": "hooks/agents-ui/use-agent-composer.ts",
           "type": "registry:hook"
         }
@@ -103,7 +107,9 @@
         "utils",
         "button",
         "@agents-ui/agent-audio-visualizer-bar",
-        "@agents-ui/agent-icon-toggle"
+        "@agents-ui/agent-icon-toggle",
+        "@agents-ui/agent-track-control",
+        "@agents-ui/agent-track-toggle"
       ]
     },
     {

@@ -120,6 +120,28 @@ export interface AgentComposerLabels {
   microphoneUnavailable: string;
   /** The tooltip under `microphoneUnavailable`, saying how to retry. */
   microphoneUnavailableHint: string;
+  /** The accessible name of the menu that picks a microphone, shown during a call. */
+  microphoneSelect: string;
+  /** The call button's tooltip and accessible name before a call. */
+  startCall: string;
+  /** The call button's tooltip and accessible name during a call. */
+  endCall: string;
+  /** The call button's tooltip when a call can't start. */
+  callFailed: string;
+  /** The tooltip under `callFailed`, saying how to retry. */
+  callFailedHint: string;
+}
+
+/** The composer's microphone error text, in the form `describeMediaError` takes. */
+export function describeMicrophoneLabels(labels: AgentComposerLabels) {
+  return {
+    blocked: labels.microphoneBlocked,
+    blockedHint: labels.microphoneBlockedHint,
+    notFound: labels.microphoneNotFound,
+    notFoundHint: labels.microphoneNotFoundHint,
+    unavailable: labels.microphoneUnavailable,
+    unavailableHint: labels.microphoneUnavailableHint,
+  };
 }
 
 /**
@@ -137,10 +159,26 @@ export interface AgentComposerIcons {
   stop?: ReactNode;
   /** The microphone button when the microphone is blocked or unavailable. */
   microphoneError: ReactNode;
+  /** The call button before a call. */
+  startCall: ReactNode;
+  /** The call button during a call. */
+  endCall: ReactNode;
+}
+
+/** The call that `AgentComposer`'s call button starts and ends. */
+export interface AgentComposerCallState {
+  /** Whether a call is on, muted or not. */
+  isInCall?: boolean;
+  /** Called with `true` to start a call and `false` to end it. */
+  onCallChange?: (isInCall: boolean) => void;
+  /** Whether a call is starting. */
+  isCallPending?: boolean;
+  /** Why the call couldn't start. The call button shows it until a call is on. */
+  callError?: unknown;
 }
 
 /** What `AgentComposer` shares with its parts. */
-export interface AgentComposerContextValue extends UseAgentComposerReturn {
+export interface AgentComposerContextValue extends UseAgentComposerReturn, AgentComposerCallState {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   labels: AgentComposerLabels;
   icons: AgentComposerIcons;
@@ -150,6 +188,10 @@ export interface AgentComposerContextValue extends UseAgentComposerReturn {
   isMicrophonePending?: boolean;
   microphoneError?: unknown;
   microphoneTrack?: LocalAudioTrack | TrackReferenceOrPlaceholder;
+  /** Called when the microphones can't be listed. */
+  onMicrophoneListError?: (error: Error) => void;
+  /** Whether a call can't start. The composer can be disabled only because there's no call yet. */
+  callDisabled?: boolean;
 }
 
 export const AgentComposerContext = createContext<AgentComposerContextValue | null>(null);

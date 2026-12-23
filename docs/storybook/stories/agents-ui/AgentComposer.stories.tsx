@@ -3,21 +3,32 @@ import { StoryObj } from '@storybook/react-vite';
 import {
   type ReceivedChatMessage,
   RoomAudioRenderer,
+  SessionProvider,
   useAgent,
+  useSession,
   useSessionContext,
   useSessionMessages,
 } from '@livekit/components-react';
-import { createLocalAudioTrack, type LocalAudioTrack, Participant, Room } from 'livekit-client';
+import {
+  createLocalAudioTrack,
+  type LocalAudioTrack,
+  Participant,
+  Room,
+  TokenSource,
+} from 'livekit-client';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import {
   AgentChatTranscript,
   AgentComposer,
   AgentComposerActions,
+  AgentComposerCall,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerMicrophone,
   AgentComposerSubmit,
   AgentComposerProps,
+  AgentTrackControl,
+  AgentTrackToggle,
 } from '@livekit/agents-ui';
 
 interface Args extends AgentComposerProps {
@@ -162,6 +173,7 @@ export default {
     AgentComposerInput,
     AgentComposerActions,
     AgentComposerMicrophone,
+    AgentComposerCall,
     AgentComposerSubmit,
   },
   render: (args: Args) => <MockChat {...args} />,
@@ -238,6 +250,106 @@ export const WithActions: StoryObj<Args> = {
       </AgentComposerField>
     </MockChat>
   ),
+};
+
+// Never started: it gives the microphone menu a room to pick a device for
+const MOCK_TOKEN_SOURCE = TokenSource.literal({ serverUrl: '', participantToken: '' });
+
+function MockCall({
+  sendDelay,
+  failSend,
+  replyDelay,
+  withVideo = false,
+  ...props
+}: Args & { withVideo?: boolean }) {
+  const { messages, send } = useMockChat({ sendDelay, failSend, replyDelay });
+  const session = useSession(MOCK_TOKEN_SOURCE);
+  const microphone = useMockMicrophone();
+  const [call, setCall] = useState<'off' | 'starting' | 'on'>('off');
+  const [camera, setCamera] = useState(false);
+  const [screenShare, setScreenShare] = useState(false);
+
+  useEffect(() => {
+    if (call !== 'starting') return;
+    const timeout = setTimeout(() => setCall('on'), 1000);
+    return () => clearTimeout(timeout);
+  }, [call]);
+
+  const handleCallChange = (next: boolean) => {
+    setCall(next ? 'starting' : 'off');
+    microphone.onListeningChange(next);
+  };
+
+  return (
+    <SessionProvider session={session}>
+      <div className="flex h-[480px] w-96 flex-col gap-2">
+        <AgentChatTranscript messages={messages} className="flex-1" />
+        <AgentComposer
+          {...props}
+          onSend={send}
+          isInCall={call === 'on'}
+          isCallPending={call === 'starting'}
+          onCallChange={handleCallChange}
+          isListening={microphone.listening}
+          onListeningChange={microphone.onListeningChange}
+          isMicrophonePending={microphone.pending}
+          microphoneError={microphone.error}
+          microphoneTrack={microphone.track}
+        >
+          {withVideo ? (
+            <AgentComposerField variant="outline" className="flex-col items-stretch gap-1 pl-2">
+              <AgentComposerInput placeholder={props.placeholder} className="px-1" />
+              <div className="flex flex-wrap items-center gap-1">
+                <AgentComposerMicrophone />
+                {call === 'on' && (
+                  <AgentComposerActions>
+                    <AgentTrackControl
+                      variant="subtle"
+                      kind="videoinput"
+                      source="camera"
+                      aria-label="Camera"
+                      tooltip="Camera"
+                      deviceSelectLabel="Choose camera"
+                      pressed={camera}
+                      onPressedChange={setCamera}
+                    />
+                    <AgentTrackToggle
+                      variant="subtle"
+                      source="screen_share"
+                      aria-label="Screen share"
+                      tooltip="Screen share"
+                      pressed={screenShare}
+                      onPressedChange={setScreenShare}
+                    />
+                  </AgentComposerActions>
+                )}
+                <AgentComposerActions className="ml-auto gap-2">
+                  <AgentComposerCall />
+                  <AgentComposerSubmit />
+                </AgentComposerActions>
+              </div>
+            </AgentComposerField>
+          ) : undefined}
+        </AgentComposer>
+      </div>
+    </SessionProvider>
+  );
+}
+
+/**
+ * The composer stays put during a call. The waveform starts a mock call and becomes a stop button,
+ * and the microphone control beside it mutes without hanging up. It uses your real microphone.
+ */
+export const Call: StoryObj<Args> = {
+  render: (args: Args) => <MockCall {...args} />,
+};
+
+/**
+ * A call with a camera and screen share. They take more room than one row has, so the controls get
+ * a row of their own under the text.
+ */
+export const CallWithVideo: StoryObj<Args> = {
+  render: (args: Args) => <MockCall {...args} withVideo />,
 };
 
 function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgentAudio'>) {

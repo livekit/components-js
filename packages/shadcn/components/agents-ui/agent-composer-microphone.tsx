@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   useLocalParticipantPermissions,
+  useMaybeRoomContext,
   useTrackToggle,
   useVoiceAssistant,
 } from '@livekit/components-react';
@@ -17,7 +18,16 @@ import {
   describeMediaError,
 } from '@/components/agents-ui/agent-icon-toggle';
 import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
-import { useAgentComposerContext } from '@/hooks/agents-ui/use-agent-composer';
+import {
+  AgentTrackControl,
+  type AgentTrackControlProps,
+} from '@/components/agents-ui/agent-track-control';
+import { AgentTrackToggle } from '@/components/agents-ui/agent-track-toggle';
+import { isDeviceError } from '@/components/agents-ui/agent-composer-call';
+import {
+  describeMicrophoneLabels,
+  useAgentComposerContext,
+} from '@/hooks/agents-ui/use-agent-composer';
 
 /** `TrackSource.MICROPHONE`, spelled out to avoid importing the large protocol package. */
 const MICROPHONE_SOURCE = 2;
@@ -25,12 +35,15 @@ const MICROPHONE_SOURCE = 2;
 interface UseSessionMicrophoneProps {
   onListeningChange?: (isListening: boolean) => void;
   onMicrophoneError?: (error: unknown) => void;
+  /** Why the call didn't start normally. The microphone shows it if a device caused it. */
+  callError?: unknown;
 }
 
-/** Connects the composer's microphone to the session's. Used by `AgentComposer` without `onSend`. */
+/** Connects the composer's microphone to the session's. */
 export function useSessionMicrophone({
   onListeningChange,
   onMicrophoneError,
+  callError,
 }: UseSessionMicrophoneProps) {
   const [microphoneError, setMicrophoneError] = useState<unknown>();
   // `useTrackToggle` keeps its first `onDeviceError`, so read the latest callback from a ref
@@ -50,6 +63,10 @@ export function useSessionMicrophone({
   useEffect(() => {
     if (microphone.enabled) setMicrophoneError(undefined);
   }, [microphone.enabled]);
+  // A call goes on without a blocked microphone, so say why it's off
+  useEffect(() => {
+    if (isDeviceError(callError)) setMicrophoneError(callError);
+  }, [callError]);
   const permissions = useLocalParticipantPermissions();
   // Assume it's allowed until permissions arrive, so the button doesn't pop in
   const canPublishMicrophone =
@@ -73,6 +90,7 @@ export function useSessionMicrophone({
       : undefined,
     isMicrophonePending: microphone.pending,
     microphoneError,
+    onMicrophoneListError: handleMicrophoneError,
     microphoneTrack: microphoneTrack instanceof LocalAudioTrack ? microphoneTrack : undefined,
   };
 }
@@ -114,6 +132,44 @@ function ListeningIcon({
   );
 }
 
+/** Mutes during a call, with the control bar's microphone control. */
+function CallMicrophone({
+  className,
+  audioTrack,
+  onMediaDeviceError,
+  deviceSelectLabel,
+  ...props
+}: Omit<AgentTrackControlProps, 'kind' | 'source' | 'variant' | 'size'>) {
+  const room = useMaybeRoomContext();
+  const size = buttonVariants({ variant: null, size: 'icon' });
+  // The menu switches the room's microphone, so there's none without a room
+  if (!room) {
+    return (
+      <AgentTrackToggle
+        {...props}
+        // Only the call button is red
+        variant="subtle"
+        source="microphone"
+        className={cn(size, 'min-w-fit self-end px-0', className)}
+      />
+    );
+  }
+  return (
+    <AgentTrackControl
+      {...props}
+      // Only the call button is red
+      variant="subtle"
+      kind="audioinput"
+      source="microphone"
+      audioTrack={audioTrack}
+      onMediaDeviceError={onMediaDeviceError}
+      deviceSelectLabel={deviceSelectLabel}
+      // As tall as the send button, whose size differs between shadcn styles
+      className={cn(size, 'w-auto gap-0 self-end border-0 [&>button]:h-full!', className)}
+    />
+  );
+}
+
 /**
  * Props for the AgentComposerMicrophone component.
  */
@@ -130,6 +186,10 @@ export type AgentComposerMicrophoneProps = Omit<
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
  *
+ * When the composer has a call button, it only shows during a call, where it mutes without hanging
+ * up. Inside `SessionProvider` it's then the same control as in `AgentControlBar`, with a menu to
+ * pick a microphone, and only takes `disabled`, `aria-label`, and `className`.
+ *
  * @extends AgentIconToggleProps
  */
 export function AgentComposerMicrophone({
@@ -145,20 +205,40 @@ export function AgentComposerMicrophone({
     isMicrophonePending = false,
     microphoneError,
     microphoneTrack,
+    onMicrophoneListError,
+    isInCall,
+    onCallChange,
     labels,
     icons,
     disabled: composerDisabled,
   } = useAgentComposerContext('AgentComposerMicrophone');
-  if (!onListeningChange) return null;
+  const hasCallButton = !!onCallChange;
+  if (!onListeningChange || (hasCallButton && !isInCall)) return null;
 
-  const error = describeMediaError('Microphone', microphoneError, {
-    blocked: labels.microphoneBlocked,
-    blockedHint: labels.microphoneBlockedHint,
-    notFound: labels.microphoneNotFound,
-    notFoundHint: labels.microphoneNotFoundHint,
-    unavailable: labels.microphoneUnavailable,
-    unavailableHint: labels.microphoneUnavailableHint,
-  });
+  const errorLabels = describeMicrophoneLabels(labels);
+  // Listening can always stop, such as while the session reconnects
+  const isDisabled = disabled || (composerDisabled && !isListening);
+
+  if (hasCallButton) {
+    return (
+      <CallMicrophone
+        pressed={isListening}
+        pending={isMicrophonePending}
+        disabled={isDisabled}
+        audioTrack={microphoneTrack}
+        onPressedChange={onListeningChange}
+        onMediaDeviceError={onMicrophoneListError}
+        error={microphoneError}
+        errorLabels={errorLabels}
+        tooltip={ariaLabel ?? labels.microphone}
+        aria-label={ariaLabel ?? labels.microphone}
+        deviceSelectLabel={labels.microphoneSelect}
+        className={className}
+      />
+    );
+  }
+
+  const error = describeMediaError('Microphone', microphoneError, errorLabels);
 
   return (
     <AgentIconToggle
@@ -168,8 +248,7 @@ export function AgentComposerMicrophone({
       error={error}
       tooltip={ariaLabel ?? labels.microphone}
       onPressedChange={onListeningChange}
-      // Listening can always stop, such as while the session reconnects
-      disabled={disabled || (composerDisabled && !isListening)}
+      disabled={isDisabled}
       aria-label={ariaLabel ?? error?.label ?? labels.microphone}
       icon={
         children ??

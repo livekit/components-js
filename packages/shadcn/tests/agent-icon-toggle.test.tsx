@@ -221,6 +221,7 @@ describe('AgentIconToggle', () => {
 describe('describeMediaError', () => {
   it('returns nothing without an error', () => {
     expect(describeMediaError('Microphone', undefined)).toBeUndefined();
+    expect(describeMediaError('Microphone', null)).toBeUndefined();
   });
 
   it('calls a NotAllowedError blocked', () => {

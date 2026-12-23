@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { ConnectionState } from 'livekit-client';
 import {
   AgentComposer,
+  AgentComposerAttachments,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerSubmit,
+  useAgentComposerAttachments,
 } from '@/components/agents-ui/agent-composer';
 import { useAgentComposer } from '@/hooks/agents-ui/use-agent-composer';
 
@@ -360,26 +362,44 @@ describe('AgentComposer', () => {
     const getPicker = () => document.querySelector<HTMLInputElement>('input[type=file]')!;
     const queryFiles = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
 
-    it('has no attach button by default', () => {
+    function AttachInput() {
+      const { addAttachments, disabled } = useAgentComposerAttachments();
+      return (
+        <input
+          type="file"
+          multiple
+          disabled={disabled}
+          onChange={(event) => addAttachments(event.target.files ?? [])}
+        />
+      );
+    }
+    const parts = (
+      <>
+        <AgentComposerAttachments />
+        <AttachInput />
+        <AgentComposerInput />
+        <AgentComposerSubmit />
+      </>
+    );
+
+    it('is text only by default', () => {
       render(<AgentComposer onSend={vi.fn()} />);
-      expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button')).toEqual([getSubmit()]);
     });
 
-    it('opens the file picker, limited to the accepted types', async () => {
-      const user = userEvent.setup();
-      render(<AgentComposer onSend={vi.fn()} acceptAttachments="image/*" />);
-      const click = vi.spyOn(getPicker(), 'click');
-
-      await user.click(screen.getByRole('button', { name: 'Attach files' }));
-
-      expect(click).toHaveBeenCalledOnce();
-      expect(getPicker()).toHaveAttribute('accept', 'image/*');
+    it("can't attach while the composer is disabled", () => {
+      render(
+        <AgentComposer onSend={vi.fn()} disabled>
+          {parts}
+        </AgentComposer>,
+      );
+      expect(getPicker()).toBeDisabled();
     });
 
     it('sends files with the text, then clears both', async () => {
       const user = userEvent.setup();
       const onSend = vi.fn();
-      render(<AgentComposer onSend={onSend} acceptAttachments />);
+      render(<AgentComposer onSend={onSend}>{parts}</AgentComposer>);
 
       await user.upload(getPicker(), [photo, notes]);
       expect(queryFiles()).toEqual(['photo.png', 'notes.txt']);
@@ -410,7 +430,7 @@ describe('AgentComposer', () => {
     it('sends files without text', async () => {
       const user = userEvent.setup();
       const onSend = vi.fn();
-      render(<AgentComposer onSend={onSend} acceptAttachments />);
+      render(<AgentComposer onSend={onSend}>{parts}</AgentComposer>);
 
       await user.upload(getPicker(), photo);
       await user.click(getSubmit());
@@ -420,7 +440,7 @@ describe('AgentComposer', () => {
 
     it('removes a file and keeps focus in the composer', async () => {
       const user = userEvent.setup();
-      render(<AgentComposer onSend={vi.fn()} acceptAttachments />);
+      render(<AgentComposer onSend={vi.fn()}>{parts}</AgentComposer>);
 
       await user.upload(getPicker(), [photo, notes]);
       await user.click(screen.getByRole('button', { name: 'Remove photo.png' }));
@@ -433,7 +453,11 @@ describe('AgentComposer', () => {
       const user = userEvent.setup();
       const onError = vi.fn();
       const onSend = vi.fn().mockRejectedValue(new Error('Offline'));
-      render(<AgentComposer onSend={onSend} onError={onError} acceptAttachments />);
+      render(
+        <AgentComposer onSend={onSend} onError={onError}>
+          {parts}
+        </AgentComposer>,
+      );
 
       await user.upload(getPicker(), photo);
       await user.click(getSubmit());
@@ -444,7 +468,7 @@ describe('AgentComposer', () => {
 
     it("sends files through the session's chat", async () => {
       const user = userEvent.setup();
-      render(<AgentComposer acceptAttachments />);
+      render(<AgentComposer>{parts}</AgentComposer>);
 
       await user.upload(getPicker(), photo);
       await user.type(getInput(), 'Look{Enter}');

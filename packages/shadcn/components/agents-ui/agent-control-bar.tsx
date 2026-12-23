@@ -9,7 +9,6 @@ import { motion, type MotionProps } from 'motion/react';
 import { cn } from '@/lib/utils';
 import {
   AgentComposer,
-  AgentComposerAttach,
   AgentComposerAttachments,
   AgentComposerField,
   AgentComposerInput,
@@ -80,19 +79,14 @@ const CONTROLS_MOTION_PROPS: MotionProps = {
   transition: { duration: 0.25, ease: [0.23, 1, 0.32, 1] },
 };
 
-/** The file types for the picker, or `undefined` for any. */
-function toAccept(acceptAttachments: boolean | string) {
-  return typeof acceptAttachments === 'string' ? acceptAttachments : undefined;
-}
-
 interface AgentChatInputProps {
   chatOpen: boolean;
   onSend: NonNullable<AgentComposerProps['onSend']>;
-  acceptAttachments?: boolean | string;
+  inputActions?: ReactNode;
   className?: string;
 }
 
-function AgentChatInput({ chatOpen, onSend, acceptAttachments, className }: AgentChatInputProps) {
+function AgentChatInput({ chatOpen, onSend, inputActions, className }: AgentChatInputProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -108,9 +102,9 @@ function AgentChatInput({ chatOpen, onSend, acceptAttachments, className }: Agen
       onError={console.error}
       className={cn('mb-3 grow rounded-md pl-1', className)}
     >
-      {acceptAttachments && <AgentComposerAttachments />}
+      {inputActions != null && <AgentComposerAttachments />}
       <AgentComposerField>
-        {acceptAttachments && <AgentComposerAttach accept={toAccept(acceptAttachments)} />}
+        {inputActions}
         <AgentComposerInput ref={inputRef} placeholder="Type something..." />
         <AgentComposerSubmit className="disabled:text-secondary-foreground disabled:opacity-50" />
       </AgentComposerField>
@@ -212,7 +206,7 @@ interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
   isConnected: boolean;
   canStart: boolean;
   onSend?: AgentComposerProps['onSend'];
-  acceptAttachments?: boolean | string;
+  inputActions?: ReactNode;
   onStartCall?: () => void | Promise<void>;
   onCallError?: (error: unknown) => void;
   onDeviceError?: UseInputControlsProps['onDeviceError'];
@@ -230,7 +224,7 @@ function AlwaysChatLayout({
   isConnected,
   canStart,
   onSend,
-  acceptAttachments,
+  inputActions,
   onStartCall,
   onCallError,
   onDeviceError,
@@ -273,7 +267,7 @@ function AlwaysChatLayout({
         onError={console.error}
         className="contents"
       >
-        {acceptAttachments && (
+        {inputActions != null && (
           <AgentComposerAttachments className="col-span-3 col-start-1 row-start-1 mb-2" />
         )}
         <div
@@ -282,12 +276,12 @@ function AlwaysChatLayout({
             // Without a call button beside it, the text takes its place
             !showStart
               ? 'col-span-2'
-              : acceptAttachments
+              : inputActions != null
                 ? 'col-span-2 @xs/agent-control-bar:col-span-1'
                 : 'col-span-2 @2xs/agent-control-bar:col-span-1',
           )}
         >
-          {acceptAttachments && <AgentComposerAttach accept={toAccept(acceptAttachments)} />}
+          {inputActions}
           <AgentComposerInput placeholder="Type something..." className="pl-1" />
         </div>
         {showStart && (
@@ -307,8 +301,8 @@ function AlwaysChatLayout({
                 // An action, so not dimmed like a device that's off
                 'data-[state=off]:text-foreground',
                 'col-start-3 row-start-3 mt-2',
-                // The attach button takes room from the text, so the bar needs to be wider
-                acceptAttachments
+                // Your own buttons take room from the text, so the bar needs to be wider
+                inputActions != null
                   ? '@xs/agent-control-bar:col-start-2 @xs/agent-control-bar:row-start-2 @xs/agent-control-bar:mt-0'
                   : '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-2 @2xs/agent-control-bar:mt-0',
               ),
@@ -329,7 +323,7 @@ function AlwaysChatLayout({
           // The call button is on this row while the bar is narrow
           !showStart
             ? 'col-span-3'
-            : acceptAttachments
+            : inputActions != null
               ? 'col-span-2 @xs/agent-control-bar:col-span-3'
               : 'col-span-2 @2xs/agent-control-bar:col-span-3',
         )}
@@ -424,15 +418,11 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   onSend?: AgentComposerProps['onSend'];
   /**
-   * Adds an attach button beside the text, and shows attached files above it. Pass file types to
-   * limit what the picker offers, such as `image/*`.
-   *
-   * An agent only gets the text by default. To read the files, handle byte streams on the
-   * `lk.chat` topic in your agent: https://docs.livekit.io/agents/multimodality/vision/images/
-   *
-   * @default false
+   * Your own buttons before the text, for something that changes the message. One that attaches files
+   * can use `useAgentComposerAttachments`, and the files show above the text. They're inside the
+   * message's form, so give them `type="button"`.
    */
-  acceptAttachments?: boolean | string;
+  inputActions?: ReactNode;
   /**
    * Your own controls, such as a model selector, shown in the controls row before End call. With
    * `chatMode="always"`, the row is there before a call too.
@@ -516,7 +506,7 @@ export function AgentControlBar({
   variant = 'default',
   chatMode = 'toggle',
   onSend,
-  acceptAttachments = false,
+  inputActions,
   actions,
   onStartCall,
   onCallError,
@@ -617,7 +607,7 @@ export function AgentControlBar({
           isConnected={isConnected}
           canStart={controls?.start ?? true}
           onSend={onSend}
-          acceptAttachments={acceptAttachments}
+          inputActions={inputActions}
           onStartCall={onStartCall}
           onCallError={onCallError}
           onDeviceError={onDeviceError}
@@ -635,7 +625,7 @@ export function AgentControlBar({
             <AgentChatInput
               chatOpen={isChatOpen || isChatOpenUncontrolled}
               onSend={handleSendMessage}
-              acceptAttachments={acceptAttachments}
+              inputActions={inputActions}
               className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
             />
           </motion.div>

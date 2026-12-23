@@ -4,11 +4,11 @@ import { SessionProvider, type UseSessionReturn, useSession } from '@livekit/com
 import { ConnectionState, TokenSource } from 'livekit-client';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
+import { YourAttachButton } from './YourAttachButton';
 
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
   isChatOpen: boolean;
-  acceptAttachments: boolean;
   isConnected?: boolean;
   'controls.microphone': boolean;
   'controls.camera': boolean;
@@ -23,7 +23,6 @@ export default {
     const props = {
       variant: args.variant,
       isChatOpen: args.isChatOpen,
-      acceptAttachments: args.acceptAttachments,
       isConnected: args.isConnected,
       controls: {
         microphone: args['controls.microphone'],
@@ -39,7 +38,6 @@ export default {
   args: {
     variant: 'livekit',
     isChatOpen: false,
-    acceptAttachments: false,
     'controls.microphone': true,
     'controls.camera': true,
     'controls.screenShare': true,
@@ -53,7 +51,6 @@ export default {
       control: { type: 'radio' },
     },
     isChatOpen: { control: { type: 'boolean' } },
-    acceptAttachments: { control: { type: 'boolean' } },
     isConnected: { control: { type: 'boolean' } },
     'controls.microphone': { control: { type: 'boolean' } },
     'controls.camera': { control: { type: 'boolean' } },
@@ -174,10 +171,13 @@ export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
 };
 
-/** With an attach button beside the text. Attached files show above it until they're sent. */
+/**
+ * With your own attach button before the text, dashed to set it apart from the kit's. The kit shows
+ * the files above the text until they're sent.
+ */
 export const AlwaysChatWithAttachments: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
-  args: { ...ALWAYS_CHAT_ARGS, acceptAttachments: true },
+  args: { ...ALWAYS_CHAT_ARGS, inputActions: <YourAttachButton /> },
 };
 
 /** The same bar at several widths, on its own, with your own controls, and with attachments. */
@@ -191,7 +191,7 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
           <span className="text-muted-foreground text-xs">{width}px</span>
           <AgentControlBar {...args} style={{ width }} />
           <AgentControlBar {...args} actions={actions} style={{ width }} />
-          <AgentControlBar {...args} acceptAttachments style={{ width }} />
+          <AgentControlBar {...args} inputActions={<YourAttachButton />} style={{ width }} />
         </div>
       ))}
     </div>

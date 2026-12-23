@@ -653,6 +653,20 @@ describe('agentEndpointUrl', () => {
     );
   });
 
+  test.each([
+    ['wss://my-app.staging.livekit.cloud', 'https://my-app.staging.livekit.app'],
+    ['wss://my-app.staging.livekit.cloud/', 'https://my-app.staging.livekit.app'],
+    ['wss://my-staging.livekit.cloud', 'https://my-staging.livekit.cloud'],
+    [
+      'wss://my-app.staging.livekit.cloud.example.com',
+      'https://my-app.staging.livekit.cloud.example.com',
+    ],
+    ['ws://localhost:7880', 'http://localhost:7880'],
+  ])('%s serves its endpoints on %s', (serverUrl, origin) => {
+    const token = jwt({ agentEndpoint: { call: true, agentName: 'my-agent' } });
+    expect(agentEndpointUrl(serverUrl, token, 'chat')).toBe(`${origin}/agents/my-agent/_/chat`);
+  });
+
   test('a token that names no agent is an error', () => {
     expect(() => agentEndpointUrl(server, jwt({ sub: 'u' }), 'chat')).toThrow(
       /no agent dispatch metadata/,
@@ -677,7 +691,7 @@ describe('A2ATransport endpoint', () => {
     const stream = await transport.requestMessageStream('hi');
     await collectTurn(stream);
     expect(urls[0].toString()).toBe(
-      'https://my-app.staging.livekit.cloud/agents/my-agent/dev/chat/v1',
+      'https://my-app.staging.livekit.app/agents/my-agent/dev/chat/v1',
     );
   });
 

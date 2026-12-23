@@ -381,8 +381,20 @@ type TurnState = {
 };
 
 /**
+ * Where LiveKit Cloud serves the agent endpoints of the project at `serverUrl`. In staging they have
+ * a domain of their own, so that customer code never answers on the domain of the project's APIs.
+ * Production still serves them on the project's host.
+ */
+function agentEndpointsOrigin(serverUrl: string): string {
+  return serverUrl
+    .replace(/^ws/, 'http')
+    .replace(/\/+$/, '')
+    .replace(/\.staging\.livekit\.cloud$/, '.staging.livekit.app');
+}
+
+/**
  * The URL of an agent's text endpoint, everything before `/v1`:
- * `https://<project host>/agents/<agent>/<deployment>/<endpoint>`. The project host comes from
+ * `https://<host>/agents/<agent>/<deployment>/<endpoint>`. The host comes from
  * `serverUrl`; the agent and deployment from the token, read from its `agentEndpoint` grant or else
  * its agent dispatch. A token with no deployment reaches the agent `lk agent deploy` deployed, served
  * under `_`.
@@ -406,8 +418,7 @@ export function agentEndpointUrl(
     );
   }
   const deployment = payload.agentEndpoint?.deployment || dispatch?.deployment || '_';
-  const host = serverUrl.replace(/^ws/, 'http').replace(/\/+$/, '');
-  return `${host}/agents/${encodeURIComponent(agentName)}/${encodeURIComponent(deployment)}/${encodeURIComponent(endpoint)}`;
+  return `${agentEndpointsOrigin(serverUrl)}/agents/${encodeURIComponent(agentName)}/${encodeURIComponent(deployment)}/${encodeURIComponent(endpoint)}`;
 }
 
 function normalizeRole(roleRaw: string | undefined): 'assistant' | 'user' {

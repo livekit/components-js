@@ -22,6 +22,7 @@ import {
   AgentComposer,
   AgentComposerActions,
   AgentComposerCall,
+  AgentComposerCallField,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerMicrophone,
@@ -174,6 +175,7 @@ export default {
     AgentComposerActions,
     AgentComposerMicrophone,
     AgentComposerCall,
+    AgentComposerCallField,
     AgentComposerSubmit,
   },
   render: (args: Args) => <MockChat {...args} />,
@@ -260,9 +262,8 @@ function MockCall({
   failSend,
   replyDelay,
   withVideo = false,
-  controlsBeforeCall = false,
   ...props
-}: Args & { withVideo?: boolean; controlsBeforeCall?: boolean }) {
+}: Args & { withVideo?: boolean }) {
   const { messages, send } = useMockChat({ sendDelay, failSend, replyDelay });
   const session = useSession(MOCK_TOKEN_SOURCE);
   const microphone = useMockMicrophone();
@@ -275,8 +276,6 @@ function MockCall({
     const timeout = setTimeout(() => setCall('on'), 1000);
     return () => clearTimeout(timeout);
   }, [call]);
-
-  const showControls = controlsBeforeCall || call === 'on';
 
   const handleCallChange = (next: boolean, options: { microphone: boolean }) => {
     setCall(next ? 'starting' : 'off');
@@ -302,56 +301,31 @@ function MockCall({
           isMicrophonePending={microphone.pending}
           microphoneError={microphone.error}
           microphoneTrack={microphone.track}
-        >
-          {withVideo ? (
-            // One layout for both states, so the text box keeps its text and focus as it opens
-            <AgentComposerField
-              variant="outline"
-              data-open={showControls ? '' : undefined}
-              className="group/field relative block pl-2"
-            >
-              <AgentComposerInput
-                placeholder={props.placeholder}
-                // Leaves room for the buttons until they move to the second row
-                className="block w-full pr-22 pl-1 transition-[padding] duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-open/field:pr-1 motion-reduce:transition-none"
-              />
-              <div
-                inert={!showControls}
-                className="-mx-1.5 grid grid-rows-[0fr] transition-[grid-template-rows,margin] duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-open/field:-mb-1.5 group-data-open/field:grid-rows-[1fr] motion-reduce:transition-none"
-              >
-                <div className="min-h-0 overflow-hidden">
-                  {/* The padding keeps focus rings from being cut off. The controls fade in, but
-                      leave at once when the call ends. */}
-                  <div className="flex flex-wrap items-center gap-1 p-1.5 pr-24 opacity-0 group-data-open/field:opacity-100 group-data-open/field:transition-opacity group-data-open/field:delay-75 group-data-open/field:duration-200">
-                    <AgentComposerMicrophone showBeforeCall={controlsBeforeCall} />
-                    <AgentTrackControl
-                      variant="subtle"
-                      kind="videoinput"
-                      source="camera"
-                      aria-label="Camera"
-                      tooltip="Camera"
-                      deviceSelectLabel="Choose camera"
-                      pressed={camera}
-                      onPressedChange={setCamera}
-                    />
-                    <AgentTrackToggle
-                      variant="subtle"
-                      source="screen_share"
-                      aria-label="Screen share"
-                      tooltip="Screen share"
-                      pressed={screenShare}
-                      onPressedChange={setScreenShare}
-                    />
-                  </div>
-                </div>
-              </div>
-              <AgentComposerActions className="absolute right-2 bottom-2 gap-2">
-                <AgentComposerCall />
-                <AgentComposerSubmit />
-              </AgentComposerActions>
-            </AgentComposerField>
-          ) : undefined}
-        </AgentComposer>
+          callControls={
+            withVideo && (
+              <>
+                <AgentTrackControl
+                  variant="subtle"
+                  kind="videoinput"
+                  source="camera"
+                  aria-label="Camera"
+                  tooltip="Camera"
+                  deviceSelectLabel="Choose camera"
+                  pressed={camera}
+                  onPressedChange={setCamera}
+                />
+                <AgentTrackToggle
+                  variant="subtle"
+                  source="screen_share"
+                  aria-label="Screen share"
+                  tooltip="Screen share"
+                  pressed={screenShare}
+                  onPressedChange={setScreenShare}
+                />
+              </>
+            )
+          }
+        />
       </div>
     </SessionProvider>
   );
@@ -366,27 +340,22 @@ export const Call: StoryObj<Args> = {
   render: (args: Args) => <MockCall {...args} />,
 };
 
-interface VideoArgs extends Args {
-  /** Shows the second row before the call too. */
-  controlsBeforeCall: boolean;
-}
-
 /**
  * A call with a camera and screen share. It's one row until the call is on, then opens a second row
- * for the controls. Turn on `controlsBeforeCall` to always show the second row.
+ * for the controls. Turn on `showControlsBeforeCall` to always show the second row.
  */
-export const CallWithVideo: StoryObj<VideoArgs> = {
-  args: { controlsBeforeCall: false },
-  render: (args: VideoArgs) => <MockCall {...args} withVideo />,
+export const CallWithVideo: StoryObj<Args> = {
+  args: { showControlsBeforeCall: false },
+  render: (args: Args) => <MockCall {...args} withVideo />,
 };
 
 /**
  * The second row shows before the call, to choose what's on when it starts. Muting here starts the
  * call muted. Nothing asks for the microphone until the call starts.
  */
-export const CallWithControlsFirst: StoryObj<VideoArgs> = {
-  args: { controlsBeforeCall: true },
-  render: (args: VideoArgs) => <MockCall {...args} withVideo />,
+export const CallWithControlsFirst: StoryObj<Args> = {
+  args: { showControlsBeforeCall: true },
+  render: (args: Args) => <MockCall {...args} withVideo />,
 };
 
 function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgentAudio'>) {

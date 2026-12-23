@@ -198,6 +198,8 @@ export interface AgentComposerContextValue extends UseAgentComposerReturn, Agent
   onMicrophoneListError?: (error: Error) => void;
   /** Whether a call can't start. The composer can be disabled only because there's no call yet. */
   callDisabled?: boolean;
+  /** Whether the call's controls show before a call too. */
+  showControlsBeforeCall?: boolean;
   /** Whether the next call starts with the microphone on. */
   startsWithMicrophone?: boolean;
   onStartsWithMicrophoneChange?: (startsWithMicrophone: boolean) => void;

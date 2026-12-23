@@ -179,14 +179,7 @@ function CallMicrophone({
 export type AgentComposerMicrophoneProps = Omit<
   AgentIconToggleProps,
   'pressed' | 'onPressedChange' | 'icon' | 'error' | 'tooltip' | 'pending'
-> & {
-  /**
-   * Shows the button before a call too, where it chooses whether the call starts muted. Only used
-   * when the composer has a call button.
-   * @defaultValue false
-   */
-  showBeforeCall?: boolean;
-};
+>;
 
 /**
  * Turns the microphone on and off. While listening, bars move with your voice, so you can see the
@@ -196,14 +189,13 @@ export type AgentComposerMicrophoneProps = Omit<
  * `AgentComposer` replaces each icon, and children replace them all. Renders nothing without
  * `onListeningChange`.
  *
- * When the composer has a call button, it only shows during a call unless `showBeforeCall` is set,
- * and mutes without hanging up. Inside `SessionProvider` it's then the same control as in `AgentControlBar`, with a menu to
+ * When the composer has a call button, it only shows during a call, where it mutes without hanging
+ * up. With `showControlsBeforeCall`, it shows before a call too, to choose whether it starts muted. Inside `SessionProvider` it's then the same control as in `AgentControlBar`, with a menu to
  * pick a microphone, and only takes `disabled`, `aria-label`, and `className`.
  *
  * @extends AgentIconToggleProps
  */
 export function AgentComposerMicrophone({
-  showBeforeCall = false,
   disabled,
   className,
   children,
@@ -221,6 +213,7 @@ export function AgentComposerMicrophone({
     onCallChange,
     isCallPending,
     callDisabled,
+    showControlsBeforeCall,
     startsWithMicrophone = true,
     onStartsWithMicrophoneChange,
     labels,
@@ -229,7 +222,7 @@ export function AgentComposerMicrophone({
   } = useAgentComposerContext('AgentComposerMicrophone');
   const hasCallButton = !!onCallChange;
   const isBeforeCall = hasCallButton && !isInCall;
-  if (!onListeningChange || (isBeforeCall && !showBeforeCall)) return null;
+  if (!onListeningChange || (isBeforeCall && !showControlsBeforeCall)) return null;
 
   const errorLabels = describeMicrophoneLabels(labels);
   // Listening can always stop, such as while the session reconnects

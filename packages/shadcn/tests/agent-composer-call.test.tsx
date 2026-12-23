@@ -4,10 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { ConnectionState, LocalAudioTrack } from 'livekit-client';
 import {
   AgentComposer,
-  AgentComposerCall,
+  AgentComposerCallField,
   AgentComposerField,
   AgentComposerInput,
-  AgentComposerMicrophone,
   type AgentComposerProps,
 } from '@/components/agents-ui/agent-composer';
 
@@ -185,13 +184,7 @@ describe('AgentComposer calls', () => {
     it('can choose to start muted, without opening the microphone', async () => {
       const user = userEvent.setup();
       requestPermissionsMock.mockClear();
-      const composer = () => (
-        <AgentComposer call>
-          <AgentComposerInput />
-          <AgentComposerMicrophone showBeforeCall />
-          <AgentComposerCall />
-        </AgentComposer>
-      );
+      const composer = () => <AgentComposer call showControlsBeforeCall />;
       const { rerender } = render(composer());
       expect(queryMicrophone()).toHaveAttribute('aria-pressed', 'true');
       expect(getInput()).toHaveAttribute('placeholder', 'Message');
@@ -329,6 +322,66 @@ describe('AgentComposer calls', () => {
       expect(screen.getByRole('button', { name: 'Colgar' })).toContainElement(
         screen.getByTestId('end'),
       );
+    });
+  });
+
+  describe('call controls', () => {
+    const composer = (props: Partial<AgentComposerProps> = {}) => (
+      <AgentComposer
+        onSend={vi.fn()}
+        onCallChange={vi.fn()}
+        onListeningChange={vi.fn()}
+        callControls={<button type="button">Camera</button>}
+        {...props}
+      />
+    );
+    const getRow = () => screen.getByText('Camera').closest('[inert]');
+    const getField = () => document.querySelector('[data-slot=agent-composer-field]');
+
+    it('opens a second row during a call, keeping the text and focus', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(composer());
+      const input = getInput();
+      await user.type(input, 'Draft');
+      expect(getRow()).not.toBeNull();
+      expect(getField()).not.toHaveAttribute('data-expanded');
+
+      rerender(composer({ isCallPending: true }));
+      expect(getRow()).not.toBeNull();
+
+      rerender(composer({ isInCall: true }));
+      expect(getRow()).toBeNull();
+      expect(getField()).toHaveAttribute('data-expanded');
+      expect(queryMicrophone()).toBeInTheDocument();
+      expect(getInput()).toBe(input);
+      expect(input).toHaveValue('Draft');
+      expect(input).toHaveFocus();
+
+      rerender(composer());
+      expect(getRow()).not.toBeNull();
+    });
+
+    it('can show both rows before a call', () => {
+      render(composer({ showControlsBeforeCall: true }));
+
+      expect(getRow()).toBeNull();
+      expect(queryMicrophone()).toHaveAttribute('aria-pressed', 'true');
+      expect(getCall()).toHaveAccessibleName('Start call');
+    });
+
+    it('lays out custom parts', () => {
+      render(
+        <AgentComposer onSend={vi.fn()} onCallChange={vi.fn()} isInCall>
+          <AgentComposerCallField controls={<span>Controls</span>} actions={<span>Actions</span>}>
+            <AgentComposerInput placeholder="Ask anything" />
+          </AgentComposerCallField>
+        </AgentComposer>,
+      );
+
+      expect(getInput()).toHaveAttribute('placeholder', 'Ask anything');
+      expect(screen.getByText('Controls')).toBeInTheDocument();
+      expect(screen.getByText('Actions')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'End call' })).not.toBeInTheDocument();
     });
   });
 

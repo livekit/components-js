@@ -1,6 +1,15 @@
 'use client';
 
-import { useCallback, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   type TrackReferenceOrPlaceholder,
   useChat,
@@ -154,6 +163,16 @@ export interface AgentComposerProps
   callError?: unknown;
   /** Called when the session can't start a call. Only used with `call`. */
   onCallError?: (error: unknown) => void;
+  /**
+   * More controls for a call, such as a camera and screen share. With these, the default layout
+   * opens a second row during a call, which holds the microphone button and then these.
+   */
+  callControls?: ReactNode;
+  /**
+   * Shows the call's controls before a call too, such as to start it muted.
+   * @defaultValue false
+   */
+  showControlsBeforeCall?: boolean;
   /** The default layout's placeholder, replaced by `labels.listening` while listening. */
   placeholder?: string;
   /** Text the composer shows and announces. */
@@ -192,6 +211,8 @@ function AgentComposerRoot({
   isCallPending,
   callError,
   callDisabled,
+  callControls,
+  showControlsBeforeCall,
   startsWithMicrophone,
   onStartsWithMicrophoneChange,
   placeholder,
@@ -252,6 +273,7 @@ function AgentComposerRoot({
         isCallPending,
         callError,
         callDisabled: callDisabled ?? disabled,
+        showControlsBeforeCall,
         startsWithMicrophone,
         onStartsWithMicrophoneChange,
       }}
@@ -266,14 +288,26 @@ function AgentComposerRoot({
         className={cn('flex flex-col gap-1.5 text-sm', className)}
         {...props}
       >
-        {children ?? (
-          <AgentComposerField variant="outline">
-            <AgentComposerInput placeholder={isListening ? undefined : placeholder} />
-            <AgentComposerMicrophone />
-            <AgentComposerCall />
-            <AgentComposerSubmit />
-          </AgentComposerField>
-        )}
+        {children ??
+          (callControls ? (
+            <AgentComposerCallField
+              controls={
+                <>
+                  <AgentComposerMicrophone />
+                  {callControls}
+                </>
+              }
+            >
+              <AgentComposerInput placeholder={isListening ? undefined : placeholder} />
+            </AgentComposerCallField>
+          ) : (
+            <AgentComposerField variant="outline">
+              <AgentComposerInput placeholder={isListening ? undefined : placeholder} />
+              <AgentComposerMicrophone />
+              <AgentComposerCall />
+              <AgentComposerSubmit />
+            </AgentComposerField>
+          ))}
       </Comp>
     </AgentComposerContext.Provider>
   );
@@ -403,7 +437,7 @@ function CallComposer({
  * Shift+Enter adds a new line; on touch screens, Return adds a new line and the button sends. Pass
  * parts as children to change the layout: `AgentComposerField` holds `AgentComposerInput`,
  * `AgentComposerActions`, `AgentComposerMicrophone`, `AgentComposerCall`, and
- * `AgentComposerSubmit`.
+ * `AgentComposerSubmit`. `AgentComposerCallField` is a field that opens a second row for a call.
  *
  * Use `data-disabled` to style the disabled state, `data-sending` while a message sends, and
  * `data-listening` while the microphone is on, and `data-in-call` during a call.
@@ -412,7 +446,8 @@ function CallComposer({
  * Pass `onSend` to use it anywhere, such as with your own transport or in tests.
  *
  * With `call`, it can stay on screen for a whole call: a button starts and ends the session, and the
- * microphone button mutes without hanging up. Pass `onCallChange` to start and end calls yourself.
+ * microphone button mutes without hanging up. `callControls` adds a second row that opens for the call,
+ * and `AgentComposerCallField` lays it out in a custom composer. Pass `onCallChange` to start and end calls yourself.
  *
  * @extends ComponentProps<'form'>
  *
@@ -421,6 +456,8 @@ function CallComposer({
  * <AgentComposer />
  *
  * <AgentComposer call />
+ *
+ * <AgentComposer call callControls={<CameraButton />} />
  *
  * <AgentComposer onSend={handleSend}>
  *   <AgentComposerField variant="outline" className="flex-col items-stretch">
@@ -502,6 +539,121 @@ export function AgentComposerField({
       )}
       {...props}
     />
+  );
+}
+
+/**
+ * Props for the AgentComposerCallField component.
+ */
+export interface AgentComposerCallFieldProps extends Omit<AgentComposerFieldProps, 'asChild'> {
+  /** The second row, such as `AgentComposerMicrophone` and a camera button. */
+  controls: ReactNode;
+  /**
+   * The buttons at the bottom right, in both layouts.
+   * @defaultValue `AgentComposerCall` and `AgentComposerSubmit`
+   */
+  actions?: ReactNode;
+}
+
+const CALL_FIELD_TRANSITION =
+  'duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none';
+
+/**
+ * A text box that's one row before a call, then opens a second row for the call's controls. With
+ * `showControlsBeforeCall` on `AgentComposer`, both rows always show. Pass `AgentComposerInput` as its
+ * child. Use `data-expanded` to style it while the second row shows.
+ *
+ * @extends AgentComposerFieldProps
+ *
+ * @example
+ * ```tsx
+ * <AgentComposer call>
+ *   <AgentComposerCallField controls={<AgentComposerMicrophone />}>
+ *     <AgentComposerInput autoFocus />
+ *   </AgentComposerCallField>
+ * </AgentComposer>
+ * ```
+ */
+export function AgentComposerCallField({
+  controls,
+  actions,
+  variant = 'outline',
+  className,
+  style,
+  children,
+  ...props
+}: AgentComposerCallFieldProps) {
+  const { isInCall, onCallChange, showControlsBeforeCall } =
+    useAgentComposerContext('AgentComposerCallField');
+  const expanded = isInCall || showControlsBeforeCall || !onCallChange;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [actionsWidth, setActionsWidth] = useState<number>();
+
+  // The buttons stay at the bottom right as the field opens, so the text has to leave them room.
+  // Their size differs between shadcn styles.
+  useEffect(() => {
+    const element = actionsRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setActionsWidth(element.offsetWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    // The same elements in both layouts, so the input keeps its text and focus
+    <AgentComposerField
+      variant={variant}
+      data-expanded={expanded ? '' : undefined}
+      className={cn('group/call-field relative block pl-2', className)}
+      style={
+        {
+          '--actions-width': actionsWidth === undefined ? '5rem' : `${actionsWidth}px`,
+          ...style,
+        } as CSSProperties
+      }
+      {...props}
+    >
+      <div
+        className={cn(
+          'flex pr-[calc(var(--actions-width)+0.5rem)] pl-1 transition-[padding]',
+          'group-data-expanded/call-field:pr-1',
+          CALL_FIELD_TRANSITION,
+        )}
+      >
+        {children}
+      </div>
+      <div
+        inert={!expanded}
+        className={cn(
+          '-mx-1.5 grid grid-rows-[0fr] transition-[grid-template-rows,margin]',
+          'group-data-expanded/call-field:-mb-1.5 group-data-expanded/call-field:grid-rows-[1fr]',
+          CALL_FIELD_TRANSITION,
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div
+            className={cn(
+              // The padding keeps focus rings from being cut off
+              'flex flex-wrap items-center gap-1 p-1.5 pr-[calc(var(--actions-width)+0.875rem)]',
+              // Fades in as the row opens, but leaves at once, since the microphone button does
+              'opacity-0 group-data-expanded/call-field:opacity-100',
+              'group-data-expanded/call-field:transition-opacity group-data-expanded/call-field:delay-75',
+              CALL_FIELD_TRANSITION,
+            )}
+          >
+            {controls}
+          </div>
+        </div>
+      </div>
+      <AgentComposerActions ref={actionsRef} className="absolute right-2 bottom-2 gap-2">
+        {actions ?? (
+          <>
+            <AgentComposerCall />
+            <AgentComposerSubmit />
+          </>
+        )}
+      </AgentComposerActions>
+    </AgentComposerField>
   );
 }
 

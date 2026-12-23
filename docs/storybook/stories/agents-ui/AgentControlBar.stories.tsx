@@ -1,5 +1,8 @@
 import * as React from 'react';
-import { StoryObj } from '@storybook/react-vite';
+import { Decorator, StoryObj } from '@storybook/react-vite';
+import { SessionProvider, type UseSessionReturn, useSession } from '@livekit/components-react';
+import { ConnectionState, TokenSource } from 'livekit-client';
+import { ChevronDownIcon } from 'lucide-react';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 
@@ -16,7 +19,6 @@ interface Args {
 
 export default {
   component: AgentControlBar,
-  decorators: [AgentSessionProvider],
   render: (args: Args) => {
     const props = {
       variant: args.variant,
@@ -65,22 +67,26 @@ export default {
 };
 
 export const Default: StoryObj<AgentControlBarProps> = {
+  decorators: [AgentSessionProvider],
   args: {},
 };
 
 export const Outline: StoryObj<AgentControlBarProps> = {
+  decorators: [AgentSessionProvider],
   args: {
     variant: 'outline',
   },
 };
 
 export const Livekit: StoryObj<AgentControlBarProps> = {
+  decorators: [AgentSessionProvider],
   args: {
     variant: 'livekit',
   },
 };
 
 export const NoControls: StoryObj<AgentControlBarProps> = {
+  decorators: [AgentSessionProvider],
   args: {
     controls: {
       microphone: false,
@@ -103,4 +109,83 @@ export const NoControls: StoryObj<AgentControlBarProps> = {
       </>
     );
   },
+};
+
+/** A session that pretends to connect, so a call starts and ends without a server or an agent. */
+const MockCallProvider: Decorator = (Story) => {
+  const session = useSession(
+    React.useMemo(() => TokenSource.literal({ serverUrl: '', participantToken: '' }), []),
+  );
+  const [connectionState, setConnectionState] = React.useState(ConnectionState.Disconnected);
+  const mockSession = {
+    ...session,
+    connectionState,
+    isConnected: connectionState === ConnectionState.Connected,
+    start: async () => {
+      setConnectionState(ConnectionState.Connecting);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      setConnectionState(ConnectionState.Connected);
+    },
+    end: async () => setConnectionState(ConnectionState.Disconnected),
+  } as UseSessionReturn;
+
+  return (
+    <SessionProvider session={mockSession}>
+      <Story />
+    </SessionProvider>
+  );
+};
+
+/** A stand-in for your own control. It shrinks to its icon on a narrow bar. */
+function ModelSelector() {
+  return (
+    <button
+      type="button"
+      aria-label="Model"
+      className="text-muted-foreground hover:bg-accent hover:text-foreground flex h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm"
+    >
+      <span className="hidden truncate @sm/agent-control-bar:inline">Model name</span>
+      <ChevronDownIcon className="size-4 shrink-0" />
+    </button>
+  );
+}
+
+const ALWAYS_CHAT_ARGS: Partial<AgentControlBarProps> = {
+  variant: 'default',
+  chatMode: 'always',
+  controls: { microphone: true, camera: true, screenShare: true },
+  onSend: () => new Promise((resolve) => setTimeout(resolve, 800)),
+};
+
+/**
+ * The text box stays open before, during, and after a call. Start a call to open the controls row.
+ * On a narrow bar, the call button moves to the controls row so the text keeps its width.
+ */
+export const AlwaysChat: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  args: ALWAYS_CHAT_ARGS,
+  render: (args) => <AgentControlBar {...args} className="w-[min(32rem,calc(100vw-2rem))]" />,
+};
+
+/** With your own control in the controls row, which is there before a call too. */
+export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  args: { ...ALWAYS_CHAT_ARGS, actions: <ModelSelector /> },
+};
+
+/** The same bar at several widths. */
+export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  args: { ...ALWAYS_CHAT_ARGS, actions: <ModelSelector /> },
+  render: ({ actions, ...args }) => (
+    <div className="flex flex-col gap-4">
+      {[260, 343, 400, 512].map((width) => (
+        <div key={width} className="flex flex-col gap-2">
+          <span className="text-muted-foreground text-xs">{width}px</span>
+          <AgentControlBar {...args} style={{ width }} />
+          <AgentControlBar {...args} actions={actions} style={{ width }} />
+        </div>
+      ))}
+    </div>
+  ),
 };

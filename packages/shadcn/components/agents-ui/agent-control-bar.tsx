@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { MessageSquareTextIcon } from 'lucide-react';
+import { AudioLinesIcon, MessageSquareTextIcon, SquareIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
@@ -19,11 +19,13 @@ import {
   AgentTrackToggle,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
-import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
+import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 import {
   useInputControls,
   usePublishPermissions,
+  useStartCall,
   type UseInputControlsProps,
+  type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 
 const LK_TOGGLE_VARIANT_1 = [
@@ -67,6 +69,14 @@ const MOTION_PROPS: MotionProps = {
   },
 };
 
+const CONTROLS_MOTION_PROPS: MotionProps = {
+  variants: {
+    hidden: { height: 0, opacity: 0 },
+    visible: { height: 'auto', opacity: 1 },
+  },
+  transition: { duration: 0.25, ease: [0.23, 1, 0.32, 1] },
+};
+
 interface AgentChatInputProps {
   chatOpen: boolean;
   onSend: (message: string) => Promise<void>;
@@ -94,6 +104,226 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
         <AgentComposerSubmit />
       </AgentComposerField>
     </AgentComposer>
+  );
+}
+
+type Variant = 'default' | 'outline' | 'livekit';
+
+interface DeviceControlsProps {
+  variant: Variant;
+  inputControls: UseInputControlsReturn;
+  visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
+}
+
+/** The microphone, camera, and screen share buttons, shared by both layouts. */
+function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps) {
+  const {
+    microphoneTrack,
+    cameraToggle,
+    microphoneToggle,
+    screenShareToggle,
+    handleAudioDeviceChange,
+    handleVideoDeviceChange,
+    handleMicrophoneDeviceSelectError,
+    handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
+  } = inputControls;
+
+  return (
+    <>
+      {/* Toggle Microphone */}
+      {visible.microphone && (
+        <AgentTrackControl
+          variant={variant === 'outline' ? 'outline' : 'default'}
+          kind="audioinput"
+          aria-label="Toggle microphone"
+          source={Track.Source.Microphone}
+          pressed={microphoneToggle.enabled}
+          pending={microphoneToggle.pending}
+          audioTrack={microphoneTrack}
+          onPressedChange={microphoneToggle.toggle}
+          onActiveDeviceChange={handleAudioDeviceChange}
+          onMediaDeviceError={handleMicrophoneDeviceSelectError}
+          error={microphoneError}
+          className={cn(
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Camera */}
+      {visible.camera && (
+        <AgentTrackControl
+          variant={variant === 'outline' ? 'outline' : 'default'}
+          kind="videoinput"
+          aria-label="Toggle camera"
+          source={Track.Source.Camera}
+          pressed={cameraToggle.enabled}
+          pending={cameraToggle.pending}
+          onPressedChange={cameraToggle.toggle}
+          onMediaDeviceError={handleCameraDeviceSelectError}
+          error={cameraError}
+          onActiveDeviceChange={handleVideoDeviceChange}
+          className={cn(
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Screen Share */}
+      {visible.screenShare && (
+        <AgentTrackToggle
+          variant={variant === 'outline' ? 'outline' : 'default'}
+          aria-label="Toggle screen share"
+          source={Track.Source.ScreenShare}
+          pressed={screenShareToggle.enabled}
+          pending={screenShareToggle.pending}
+          onPressedChange={screenShareToggle.toggle}
+          className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
+        />
+      )}
+    </>
+  );
+}
+
+const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
+
+interface AlwaysChatLayoutProps extends DeviceControlsProps {
+  isConnected: boolean;
+  canStart: boolean;
+  onSend?: (message: string) => void | Promise<void>;
+  onStartCall?: () => void | Promise<void>;
+  onCallError?: (error: unknown) => void;
+  onDeviceError?: UseInputControlsProps['onDeviceError'];
+  actions?: ReactNode;
+  endCall: ReactNode;
+}
+
+/**
+ * The text row, and a controls row under it that opens during a call or for `actions`. On a narrow
+ * bar the call button moves down to the controls row, so the text keeps its width.
+ */
+function AlwaysChatLayout({
+  variant,
+  inputControls,
+  visible,
+  isConnected,
+  canStart,
+  onSend,
+  onStartCall,
+  onCallError,
+  onDeviceError,
+  actions,
+  endCall,
+}: AlwaysChatLayoutProps) {
+  const call = useStartCall({ onStartCall, onCallError, onDeviceError, isConnected });
+  const { clearMicrophoneError } = call;
+  const microphoneEnabled = inputControls.microphoneToggle.enabled;
+  useEffect(() => {
+    if (microphoneEnabled) clearMicrophoneError();
+  }, [microphoneEnabled, clearMicrophoneError]);
+
+  const startRef = useRef<HTMLButtonElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const wasConnected = useRef(isConnected);
+  // The start and end buttons replace each other, so a press would drop keyboard focus
+  useEffect(() => {
+    if (wasConnected.current === isConnected) return;
+    wasConnected.current = isConnected;
+    if (document.activeElement !== document.body) return;
+    // The row rather than End call, so pressing Enter twice doesn't end the call
+    (isConnected ? controlsRef : startRef).current?.focus({ preventScroll: true });
+  }, [isConnected]);
+
+  const showStart = canStart && !isConnected;
+  const hasControls = isConnected || actions != null;
+  const startError = call.microphoneError
+    ? describeMediaError('Microphone', call.microphoneError)
+    : call.callError != null
+      ? START_CALL_FAILED
+      : undefined;
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-2">
+      {/* `contents` puts the form's parts on this grid, with the controls outside the form */}
+      <AgentComposer
+        // Switching between the session's chat and `onSend` would remount it, so pick once
+        onSend={onSend}
+        onError={console.error}
+        className={cn('contents', variant === 'livekit' && '[&_button]:rounded-full')}
+      >
+        <AgentComposerInput
+          placeholder="Type something..."
+          className={cn(
+            'col-start-1 row-start-1 pl-1',
+            // Without a call button beside it, the text takes its place
+            showStart ? 'col-span-2 @2xs/agent-control-bar:col-span-1' : 'col-span-2',
+          )}
+        />
+        {showStart && (
+          <AgentIconToggle
+            ref={startRef}
+            variant={variant === 'outline' ? 'outline' : 'default'}
+            icon={<AudioLinesIcon />}
+            tooltip="Start call"
+            aria-label="Start call"
+            // Its name says what a press does, so it's a plain button to screen readers
+            aria-pressed={undefined}
+            pending={call.pending}
+            error={startError}
+            onPressedChange={call.start}
+            className="text-muted-foreground hover:bg-accent hover:text-foreground col-start-3 row-start-2 mt-2 size-9 min-w-9 p-0 @2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0"
+          />
+        )}
+        <AgentComposerSubmit className="col-start-3 row-start-1" />
+      </AgentComposer>
+
+      <motion.div
+        {...CONTROLS_MOTION_PROPS}
+        initial={false}
+        animate={hasControls ? 'visible' : 'hidden'}
+        inert={!hasControls}
+        className={cn(
+          // Room for focus rings, which the closed row's `overflow-hidden` would clip
+          'row-start-2 -mx-1 -mb-1 overflow-hidden px-1 pb-1',
+          showStart
+            ? // The call button is on this row while the bar is narrow
+              'col-span-2 @2xs/agent-control-bar:col-span-3'
+            : 'col-span-3',
+        )}
+      >
+        <div
+          ref={controlsRef}
+          role="group"
+          aria-label="Call controls"
+          tabIndex={-1}
+          // Padding instead of a grid gap, so the closed row takes no space
+          className="flex flex-wrap items-center gap-1 pt-2 outline-none"
+        >
+          {isConnected && (
+            <DeviceControls
+              variant={variant}
+              inputControls={{
+                ...inputControls,
+                microphoneError: inputControls.microphoneError ?? call.microphoneError,
+              }}
+              visible={visible}
+            />
+          )}
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            {actions}
+            {isConnected && endCall}
+          </div>
+        </div>
+      </motion.div>
+    </div>
   );
 }
 
@@ -129,6 +359,12 @@ export interface AgentControlBarControls {
    * @defaultValue true (if data publish permission is granted)
    */
   chat?: boolean;
+  /**
+   * Whether to show the start call button. Only used with `chatMode="always"`.
+   *
+   * @defaultValue true
+   */
+  start?: boolean;
 }
 
 export interface AgentControlBarProps extends UseInputControlsProps {
@@ -137,7 +373,37 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    *
    * @default 'default'
    */
-  variant?: 'default' | 'outline' | 'livekit';
+  variant?: Variant;
+  /**
+   * `toggle` has a button that opens and closes the text box, and expects a session that's already
+   * connected. `always` keeps the text box open, before, during, and after a call, and adds a
+   * button that starts the call.
+   *
+   * @default 'toggle'
+   */
+  chatMode?: 'toggle' | 'always';
+  /**
+   * Sends a typed message, instead of the session's chat. Without it, the text box in
+   * `chatMode="always"` is disabled until the session connects. Pass it or leave it out for the
+   * control bar's lifetime.
+   */
+  onSend?: (message: string) => void | Promise<void>;
+  /**
+   * Your own controls, such as a model selector, shown in the controls row before End call. With
+   * `chatMode="always"`, the row is there before a call too.
+   */
+  actions?: ReactNode;
+  /**
+   * Starts the call, instead of the session's `start`, such as to create a conversation first.
+   * Return a promise to show the button as busy until it settles, and reject to show an error.
+   * Only used with `chatMode="always"`.
+   */
+  onStartCall?: () => void | Promise<void>;
+  /**
+   * The callback for when a call can't start. A blocked or missing microphone goes to
+   * `onDeviceError` instead. Only used with `chatMode="always"`.
+   */
+  onCallError?: (error: unknown) => void;
   /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
@@ -169,7 +435,7 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    * @default false
    */
   isChatOpen?: boolean;
-  /** The callback for when the user disconnects. */
+  /** The callback for when the user presses End call. */
   onDisconnect?: () => void;
   /** The callback for when the chat is opened or closed. */
   onIsChatOpenChange?: (open: boolean) => void;
@@ -180,7 +446,8 @@ export interface AgentControlBarProps extends UseInputControlsProps {
 /**
  * A control bar specifically designed for voice assistant interfaces. Provides controls for
  * microphone, camera, screen share, chat, and disconnect. Includes an expandable chat input for
- * text-based interaction with the agent.
+ * text-based interaction with the agent, or with `chatMode="always"`, one that stays open and has a
+ * button to start the call.
  *
  * @example
  *
@@ -202,6 +469,11 @@ export interface AgentControlBarProps extends UseInputControlsProps {
  */
 export function AgentControlBar({
   variant = 'default',
+  chatMode = 'toggle',
+  onSend,
+  actions,
+  onStartCall,
+  onCallError,
   controls,
   isChatOpen = false,
   isConnected: isConnectedProp,
@@ -217,21 +489,10 @@ export function AgentControlBar({
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
-  const {
-    microphoneTrack,
-    cameraToggle,
-    microphoneToggle,
-    screenShareToggle,
-    handleAudioDeviceChange,
-    handleVideoDeviceChange,
-    handleMicrophoneDeviceSelectError,
-    handleCameraDeviceSelectError,
-    microphoneError,
-    cameraError,
-  } = useInputControls({ onDeviceError, saveUserChoices });
+  const inputControls = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
-    await send(message);
+    await (onSend ?? send)(message);
   };
 
   const visibleControls = {
@@ -242,12 +503,45 @@ export function AgentControlBar({
     chat: controls?.chat ?? publishPermissions.data,
   };
 
+  const isAlwaysChat = chatMode === 'always';
   const isEmpty = Object.values(visibleControls).every((value) => !value);
 
-  if (isEmpty) {
+  if (isEmpty && !isAlwaysChat && !actions) {
     console.warn('AgentControlBar: `visibleControls` contains only false values.');
     return null;
   }
+
+  const endCall = visibleControls.leave && (
+    <AgentDisconnectButton
+      icon={isAlwaysChat ? <SquareIcon className="fill-current" /> : undefined}
+      onClick={onDisconnect}
+      disabled={!isConnected}
+      className={cn(
+        // As wide as the send button while its text is hidden
+        isAlwaysChat && 'has-[>svg]:px-2.5',
+        variant === 'livekit' &&
+          'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
+      )}
+    >
+      <span
+        className={cn(
+          'sr-only uppercase',
+          // Your own controls need the room for longer
+          actions ? '@md/agent-control-bar:not-sr-only' : '@sm/agent-control-bar:not-sr-only',
+        )}
+      >
+        End{' '}
+        <span
+          className={cn(
+            'sr-only',
+            actions ? '@lg/agent-control-bar:not-sr-only' : '@md/agent-control-bar:not-sr-only',
+          )}
+        >
+          call
+        </span>
+      </span>
+    </AgentDisconnectButton>
+  );
 
   return (
     <div
@@ -255,118 +549,79 @@ export function AgentControlBar({
       className={cn(
         '@container/agent-control-bar bg-background border-input/50 dark:border-muted flex flex-col border p-3 drop-shadow-md/3',
         variant === 'livekit' ? 'rounded-[31px]' : 'rounded-lg',
+        isAlwaysChat && [
+          'transition-[color,box-shadow]',
+          'has-[[data-slot=agent-composer-input]:focus-visible]:border-ring',
+          'has-[[data-slot=agent-composer-input]:focus-visible]:ring-ring/50',
+          'has-[[data-slot=agent-composer-input]:focus-visible]:ring-[3px]',
+        ],
         className,
       )}
       {...props}
     >
-      <motion.div
-        {...MOTION_PROPS}
-        inert={!(isChatOpen || isChatOpenUncontrolled)}
-        animate={isChatOpen || isChatOpenUncontrolled ? 'visible' : 'hidden'}
-        className="border-input/50 flex w-full items-start overflow-hidden border-b"
-      >
-        <AgentChatInput
-          chatOpen={isChatOpen || isChatOpenUncontrolled}
-          onSend={handleSendMessage}
-          className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
+      {isAlwaysChat ? (
+        <AlwaysChatLayout
+          variant={variant}
+          inputControls={inputControls}
+          visible={visibleControls}
+          isConnected={isConnected}
+          canStart={controls?.start ?? true}
+          onSend={onSend}
+          onStartCall={onStartCall}
+          onCallError={onCallError}
+          onDeviceError={onDeviceError}
+          actions={actions}
+          endCall={endCall}
         />
-      </motion.div>
-
-      <div className="flex gap-1">
-        <div className="flex grow gap-1">
-          {/* Toggle Microphone */}
-          {visibleControls.microphone && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="audioinput"
-              aria-label="Toggle microphone"
-              source={Track.Source.Microphone}
-              pressed={microphoneToggle.enabled}
-              pending={microphoneToggle.pending}
-              audioTrack={microphoneTrack}
-              onPressedChange={microphoneToggle.toggle}
-              onActiveDeviceChange={handleAudioDeviceChange}
-              onMediaDeviceError={handleMicrophoneDeviceSelectError}
-              error={microphoneError}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Camera */}
-          {visibleControls.camera && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="videoinput"
-              aria-label="Toggle camera"
-              source={Track.Source.Camera}
-              pressed={cameraToggle.enabled}
-              pending={cameraToggle.pending}
-              onPressedChange={cameraToggle.toggle}
-              onMediaDeviceError={handleCameraDeviceSelectError}
-              error={cameraError}
-              onActiveDeviceChange={handleVideoDeviceChange}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Screen Share */}
-          {visibleControls.screenShare && (
-            <AgentTrackToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              aria-label="Toggle screen share"
-              source={Track.Source.ScreenShare}
-              pressed={screenShareToggle.enabled}
-              pending={screenShareToggle.pending}
-              onPressedChange={screenShareToggle.toggle}
-              className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
-            />
-          )}
-
-          {/* Toggle Transcript */}
-          {visibleControls.chat && (
-            <AgentIconToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              pressed={isChatOpen || isChatOpenUncontrolled}
-              icon={<MessageSquareTextIcon />}
-              aria-label="Toggle transcript"
-              onPressedChange={(state) => {
-                if (!onIsChatOpenChange) setIsChatOpenUncontrolled(state);
-                else onIsChatOpenChange(state);
-              }}
-              className={agentTrackToggleVariants({
-                variant: variant === 'outline' ? 'outline' : 'default',
-                className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
-              })}
-            />
-          )}
-        </div>
-
-        {/* Disconnect */}
-        {visibleControls.leave && (
-          <AgentDisconnectButton
-            onClick={onDisconnect}
-            disabled={!isConnected}
-            className={cn(
-              variant === 'livekit' &&
-                'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
-            )}
+      ) : (
+        <>
+          <motion.div
+            {...MOTION_PROPS}
+            inert={!(isChatOpen || isChatOpenUncontrolled)}
+            animate={isChatOpen || isChatOpenUncontrolled ? 'visible' : 'hidden'}
+            className="border-input/50 flex w-full items-start overflow-hidden border-b"
           >
-            <span className="sr-only @sm/agent-control-bar:not-sr-only uppercase">
-              End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
-            </span>
-          </AgentDisconnectButton>
-        )}
-      </div>
+            <AgentChatInput
+              chatOpen={isChatOpen || isChatOpenUncontrolled}
+              onSend={handleSendMessage}
+              className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
+            />
+          </motion.div>
+
+          <div className="flex gap-1">
+            <div className="flex grow gap-1">
+              <DeviceControls
+                variant={variant}
+                inputControls={inputControls}
+                visible={visibleControls}
+              />
+
+              {/* Toggle Transcript */}
+              {visibleControls.chat && (
+                <AgentIconToggle
+                  variant={variant === 'outline' ? 'outline' : 'default'}
+                  pressed={isChatOpen || isChatOpenUncontrolled}
+                  icon={<MessageSquareTextIcon />}
+                  aria-label="Toggle transcript"
+                  onPressedChange={(state) => {
+                    if (!onIsChatOpenChange) setIsChatOpenUncontrolled(state);
+                    else onIsChatOpenChange(state);
+                  }}
+                  className={agentTrackToggleVariants({
+                    variant: variant === 'outline' ? 'outline' : 'default',
+                    className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                  })}
+                />
+              )}
+            </div>
+
+            {actions}
+
+            {/* Disconnect */}
+            {endCall}
+          </div>
+        </>
+      )}
     </div>
   );
 }

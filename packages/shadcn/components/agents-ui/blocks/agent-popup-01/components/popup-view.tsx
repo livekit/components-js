@@ -5,7 +5,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { StartAudioButton } from '@/components/agents-ui/start-audio-button';
 import { type AgentControlBarControls } from '@/components/agents-ui/agent-control-bar';
 import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
-import type { AudioVisualizerConfig } from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
+import type {
+  AgentSessionViewLabels,
+  AudioVisualizerConfig,
+} from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
 import { cn } from '@/lib/utils';
 import type { AgentPopupError } from './agent-popup-block';
 import { Button } from '@/components/ui/button';
@@ -57,6 +60,7 @@ export interface PopupViewProps {
   preConnectMessage?: string;
   isPreConnectBufferEnabled?: boolean;
   audioVisualizer?: AudioVisualizerConfig;
+  labels?: Partial<AgentSessionViewLabels>;
   onDisconnect?: () => void;
 }
 
@@ -69,6 +73,7 @@ export function PopupView({
   isPreConnectBufferEnabled,
   preConnectMessage,
   audioVisualizer,
+  labels,
   onDisconnect,
 }: PopupViewProps) {
   return (
@@ -90,6 +95,7 @@ export function PopupView({
           isPreConnectBufferEnabled={isPreConnectBufferEnabled}
           preConnectMessage={preConnectMessage}
           audioVisualizer={audioVisualizer}
+          labels={labels}
           onDisconnect={onDisconnect}
         />
       </div>

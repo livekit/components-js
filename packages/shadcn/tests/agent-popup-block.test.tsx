@@ -113,6 +113,15 @@ describe('AgentPopup_01', () => {
     });
   });
 
+  it('forwards labels to PopupView', async () => {
+    const labels = { listening: 'Asistan dinliyor' };
+    render(<AgentPopup_01 tokenSource={tokenSource} labels={labels} />);
+    await act(async () => {
+      screen.getByTestId('trigger').click();
+    });
+    expect(popupViewMock.mock.lastCall![0].labels).toEqual(labels);
+  });
+
   it('forwards merged controls to PopupView when open', async () => {
     render(<AgentPopup_01 tokenSource={tokenSource} controls={{ chat: true }} />);
     await act(async () => {

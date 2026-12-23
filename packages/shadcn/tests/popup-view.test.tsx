@@ -56,6 +56,12 @@ describe('PopupView', () => {
     });
   });
 
+  it('forwards labels to AgentSessionView_01', () => {
+    const labels = { listening: 'Asistan dinliyor' };
+    render(<PopupView controls={CONTROLS} labels={labels} />);
+    expect(agentSessionViewMock.mock.lastCall![0].labels).toEqual(labels);
+  });
+
   it('does not render the error overlay when there is no error', () => {
     render(<PopupView controls={CONTROLS} />);
     expect(screen.queryByTestId('error-overlay')).not.toBeInTheDocument();

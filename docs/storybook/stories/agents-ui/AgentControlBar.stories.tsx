@@ -172,6 +172,15 @@ export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
 };
 
 /**
+ * The microphone, camera, and screen share buttons show before the call too, to choose what's on when
+ * it starts. Screen share waits for the call. Nothing asks for permission until the call starts.
+ */
+export const AlwaysChatWithControlsBeforeCall: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  args: { ...ALWAYS_CHAT_ARGS, showControlsBeforeCall: true },
+};
+
+/**
  * With your own buttons before the text, from `inputActions`. The dashed one is a stand-in that
  * attaches files, which the kit shows above the text until they're sent.
  */
@@ -180,7 +189,8 @@ export const AlwaysChatWithInputActions: StoryObj<AgentControlBarProps> = {
   args: { ...ALWAYS_CHAT_ARGS, inputActions: <YourAttachButton /> },
 };
 
-/** The same bar at several widths, on its own, with `actions`, and with `inputActions`. */
+/** The same bar at several widths, on its own, with `actions`, with `inputActions`, and with
+ * `showControlsBeforeCall`. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
@@ -192,6 +202,7 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
           <AgentControlBar {...args} style={{ width }} />
           <AgentControlBar {...args} actions={actions} style={{ width }} />
           <AgentControlBar {...args} inputActions={<YourAttachButton />} style={{ width }} />
+          <AgentControlBar {...args} showControlsBeforeCall style={{ width }} />
         </div>
       ))}
     </div>

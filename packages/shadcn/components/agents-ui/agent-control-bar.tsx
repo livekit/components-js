@@ -52,13 +52,6 @@ const LK_TOGGLE_VARIANT_2 = [
   'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
 ];
 
-// Closed chat isn't a device that's off, so it isn't red
-const GHOST_WHEN_OFF = [
-  'data-[state=off]:bg-transparent data-[state=off]:text-foreground',
-  'data-[state=off]:hover:bg-accent data-[state=off]:hover:text-accent-foreground',
-  'data-[state=off]:focus-visible:ring-ring/50',
-];
-
 const MOTION_PROPS: MotionProps = {
   variants: {
     hidden: {
@@ -760,10 +753,7 @@ export function AgentControlBar({
                   }}
                   className={agentTrackToggleVariants({
                     variant: variant === 'outline' ? 'outline' : 'default',
-                    className: cn(
-                      variant === 'default' && GHOST_WHEN_OFF,
-                      variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
-                    ),
+                    className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
                   })}
                 />
               )}

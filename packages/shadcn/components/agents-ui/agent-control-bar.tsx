@@ -9,11 +9,9 @@ import { motion, type MotionProps } from 'motion/react';
 import { cn } from '@/lib/utils';
 import {
   AgentComposer,
-  AgentComposerAttachments,
   AgentComposerField,
   AgentComposerInput,
   AgentComposerSubmit,
-  type AgentComposerProps,
 } from '@/components/agents-ui/agent-composer';
 import { AgentDisconnectButton } from '@/components/agents-ui/agent-disconnect-button';
 import { AgentTrackControl } from '@/components/agents-ui/agent-track-control';
@@ -89,12 +87,11 @@ const CONTROLS_MOTION_PROPS: MotionProps = {
 
 interface AgentChatInputProps {
   chatOpen: boolean;
-  onSend: NonNullable<AgentComposerProps['onSend']>;
-  inputActions?: ReactNode;
+  onSend: (message: string) => Promise<void>;
   className?: string;
 }
 
-function AgentChatInput({ chatOpen, onSend, inputActions, className }: AgentChatInputProps) {
+function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -110,9 +107,7 @@ function AgentChatInput({ chatOpen, onSend, inputActions, className }: AgentChat
       onError={console.error}
       className={cn('mb-3 grow rounded-md pl-1', className)}
     >
-      {inputActions != null && <AgentComposerAttachments />}
       <AgentComposerField>
-        {inputActions}
         <AgentComposerInput ref={inputRef} placeholder="Type something..." />
         <AgentComposerSubmit className="disabled:text-secondary-foreground disabled:opacity-50" />
       </AgentComposerField>
@@ -269,8 +264,7 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
 interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
   isConnected: boolean;
   canStart: boolean;
-  onSend?: AgentComposerProps['onSend'];
-  inputActions?: ReactNode;
+  onSend?: (message: string) => void | Promise<void>;
   onStartCall?: (options: StartCallOptions) => void | Promise<void>;
   onCallError?: (error: unknown) => void;
   onDeviceError?: UseInputControlsProps['onDeviceError'];
@@ -280,7 +274,7 @@ interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
 }
 
 /**
- * Attached files, the text row, and a controls row under it that opens during a call or for `actions`. On a narrow
+ * The text row, and a controls row under it that opens during a call or for `actions`. On a narrow
  * bar the call button moves down to the controls row, so the text keeps its width.
  */
 function AlwaysChatLayout({
@@ -289,7 +283,6 @@ function AlwaysChatLayout({
   isConnected,
   canStart,
   onSend,
-  inputActions,
   onStartCall,
   onCallError,
   onDeviceError,
@@ -366,23 +359,14 @@ function AlwaysChatLayout({
         onError={console.error}
         className="contents"
       >
-        {inputActions != null && (
-          <AgentComposerAttachments className="col-span-3 col-start-1 row-start-1 mb-2" />
-        )}
-        <div
+        <AgentComposerInput
+          placeholder="Type something..."
           className={cn(
-            'col-start-1 row-start-2 flex min-w-0 items-end gap-1',
+            'col-start-1 row-start-1 pl-1',
             // Without a call button beside it, the text takes its place
-            !showStart
-              ? 'col-span-2'
-              : inputActions != null
-                ? 'col-span-2 @xs/agent-control-bar:col-span-1'
-                : 'col-span-2 @2xs/agent-control-bar:col-span-1',
+            showStart ? 'col-span-2 @2xs/agent-control-bar:col-span-1' : 'col-span-2',
           )}
-        >
-          {inputActions}
-          <AgentComposerInput placeholder="Type something..." className="pl-1" />
-        </div>
+        />
         {showStart && (
           <AgentIconToggle
             ref={startRef}
@@ -402,16 +386,13 @@ function AlwaysChatLayout({
               className: cn(
                 // An action, so not dimmed like a device that's off
                 'data-[state=off]:text-foreground',
-                'col-start-3 row-start-3 mt-2',
-                // Your own buttons take room from the text, so the bar needs to be wider
-                inputActions != null
-                  ? '@xs/agent-control-bar:col-start-2 @xs/agent-control-bar:row-start-2 @xs/agent-control-bar:mt-0'
-                  : '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-2 @2xs/agent-control-bar:mt-0',
+                'col-start-3 row-start-2 mt-2',
+                '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
               ),
             })}
           />
         )}
-        <AgentComposerSubmit className="col-start-3 row-start-2 disabled:bg-transparent" />
+        <AgentComposerSubmit className="col-start-3 row-start-1 disabled:bg-transparent" />
       </AgentComposer>
 
       <motion.div
@@ -421,13 +402,11 @@ function AlwaysChatLayout({
         inert={!hasControls}
         className={cn(
           // Room for focus rings, which the closed row's `overflow-hidden` would clip
-          'row-start-3 -mx-1 -mb-1 overflow-hidden px-1 pb-1',
-          // The call button is on this row while the bar is narrow
-          !showStart
-            ? 'col-span-3'
-            : inputActions != null
-              ? 'col-span-2 @xs/agent-control-bar:col-span-3'
-              : 'col-span-2 @2xs/agent-control-bar:col-span-3',
+          'row-start-2 -mx-1 -mb-1 overflow-hidden px-1 pb-1',
+          showStart
+            ? // The call button is on this row while the bar is narrow
+              'col-span-2 @2xs/agent-control-bar:col-span-3'
+            : 'col-span-3',
         )}
       >
         <div
@@ -517,17 +496,11 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   chatMode?: 'toggle' | 'always';
   /**
-   * Sends a message, instead of the session's chat, with any files in `options.attachments`. Without it, the text box in
+   * Sends a typed message, instead of the session's chat. Without it, the text box in
    * `chatMode="always"` is disabled until the session connects. Pass it or leave it out for the
    * control bar's lifetime.
    */
-  onSend?: AgentComposerProps['onSend'];
-  /**
-   * Your own buttons before the text, for something that changes the message. One that attaches files
-   * can use `useAgentComposerAttachments`, and the files show above the text. They're inside the
-   * message's form, so give them `type="button"`.
-   */
-  inputActions?: ReactNode;
+  onSend?: (message: string) => void | Promise<void>;
   /**
    * Your own controls, such as a model selector, shown in the controls row before End call. With
    * `chatMode="always"`, the row is there before a call too.
@@ -621,7 +594,6 @@ export function AgentControlBar({
   variant = 'default',
   chatMode = 'toggle',
   onSend,
-  inputActions,
   actions,
   showControlsBeforeCall = false,
   onStartCall,
@@ -643,9 +615,8 @@ export function AgentControlBar({
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
   const inputControls = useInputControls({ onDeviceError, saveUserChoices });
 
-  const handleSendMessage: AgentComposerProps['onSend'] = async (message, options) => {
-    const sendMessage = onSend ?? send;
-    await (options ? sendMessage(message, options) : sendMessage(message));
+  const handleSendMessage = async (message: string) => {
+    await (onSend ?? send)(message);
   };
 
   // Permissions come with the connection, so before a call assume there are some
@@ -725,7 +696,6 @@ export function AgentControlBar({
           isConnected={isConnected}
           canStart={controls?.start ?? true}
           onSend={onSend}
-          inputActions={inputActions}
           onStartCall={onStartCall}
           onCallError={onCallError}
           onDeviceError={onDeviceError}
@@ -744,7 +714,6 @@ export function AgentControlBar({
             <AgentChatInput
               chatOpen={isChatOpen || isChatOpenUncontrolled}
               onSend={handleSendMessage}
-              inputActions={inputActions}
               className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
             />
           </motion.div>

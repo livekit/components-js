@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConnectionState } from 'livekit-client';
-import { useAgentComposerAttachments } from '@/components/agents-ui/agent-composer';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 
 const sendMock = vi.fn();
@@ -51,11 +50,6 @@ const getStart = () => screen.getByRole('button', { name: 'Start call' });
 const queryStart = () => screen.queryByRole('button', { name: 'Start call' });
 const queryEnd = () => screen.queryByRole('button', { name: /end call/i });
 const queryMicrophone = () => screen.queryByRole('button', { name: 'Toggle microphone' });
-
-function AttachInput() {
-  const { addAttachments } = useAgentComposerAttachments();
-  return <input type="file" onChange={(event) => addAttachments(event.target.files ?? [])} />;
-}
 
 describe('AgentControlBar with chatMode="always"', () => {
   beforeEach(() => {
@@ -236,23 +230,6 @@ describe('AgentControlBar with chatMode="always"', () => {
     rerender(bar());
     expect(queryEnd()).not.toBeInTheDocument();
   });
-
-  it.each(['always', 'toggle'] as const)(
-    'sends files your own button attached in %s mode',
-    async (chatMode) => {
-      const user = userEvent.setup();
-      connectionState = ConnectionState.Connected;
-      const file = new File(['a'], 'photo.png', { type: 'image/png' });
-      render(<AgentControlBar chatMode={chatMode} isChatOpen inputActions={<AttachInput />} />);
-
-      await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file);
-      expect(screen.getByRole('listitem')).toHaveTextContent('photo.png');
-      await user.type(getInput(), 'Look{Enter}');
-
-      // Always mode adds nothing of its own: the composer sends through the session's chat
-      expect(sendMock).toHaveBeenCalledWith('Look', { attachments: [file] });
-    },
-  );
 
   describe('showControlsBeforeCall', () => {
     const bar = (props = {}) => (

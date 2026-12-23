@@ -2,34 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StoryObj } from '@storybook/react-vite';
 import {
   type ReceivedChatMessage,
-  RoomAudioRenderer,
-  SessionProvider,
   useAgent,
-  useSession,
   useSessionContext,
   useSessionMessages,
 } from '@livekit/components-react';
-import {
-  createLocalAudioTrack,
-  type LocalAudioTrack,
-  Participant,
-  Room,
-  TokenSource,
-} from 'livekit-client';
+import { Participant, Room } from 'livekit-client';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
+import { SmilePlusIcon } from 'lucide-react';
 import {
   AgentChatTranscript,
   AgentComposer,
-  AgentComposerActions,
-  AgentComposerCall,
-  AgentComposerCallField,
   AgentComposerField,
   AgentComposerInput,
-  AgentComposerMicrophone,
   AgentComposerSubmit,
   AgentComposerProps,
-  AgentTrackControl,
-  AgentTrackToggle,
 } from '@livekit/agents-ui';
 
 interface Args extends AgentComposerProps {
@@ -97,53 +83,12 @@ function useMockChat({
   return { messages, send, responding };
 }
 
-/**
- * Opens your real microphone while listening, so the button shows a spinner while it starts and
- * an error if you block access.
- */
-function useMockMicrophone(initialError?: unknown) {
-  const [listening, setListening] = useState(false);
-  const [track, setTrack] = useState<LocalAudioTrack>();
-  const [error, setError] = useState<unknown>(initialError);
-  const pending = listening && !track && error === undefined;
-
-  useEffect(() => {
-    if (!listening) return;
-    let cancelled = false;
-    let opened: LocalAudioTrack | undefined;
-    createLocalAudioTrack()
-      .then((created) => {
-        opened = created;
-        if (cancelled) created.stop();
-        else setTrack(created);
-      })
-      .catch((reason: unknown) => {
-        if (cancelled) return;
-        setError(reason);
-        setListening(false);
-      });
-    return () => {
-      cancelled = true;
-      opened?.stop();
-      setTrack(undefined);
-    };
-  }, [listening]);
-
-  const handleListeningChange = (next: boolean) => {
-    setError(undefined);
-    setListening(next);
-  };
-
-  return { listening, onListeningChange: handleListeningChange, pending, error, track };
-}
-
-function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, ...props }: Args) {
+function MockChat({ sendDelay, failSend, replyDelay, children, ...props }: Args) {
   const { messages, send, responding } = useMockChat({
     sendDelay,
     failSend,
     replyDelay,
   });
-  const microphone = useMockMicrophone(microphoneError);
 
   return (
     <div className="flex h-[480px] w-96 flex-col gap-2">
@@ -152,15 +97,7 @@ function MockChat({ sendDelay, failSend, replyDelay, microphoneError, children, 
         agentState={responding ? 'thinking' : 'listening'}
         className="flex-1"
       />
-      <AgentComposer
-        isListening={microphone.listening}
-        onListeningChange={microphone.onListeningChange}
-        isMicrophonePending={microphone.pending}
-        microphoneError={microphone.error}
-        microphoneTrack={microphone.track}
-        {...props}
-        onSend={send}
-      >
+      <AgentComposer {...props} onSend={send}>
         {children}
       </AgentComposer>
     </div>
@@ -172,10 +109,6 @@ export default {
   subcomponents: {
     AgentComposerField,
     AgentComposerInput,
-    AgentComposerActions,
-    AgentComposerMicrophone,
-    AgentComposerCall,
-    AgentComposerCallField,
     AgentComposerSubmit,
   },
   render: (args: Args) => <MockChat {...args} />,
@@ -220,145 +153,27 @@ export const Disabled: StoryObj<Args> = {
   },
 };
 
-/**
- * The microphone couldn't start because access is blocked. Hovering or focusing it shows a tooltip
- * that says to allow it in the browser's site settings, and clicking it asks for your microphone
- * again.
- */
-export const MicrophoneBlocked: StoryObj<Args> = {
-  args: {
-    microphoneError: Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }),
-  },
-};
-
-/** Custom parts: a slot for your own actions on the left of the lower row, with the microphone and send on the right. */
-export const WithActions: StoryObj<Args> = {
+/** Custom parts: your own button in the text row, for something that changes the message. */
+export const WithButton: StoryObj<Args> = {
   render: (args: Args) => (
     <MockChat {...args}>
-      <AgentComposerField className="border-input flex-col items-stretch gap-1 rounded-lg border p-2">
-        <AgentComposerInput placeholder={args.placeholder} className="px-1" />
-        <div className="flex items-center justify-between gap-2">
-          <AgentComposerActions>
-            {/* A stand-in for your own controls, such as attachments or a mode switch */}
-            <div className="text-muted-foreground flex h-9 items-center rounded-md border border-dashed px-3 text-xs">
-              Your actions
-            </div>
-          </AgentComposerActions>
-          <AgentComposerActions className="gap-2">
-            <AgentComposerMicrophone />
-            <AgentComposerSubmit />
-          </AgentComposerActions>
-        </div>
+      <AgentComposerField className="border-input rounded-lg border p-2">
+        {/* A stand-in for your own button */}
+        <button
+          type="button"
+          aria-label="Add emoji"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-9 shrink-0 items-center justify-center rounded-md [&_svg]:size-4"
+        >
+          <SmilePlusIcon />
+        </button>
+        <AgentComposerInput placeholder={args.placeholder} />
+        <AgentComposerSubmit />
       </AgentComposerField>
     </MockChat>
   ),
 };
 
-// Never started: it gives the microphone menu a room to pick a device for
-const MOCK_TOKEN_SOURCE = TokenSource.literal({ serverUrl: '', participantToken: '' });
-
-function MockCall({
-  sendDelay,
-  failSend,
-  replyDelay,
-  withVideo = false,
-  ...props
-}: Args & { withVideo?: boolean }) {
-  const { messages, send } = useMockChat({ sendDelay, failSend, replyDelay });
-  const session = useSession(MOCK_TOKEN_SOURCE);
-  const microphone = useMockMicrophone();
-  const [call, setCall] = useState<'off' | 'starting' | 'on'>('off');
-  const [camera, setCamera] = useState(false);
-  const [screenShare, setScreenShare] = useState(false);
-
-  useEffect(() => {
-    if (call !== 'starting') return;
-    const timeout = setTimeout(() => setCall('on'), 1000);
-    return () => clearTimeout(timeout);
-  }, [call]);
-
-  const handleCallChange = (next: boolean, options: { microphone: boolean }) => {
-    setCall(next ? 'starting' : 'off');
-    if (!next) {
-      setCamera(false);
-      setScreenShare(false);
-    }
-    microphone.onListeningChange(next && options.microphone);
-  };
-
-  return (
-    <SessionProvider session={session}>
-      <div className="flex h-[480px] w-96 flex-col gap-2">
-        <AgentChatTranscript messages={messages} className="flex-1" />
-        <AgentComposer
-          {...props}
-          onSend={send}
-          isInCall={call === 'on'}
-          isCallPending={call === 'starting'}
-          onCallChange={handleCallChange}
-          isListening={microphone.listening}
-          onListeningChange={microphone.onListeningChange}
-          isMicrophonePending={microphone.pending}
-          microphoneError={microphone.error}
-          microphoneTrack={microphone.track}
-          callControls={
-            withVideo && (
-              <>
-                <AgentTrackControl
-                  variant="subtle"
-                  kind="videoinput"
-                  source="camera"
-                  aria-label="Camera"
-                  tooltip="Camera"
-                  deviceSelectLabel="Choose camera"
-                  pressed={camera}
-                  onPressedChange={setCamera}
-                />
-                <AgentTrackToggle
-                  variant="subtle"
-                  source="screen_share"
-                  aria-label="Screen share"
-                  tooltip="Screen share"
-                  pressed={screenShare}
-                  onPressedChange={setScreenShare}
-                />
-              </>
-            )
-          }
-        />
-      </div>
-    </SessionProvider>
-  );
-}
-
-/**
- * The composer stays put during a call. The waveform starts a mock call and turns into a stop button
- * that ends it. The microphone control beside it shows live bars, and mutes without hanging up. It
- * uses your real microphone.
- */
-export const Call: StoryObj<Args> = {
-  render: (args: Args) => <MockCall {...args} />,
-};
-
-/**
- * A call with a camera and screen share. It's one row until the call is on, then opens a second row
- * for the controls. Turn on `showControlsBeforeCall` to always show the second row.
- */
-export const CallWithVideo: StoryObj<Args> = {
-  args: { showControlsBeforeCall: false },
-  render: (args: Args) => <MockCall {...args} withVideo />,
-};
-
-/**
- * The second row shows before the call, to choose what's on when it starts. Muting here starts the
- * call muted. Nothing asks for the microphone until the call starts.
- */
-export const CallWithControlsFirst: StoryObj<Args> = {
-  args: { showControlsBeforeCall: true },
-  render: (args: Args) => <MockCall {...args} withVideo />,
-};
-
-function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgentAudio'>) {
+function LiveAgentChat() {
   const session = useSessionContext();
   const { messages } = useSessionMessages(session);
   const { state: agentState } = useAgent();
@@ -366,21 +181,17 @@ function LiveAgentChat({ pauseAgentAudio }: Pick<AgentComposerProps, 'pauseAgent
   return (
     <div className="flex h-[480px] w-96 flex-col gap-2">
       <AgentChatTranscript messages={messages} agentState={agentState} className="flex-1" />
-      <AgentComposer placeholder="Type something..." pauseAgentAudio={pauseAgentAudio} />
-      {/* Plays the agent's voice */}
-      <RoomAudioRenderer />
+      <AgentComposer placeholder="Type something..." />
     </div>
   );
 }
 
 /**
  * The composer with no props, talking to an agent in the shared LiveKit sandbox: typed messages go
- * to the session's chat and the microphone turns on the session's microphone. Turn on
- * `pauseAgentAudio` to hear the agent only while the microphone is on. It stays disabled until the
- * session connects, which needs `VITE_PUBLIC_LK_SANDBOX_TOKEN_SERVER_ID` in `.env`.
+ * to the session's chat. It stays disabled until the session connects, which needs
+ * `VITE_PUBLIC_LK_SANDBOX_TOKEN_SERVER_ID` in `.env`.
  */
 export const LiveAgent: StoryObj<AgentComposerProps> = {
   decorators: [AgentSessionProvider],
-  args: { pauseAgentAudio: false },
-  render: ({ pauseAgentAudio }) => <LiveAgentChat pauseAgentAudio={pauseAgentAudio} />,
+  render: () => <LiveAgentChat />,
 };

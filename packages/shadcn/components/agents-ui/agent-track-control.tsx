@@ -1,18 +1,14 @@
 'use client';
 
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import {
   type TrackReferenceOrPlaceholder,
   useMaybeRoomContext,
   useMediaDeviceSelect,
 } from '@livekit/components-react';
-import { type LocalAudioTrack } from 'livekit-client';
 import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
-import {
-  AgentTrackToggle,
-  type AgentTrackToggleProps,
-} from '@/components/agents-ui/agent-track-toggle';
+import { AgentTrackToggle } from '@/components/agents-ui/agent-track-toggle';
 import {
   Select,
   SelectContent,
@@ -59,16 +55,6 @@ const selectVariants = cva(
           'dark:peer-data-[state=on]/track:bg-accent',
           'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
         ],
-        subtle: [
-          'border-none',
-          'peer-data-[state=off]/track:text-muted-foreground',
-          'peer-data-[state=off]/track:bg-transparent peer-data-[state=off]/track:hover:bg-accent',
-          'peer-data-[state=off]/track:focus-visible:ring-ring/50',
-          'dark:peer-data-[state=on]/track:bg-accent',
-          'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
-          'dark:peer-data-[state=off]/track:bg-transparent',
-          'dark:peer-data-[state=off]/track:hover:bg-accent',
-        ],
       },
       size: {
         default: 'w-[180px]',
@@ -107,7 +93,7 @@ type TrackDeviceSelectProps = React.ComponentProps<typeof SelectTrigger> &
      * The variant of the select.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | 'subtle' | null;
+    variant?: 'default' | 'outline' | null;
     /**
      * Whether to request permissions for the media device.
      */
@@ -188,12 +174,7 @@ function TrackDeviceSelect({
 /**
  * Props for the AgentTrackControl component.
  */
-export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, 'variant'> & {
-  /**
-   * The variant of the control. `subtle` isn't red while off, for use in `AgentComposer`.
-   * @defaultValue 'default'
-   */
-  variant?: 'default' | 'outline' | 'subtle' | null;
+export type AgentTrackControlProps = VariantProps<typeof toggleVariants> & {
   /**
    * The type of media device (audioinput or videoinput).
    */
@@ -217,7 +198,7 @@ export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, '
   /**
    * The audio track reference for visualization (only for microphone).
    */
-  audioTrack?: LocalAudioTrack | TrackReferenceOrPlaceholder;
+  audioTrack?: TrackReferenceOrPlaceholder;
   /**
    * Additional CSS class names to apply to the container.
    */
@@ -235,29 +216,6 @@ export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, '
    * Without one, the tooltip says so when there's no device.
    */
   error?: unknown;
-  /**
-   * Replaces the text shown for an `error`, such as to translate it.
-   */
-  errorLabels?: AgentTrackToggleProps['errorLabels'];
-  /**
-   * The toggle's tooltip when there's no error.
-   */
-  tooltip?: ReactNode;
-  /**
-   * The toggle's accessible name.
-   * @defaultValue 'Toggle ' and the source
-   */
-  'aria-label'?: string;
-  /**
-   * Whether to ask for permission to list devices once `pressed`. Turn it off when `pressed` is
-   * only a choice for later, before the track starts. Opening the menu still asks.
-   * @defaultValue true
-   */
-  requestPermissionsWhenPressed?: boolean;
-  /**
-   * The device menu's accessible name.
-   */
-  deviceSelectLabel?: string;
   /**
    * Callback when the active device changes.
    */
@@ -294,11 +252,6 @@ export function AgentTrackControl({
   onMediaDeviceError,
   onActiveDeviceChange,
   error,
-  errorLabels,
-  tooltip,
-  'aria-label': ariaLabel = `Toggle ${source}`,
-  deviceSelectLabel,
-  requestPermissionsWhenPressed = true,
 }: AgentTrackControlProps) {
   const room = useMaybeRoomContext();
   const [requestPermissionsState, setRequestPermissionsState] = useState(false);
@@ -315,10 +268,10 @@ export function AgentTrackControl({
     // this, the list stays label-less until a page reload, since the device observer only
     // re-fetches when `requestPermissions` changes value. Screen share has no `kind` and no
     // associated device list, so it should never trigger a mic/camera permission request.
-    if (pressed && kind && requestPermissionsWhenPressed) {
+    if (pressed && kind) {
       setRequestPermissionsState(true);
     }
-  }, [pressed, kind, requestPermissionsWhenPressed]);
+  }, [pressed, kind]);
 
   const handleOpenChange = (open: boolean) => {
     if (open) {
@@ -356,9 +309,6 @@ export function AgentTrackControl({
         // Not `disabled`, so the toggle keeps focus and its tooltip can say there's no device
         aria-disabled={noDevices || undefined}
         onPressedChange={onPressedChange}
-        aria-label={ariaLabel}
-        tooltip={tooltip}
-        errorLabels={errorLabels}
         error={
           error ?? (noDevices ? new DOMException('No device found', 'NotFoundError') : undefined)
         }
@@ -380,7 +330,6 @@ export function AgentTrackControl({
                 'h-full min-h-0.5 w-0.5 origin-center',
                 'group-data-[state=on]/track:bg-foreground group-data-[state=off]/track:bg-destructive',
                 'data-lk-muted:bg-muted',
-                variant === 'subtle' && 'group-data-[state=off]/track:bg-muted-foreground',
               ])}
             />
           </AgentAudioVisualizerBar>
@@ -390,7 +339,6 @@ export function AgentTrackControl({
         <TrackDeviceSelect
           size="sm"
           kind={kind}
-          aria-label={deviceSelectLabel}
           variant={variant}
           devices={filteredDevices}
           activeDeviceId={activeDeviceId}
@@ -399,7 +347,7 @@ export function AgentTrackControl({
           className={cn([
             'relative',
             'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
-            !resolvedPressed && variant !== 'subtle' && 'before:bg-destructive/20',
+            !resolvedPressed && 'before:bg-destructive/20',
           ])}
         />
       )}

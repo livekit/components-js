@@ -84,8 +84,7 @@ export type AgentIconToggleProps = Omit<ComponentProps<typeof Toggle>, 'defaultP
 /**
  * An icon toggle with a tooltip that says what went wrong. The tooltip opens when an error follows
  * a press, so it shows on touch screens too, and screen readers announce the error.
- * It has no styles or LiveKit state of its own: `AgentTrackToggle` and `AgentComposerMicrophone`
- * build on it.
+ * It has no styles or LiveKit state of its own: `AgentTrackToggle` builds on it.
  *
  * @extends ComponentProps<typeof Toggle>
  *

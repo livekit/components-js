@@ -1,4 +1,4 @@
-import { Fragment, type ComponentProps, type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ComponentProps, useMemo, useState } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { Track } from 'livekit-client';
 import {
@@ -34,12 +34,6 @@ export const agentTrackToggleVariants = cva(['size-9'], {
         'data-[state=off]:focus-visible:border-destructive data-[state=off]:focus-visible:ring-destructive/30',
         'data-[state=on]:hover:bg-foreground/10 data-[state=on]:hover:border-foreground/12',
         'dark:data-[state=on]:hover:bg-foreground/10',
-      ],
-      subtle: [
-        'data-[state=off]:text-muted-foreground',
-        'data-[state=off]:hover:bg-accent data-[state=off]:hover:text-foreground',
-        'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
-        'data-[state=on]:hover:bg-foreground/10',
       ],
     },
   },
@@ -77,10 +71,10 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      */
     size?: 'sm' | 'default' | 'lg';
     /**
-     * The variant of the toggle. `subtle` isn't red while off, for use in `AgentComposer`.
+     * The variant of the toggle.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | 'subtle';
+    variant?: 'default' | 'outline';
     /**
      * The track source to toggle (Microphone, Camera, or ScreenShare).
      */
@@ -110,10 +104,6 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      * tooltip and announced to screen readers.
      */
     error?: unknown;
-    /** Replaces the text shown for an `error`, such as to translate it. */
-    errorLabels?: Parameters<typeof describeMediaError>[2];
-    /** The tooltip to show when there's no error. */
-    tooltip?: ReactNode;
   };
 
 /**
@@ -142,7 +132,6 @@ export function AgentTrackToggle({
   className,
   onPressedChange,
   error,
-  errorLabels,
   ...props
 }: AgentTrackToggleProps) {
   const [uncontrolledPressed, setUncontrolledPressed] = useState(defaultPressed ?? false);
@@ -162,11 +151,11 @@ export function AgentTrackToggle({
   return (
     <AgentIconToggle
       size={size}
-      variant={variant === 'outline' ? 'outline' : 'default'}
+      variant={variant}
       pressed={resolvedPressed}
       pending={pending}
       icon={<IconComponent />}
-      error={describeMediaError(SOURCE_NAMES[source] ?? 'Device', error, errorLabels)}
+      error={describeMediaError(SOURCE_NAMES[source] ?? 'Device', error)}
       aria-label={`Toggle ${source}`}
       onPressedChange={handlePressedChange}
       className={cn(

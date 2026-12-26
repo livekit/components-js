@@ -64,6 +64,7 @@ export const AgentAudioVisualizerBarElementVariants = cva(
   [
     'rounded-full transition-colors duration-250 ease-linear',
     'bg-current/10 data-[lk-highlighted=true]:bg-current',
+    'forced-colors:forced-color-adjust-none forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-transparent forced-colors:data-[lk-highlighted=true]:bg-[CanvasText]',
   ],
   {
     variants: {

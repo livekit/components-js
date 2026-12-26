@@ -56,7 +56,14 @@ export enum AgentEvent {
 export type AgentCallbacks = {
   [AgentEvent.CameraChanged]: (newTrack: TrackReference | undefined) => void;
   [AgentEvent.MicrophoneChanged]: (newTrack: TrackReference | undefined) => void;
-  [AgentEvent.StateChanged]: (newAgentState: AgentState) => void;
+  /**
+   * `failureReasons` is the agent's `failureReasons` when `newAgentState` is `'failed'`, and `null`
+   * otherwise.
+   */
+  [AgentEvent.StateChanged]: (
+    newAgentState: AgentState,
+    failureReasons: Array<string> | null,
+  ) => void;
 };
 
 type AgentStateCommon = {
@@ -252,7 +259,14 @@ type AgentStateFailed = AgentStateCommon & {
 };
 
 type AgentActions = {
-  /** Returns a promise that resolves once the agent is connected and available for user input */
+  /**
+   * Returns a promise that resolves once the agent is connected and available for user input.
+   *
+   * It rejects if the agent fails while waiting (for example, it doesn't join before the connect
+   * timeout), with an error whose message is the agent's `failureReasons`; if the room disconnects
+   * while waiting; or if `signal` aborts. A wait started while the agent is already `'failed'` or
+   * `'disconnected'` keeps waiting for the next connection attempt.
+   */
   waitUntilConnected: (signal?: AbortSignal) => Promise<void>;
 
   /**
@@ -260,6 +274,9 @@ type AgentActions = {
    *
    * Note that this may not mean that the agent is actually connected - the audio pre-connect
    * buffer could be active and recording user input before the agent actually connects.
+   *
+   * Like `waitUntilConnected`, it rejects if the agent fails or the room disconnects while waiting,
+   * or if `signal` aborts.
    * */
   waitUntilCouldBeListening: (signal?: AbortSignal) => Promise<void>;
 
@@ -374,6 +391,33 @@ export const useAgentTimeoutIdStore = (): {
 
 type SessionStub = Pick<UseSessionReturn, 'connectionState' | 'room' | 'internal'>;
 
+/**
+ * For a wait on the agent becoming connected (or able to listen), returns the error to reject it
+ * with when the agent's state changes from `previousState` to `state`, or `null` to keep waiting.
+ *
+ * Neither a failed agent nor a disconnected room will get there on its own, so waiting would never
+ * settle. Only a change counts: the state a wait starts from can lag a render behind the room's (a
+ * wait started right after `room.connect()` can still see 'disconnected'), so a wait that starts
+ * from 'failed' or 'disconnected' keeps waiting for the next attempt.
+ */
+function getWaitUntilConnectedError(
+  previousState: AgentState,
+  state: AgentState,
+  failureReasons: Array<string> | null,
+): Error | null {
+  if (state === previousState) {
+    return null;
+  }
+  switch (state) {
+    case 'failed':
+      return new Error(failureReasons?.join(' ') || 'Agent failed to connect.');
+    case 'disconnected':
+      return new Error('The room disconnected before the agent connected.');
+    default:
+      return null;
+  }
+}
+
 /** Internal hook used by useAgent which generates a function that when called, will return a
  * promise which resolves when agent.isAvailable is enabled. */
 function useAgentWaitUntilDerivedStates(
@@ -393,7 +437,15 @@ function useAgentWaitUntilDerivedStates(
       }
 
       return new Promise<void>((resolve, reject) => {
-        const stateChangedHandler = (state: AgentState) => {
+        let previousState = stateRef.current;
+        const stateChangedHandler = (state: AgentState, failureReasons: Array<string> | null) => {
+          const error = getWaitUntilConnectedError(previousState, state, failureReasons);
+          previousState = state;
+          if (error) {
+            cleanup();
+            reject(error);
+            return;
+          }
           const { isConnected } = generateDerivedStateValues(state);
           if (!isConnected) {
             return;
@@ -426,7 +478,15 @@ function useAgentWaitUntilDerivedStates(
       }
 
       return new Promise<void>((resolve, reject) => {
-        const stateChangedHandler = (state: AgentState) => {
+        let previousState = stateRef.current;
+        const stateChangedHandler = (state: AgentState, failureReasons: Array<string> | null) => {
+          const error = getWaitUntilConnectedError(previousState, state, failureReasons);
+          previousState = state;
+          if (error) {
+            cleanup();
+            reject(error);
+            return;
+          }
           const { canListen } = generateDerivedStateValues(state);
           if (!canListen) {
             return;
@@ -700,8 +760,11 @@ export function useAgent(session?: SessionStub): UseAgentReturn {
   ]);
 
   React.useEffect(() => {
-    emitter.emit(AgentEvent.StateChanged, state);
+    emitter.emit(AgentEvent.StateChanged, state, state === 'failed' ? failureReasons : null);
     updateAgentTimeoutState(state);
+    // `failureReasons` is read from the render where `state` changed, so it's current. It isn't a
+    // dependency: a reason added while already 'failed' would fire StateChanged with no state change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emitter, state]);
   React.useEffect(() => {
     updateAgentTimeoutParticipantExists(agentParticipant !== null);

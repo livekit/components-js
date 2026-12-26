@@ -5,6 +5,7 @@ import {
   LocalTrackPublication,
   ParticipantEvent,
   Room,
+  RoomEvent,
   TokenSource,
   Track,
 } from 'livekit-client';
@@ -68,4 +69,93 @@ describe('useSession local screen share', () => {
       expect(result.current.connectionState).toBe(ConnectionState.Connected);
     },
   );
+});
+
+describe('useSession waitUntilConnected', () => {
+  function renderSession() {
+    const room = new Room();
+    vi.spyOn(room, 'prepareConnection').mockResolvedValue(undefined);
+    vi.spyOn(room, 'disconnect').mockResolvedValue(undefined);
+    const tokenSource = TokenSource.literal({
+      serverUrl: 'wss://example.invalid',
+      participantToken: 'test-token',
+    });
+    const rendered = renderHook(() => useSession(tokenSource, { room }));
+    /** Changes the room's state the way a real room does, which the session then renders. */
+    const setRoomState = (state: ConnectionState) => {
+      act(() => {
+        room.state = state;
+        room.emit(RoomEvent.ConnectionStateChanged, state);
+      });
+    };
+    return { ...rendered, room, setRoomState };
+  }
+
+  /** Tracks whether a promise has settled, marking it handled so an early rejection isn't reported. */
+  function track(promise: Promise<void>) {
+    const tracked = { settled: false as false | 'resolved' | 'rejected', promise };
+    promise.then(
+      () => {
+        tracked.settled = 'resolved';
+      },
+      () => {
+        tracked.settled = 'rejected';
+      },
+    );
+    return tracked;
+  }
+
+  test('keeps waiting through an already disconnected room by default', async () => {
+    const { result, setRoomState } = renderSession();
+
+    const connected = track(result.current.waitUntilConnected());
+    await act(async () => {});
+    expect(connected.settled).toBe(false);
+
+    setRoomState(ConnectionState.Connecting);
+    setRoomState(ConnectionState.Connected);
+    await act(async () => {});
+    expect(connected.settled).toBe('resolved');
+  });
+
+  test('rejects when the room disconnects while waiting', async () => {
+    const { result, setRoomState } = renderSession();
+
+    const connected = track(result.current.waitUntilConnected());
+    setRoomState(ConnectionState.Connecting);
+    await act(async () => {});
+    expect(connected.settled).toBe(false);
+
+    setRoomState(ConnectionState.Disconnected);
+    await expect(connected.promise).rejects.toThrow(
+      'The room disconnected before the call connected.',
+    );
+  });
+
+  test('with rejectIfAlreadyDisconnected, rejects straight away when the room is disconnected', async () => {
+    const { result } = renderSession();
+
+    await expect(
+      result.current.waitUntilConnected(undefined, { rejectIfAlreadyDisconnected: true }),
+    ).rejects.toThrow('The room disconnected before the call connected.');
+  });
+
+  test('with rejectIfAlreadyDisconnected, waits for a connected room to render as connected', async () => {
+    const { result, room } = renderSession();
+    // The room has connected, but the session hasn't rendered it yet (as just after connect()).
+    room.state = ConnectionState.Connected;
+    expect(result.current.connectionState).toBe(ConnectionState.Disconnected);
+
+    const connected = track(
+      result.current.waitUntilConnected(undefined, { rejectIfAlreadyDisconnected: true }),
+    );
+    await act(async () => {});
+    expect(connected.settled).toBe(false);
+
+    act(() => {
+      room.emit(RoomEvent.ConnectionStateChanged, ConnectionState.Connected);
+    });
+    await act(async () => {});
+    expect(connected.settled).toBe('resolved');
+  });
 });

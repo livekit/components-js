@@ -3,6 +3,7 @@ import { SendHorizontal } from 'lucide-react';
 import { StoryObj } from '@storybook/react-vite';
 import type { ReceivedMessage } from '@livekit/components-react';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
+import { CustomBlock } from './_CustomBlock';
 import {
   AgentChatTranscript,
   AgentChatTranscriptMessage,
@@ -374,13 +375,15 @@ export const CustomToolCall: StoryObj<AgentChatTranscriptProps> = {
     agentState: 'task-working',
     messages: threadMessages,
     renderToolCall: ({ call, output, status }) => (
-      <details className="rounded-md border p-2 text-xs">
-        <summary>
-          {call.name} ({status})
-        </summary>
-        <pre className="mt-2 whitespace-pre-wrap">{call.arguments}</pre>
-        {output && <pre className="mt-2 whitespace-pre-wrap">{output.output}</pre>}
-      </details>
+      <CustomBlock>
+        <details>
+          <summary>
+            {call.name} ({status})
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap">{call.arguments}</pre>
+          {output && <pre className="mt-2 whitespace-pre-wrap">{output.output}</pre>}
+        </details>
+      </CustomBlock>
     ),
   },
 };

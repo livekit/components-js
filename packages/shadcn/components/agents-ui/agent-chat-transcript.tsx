@@ -10,7 +10,7 @@ import {
   type ThreadToolCallMessage,
   type ThreadToolOutputMessage,
 } from '@livekit/components-react';
-import { ArrowRightLeftIcon, WrenchIcon } from 'lucide-react';
+import { ArrowRightLeftIcon, CheckIcon, TriangleAlertIcon } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
@@ -179,6 +179,13 @@ export type AgentChatTranscriptItem =
 
 /** A tool call and, once it returns, its output. */
 export type AgentChatTranscriptToolCall = Extract<AgentChatTranscriptItem, { kind: 'toolCall' }>;
+
+/** The default marker's icon. A running call pulses like the thinking indicator. */
+const TOOL_CALL_ICONS = {
+  running: <AgentChatIndicator size="sm" />,
+  done: <CheckIcon />,
+  error: <TriangleAlertIcon className="text-destructive" />,
+} satisfies Record<AgentChatTranscriptToolCallStatus, ReactNode>;
 
 type TextItem = Extract<AgentChatTranscriptItem, { kind: 'text' }>;
 
@@ -527,9 +534,16 @@ export function AgentChatTranscript({
   // also stops once the agent starts replying
   const lastItem = items.at(-1);
   const replyStarted = lastItem?.kind === 'text' && !lastItem.isLocal;
-  const isThinking =
+  const isWorking =
     agentState === 'thinking' ||
     ((agentState === 'task-submitted' || agentState === 'task-working') && !replyStarted);
+  // The default marker for a running tool call has its own indicator. A custom one might not.
+  // Only counts calls since your last message, as an interrupted one never gets its output.
+  const turnStart = items.findLastIndex((item) => item.kind === 'text' && item.isLocal) + 1;
+  const isToolCallPulsing =
+    !renderToolCall &&
+    items.slice(turnStart).some((item) => item.kind === 'toolCall' && item.status === 'running');
+  const isThinking = isWorking && !isToolCallPulsing;
 
   return (
     <MessageScrollerProvider
@@ -544,7 +558,7 @@ export function AgentChatTranscript({
         <MessageScrollerViewport preserveScrollOnPrepend={preserveScrollOnPrepend}>
           <MessageScrollerContent
             spacerClassName={spacerClassName}
-            aria-busy={isThinking}
+            aria-busy={isWorking}
             // The list is a log, which announces as it grows; the region below does instead
             aria-live="off"
           >
@@ -580,9 +594,7 @@ export function AgentChatTranscript({
               } else if (item.kind === 'toolCall') {
                 const marker = (
                   <Marker>
-                    <MarkerIcon>
-                      <WrenchIcon />
-                    </MarkerIcon>
+                    <MarkerIcon>{TOOL_CALL_ICONS[item.status]}</MarkerIcon>
                     <MarkerContent className={item.status === 'running' ? 'shimmer' : undefined}>
                       {labels.toolCall(item.call.name, item.status)}
                     </MarkerContent>

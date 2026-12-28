@@ -756,18 +756,62 @@ describe('AgentChatTranscript thread messages', () => {
     const { rerender } = render(
       <AgentChatTranscript agentState="task-submitted" messages={[question]} />,
     );
-    expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
-
-    rerender(<AgentChatTranscript agentState="task-working" messages={[question, toolCall]} />);
-    expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
+    expect(screen.getByText('Thinking...')).toBeInTheDocument();
 
     rerender(
       <AgentChatTranscript
         agentState="task-submitted"
-        messages={[question, toolCall, text('2', 'It is', { streaming: true })]}
+        messages={[question, text('2', 'It is', { streaming: true })]}
       />,
     );
-    expect(screen.queryByTestId('chat-indicator')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thinking...')).not.toBeInTheDocument();
+  });
+
+  it('shows one indicator while a tool call runs', () => {
+    const { rerender } = render(
+      <AgentChatTranscript agentState="task-working" messages={[toolCall]} />,
+    );
+    expect(screen.getByTestId('chat-indicator')).toBeInTheDocument();
+    expect(screen.queryByText('Thinking...')).not.toBeInTheDocument();
+
+    // A second call finishes while the first still runs
+    const secondCall = { ...toolCall, id: 'second-call', callId: 'second' };
+    const secondOutput: ThreadMessage = {
+      id: 'second-output',
+      type: 'toolOutput',
+      role: 'assistant',
+      timestamp: 0,
+      callId: 'second',
+      name: toolCall.name,
+      output: '{}',
+      isError: false,
+    };
+    rerender(
+      <AgentChatTranscript
+        agentState="task-working"
+        messages={[toolCall, secondCall, secondOutput]}
+      />,
+    );
+    expect(screen.queryByText('Thinking...')).not.toBeInTheDocument();
+
+    // A call from an earlier turn never got its output
+    rerender(
+      <AgentChatTranscript
+        agentState="task-working"
+        messages={[toolCall, text('1', 'Never mind', { role: 'user' })]}
+      />,
+    );
+    expect(screen.getByText('Thinking...')).toBeInTheDocument();
+
+    // A custom tool call might not show that it's running
+    rerender(
+      <AgentChatTranscript
+        agentState="task-working"
+        messages={[toolCall]}
+        renderToolCall={() => <p>Custom</p>}
+      />,
+    );
+    expect(screen.getByText('Thinking...')).toBeInTheDocument();
   });
 
   it("announces the agent's text, but not transcripts of speech, tool calls or handoffs", () => {

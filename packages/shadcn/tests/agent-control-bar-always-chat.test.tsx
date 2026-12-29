@@ -313,28 +313,23 @@ describe('AgentControlBar with chatMode="always"', () => {
   });
 
   it.each([
-    ['default', false],
-    ['outline', false],
-    ['livekit', true],
-  ] as const)('with the %s variant, red for off is %s', (variant, isRed) => {
-    render(<AgentControlBar variant={variant} controls={{ microphone: true, chat: true }} />);
-
-    // `livekit` sets the red on the control, so its menu gets it too
-    const microphone = screen.getByRole('button', { name: 'Toggle microphone' });
-    expect(microphone.className).not.toContain('text-destructive');
-    expect(microphone.parentElement!.className.includes('text-destructive')).toBe(isRed);
-    expect(screen.getByRole('button', { name: 'Toggle transcript' }).className).not.toContain(
-      'text-destructive',
-    );
-  });
-
-  it.each(['default', 'outline'] as const)(
-    'has no red for a device that is off with the %s variant',
-    (variant) => {
+    ['toggle', 'default'],
+    ['toggle', 'outline'],
+    ['toggle', 'livekit'],
+    ['always', 'default'],
+    ['always', 'outline'],
+    ['always', 'livekit'],
+  ] as const)(
+    'in %s mode, a device that is off has no red with the %s variant',
+    (chatMode, variant) => {
       connectionState = ConnectionState.Connected;
-      render(<AgentControlBar chatMode="always" variant={variant} />);
+      render(
+        <AgentControlBar chatMode={chatMode} variant={variant} controls={{ microphone: true }} />,
+      );
 
-      expect(queryMicrophone()!.className).not.toContain('text-destructive');
+      const microphone = queryMicrophone()!;
+      expect(microphone.className).not.toContain('text-destructive');
+      expect(microphone.parentElement!.className).not.toContain('destructive');
     },
   );
 

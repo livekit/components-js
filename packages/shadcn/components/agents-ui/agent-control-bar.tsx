@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { MessageSquareTextIcon, SquareIcon } from 'lucide-react';
+import { MessageSquareTextIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
@@ -694,7 +694,6 @@ export function AgentControlBar({
 
   const endCall = visibleControls.leave && (
     <AgentDisconnectButton
-      icon={isAlwaysChat ? <SquareIcon className="fill-current" /> : undefined}
       onClick={onDisconnect}
       disabled={!isConnected}
       className={cn(

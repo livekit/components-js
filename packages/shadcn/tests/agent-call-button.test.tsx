@@ -186,4 +186,42 @@ describe('AgentCallButton', () => {
     expect(screen.queryByRole('button', { name: 'Start call' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Hello');
   });
+
+  it.each([
+    { outcome: 'sends', text: '' },
+    { outcome: 'fails to send', text: 'Hello' },
+  ])('can start a call during a message that $outcome', async ({ outcome, text }) => {
+    const user = userEvent.setup();
+    let settle = () => {};
+    const onSend = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = outcome === 'sends' ? resolve : () => reject(new Error('offline'));
+        }),
+    );
+    const composer = () => (
+      <AgentComposer onSend={onSend}>
+        <AgentComposerField>
+          <AgentComposerInput />
+          <AgentCallButton size="icon" />
+          <AgentComposerSubmit />
+        </AgentComposerField>
+      </AgentComposer>
+    );
+    const { rerender } = render(composer());
+
+    await user.type(screen.getByRole('textbox'), 'Hello{Enter}');
+    await user.click(getButton());
+    connectionState = ConnectionState.Connected;
+    rerender(composer());
+    expect(startMock).toHaveBeenCalledOnce();
+    expect(screen.getByRole('textbox')).toHaveValue('Hello');
+
+    settle();
+
+    // Sent once, and kept if it failed
+    await waitFor(() => expect(screen.getByRole('textbox')).not.toHaveAttribute('readonly'));
+    expect(screen.getByRole('textbox')).toHaveValue(text);
+    expect(onSend).toHaveBeenCalledOnce();
+  });
 });

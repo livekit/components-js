@@ -255,7 +255,7 @@ function BeforeCallControls({
   onChoicesChange,
 }: BeforeCallControlsProps) {
   const toggleVariant = variant === 'outline' ? 'outline' : 'default';
-  const className = cn(variant === 'livekit' && [LK_OFF_BUTTON, 'rounded-full']);
+  const className = cn(variant === 'livekit' ? [LK_OFF_BUTTON, 'rounded-full'] : ACTIVE_BUTTON);
 
   return (
     <>

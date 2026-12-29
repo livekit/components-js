@@ -23,6 +23,7 @@ import {
   bandsForMotion,
   useAgentMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 
 /**
  * Resizes an array of per-band volume values to exactly `count` entries.
@@ -167,7 +168,7 @@ export interface AgentAudioVisualizerBarProps {
  */
 export function AgentAudioVisualizerBar({
   size = 'md',
-  state = 'connecting',
+  state: agentState = 'connecting',
   color,
   barCount,
   audioTrack,
@@ -180,6 +181,7 @@ export function AgentAudioVisualizerBar({
 }: AgentAudioVisualizerBarProps &
   VariantProps<typeof AgentAudioVisualizerBarVariants> &
   ComponentProps<'div'>) {
+  const state = useAgentVisualizerState(agentState);
   const _barCount = useMemo(() => {
     if (barCount) {
       return barCount;
@@ -239,7 +241,7 @@ export function AgentAudioVisualizerBar({
 
   return (
     <div
-      data-lk-state={state}
+      data-lk-state={agentState}
       style={{ ...style, color } as CSSProperties}
       className={cn(AgentAudioVisualizerBarVariants({ size }), className)}
       {...props}

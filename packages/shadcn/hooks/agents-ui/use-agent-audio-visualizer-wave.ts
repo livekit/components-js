@@ -83,6 +83,8 @@ export function useAgentAudioVisualizerWave({
 
   useEffect(() => {
     switch (state) {
+      case 'idle':
+      case 'failed':
       case 'disconnected':
         setSpeed(speedForMotion(DEFAULT_SPEED, motion));
         animateAmplitude(0, DEFAULT_TRANSITION);

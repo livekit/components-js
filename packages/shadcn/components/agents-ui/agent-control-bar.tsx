@@ -27,18 +27,7 @@ import {
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 
-// Off is red in `livekit`, for a device button, its microphone bars, and its menu
-const LK_CONTROL = [
-  '[&_[data-state=off]]:bg-destructive/10 [&_[data-state=off]]:text-destructive',
-  '[&_[data-state=off]:hover]:bg-destructive/15 [&_[data-state=off]:hover]:text-destructive',
-  '[&_[data-state=off]:focus-visible]:ring-destructive/30',
-  '[&_[data-state=off]_.audiovisualizer>*]:bg-destructive',
-  '[&_[data-state=off]~button]:bg-destructive/10 [&_[data-state=off]~button:hover]:bg-destructive/15',
-  'dark:[&_[data-state=off]~button]:bg-destructive/10 dark:[&_[data-state=off]~button:hover]:bg-destructive/15',
-  '[&_[data-state=off]~button_svg]:text-destructive [&_[data-state=off]~button]:before:bg-destructive/20',
-  '[&_[data-state=off]~button:focus-visible]:border-destructive [&_[data-state=off]~button:focus-visible]:ring-destructive/30',
-];
-
+// On is blue
 const ACTIVE_BUTTON = [
   'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
   'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
@@ -59,14 +48,6 @@ const ACTIVE_CONTROL = [
   '[&_[data-state=on]~button]:border-blue-700/10',
   '[&_[data-state=on]~button_svg]:text-blue-700 dark:[&_[data-state=on]~button_svg]:text-blue-300',
   '[&_[data-state=on]~button:focus-visible]:border-blue-700/50 [&_[data-state=on]~button:focus-visible]:ring-blue-700/30',
-];
-
-const LK_BUTTON = [
-  'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
-  'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
-  'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
-  'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
-  ...ACTIVE_BUTTON,
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -160,11 +141,9 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
-            variant !== 'livekit' && ACTIVE_CONTROL,
-            variant === 'livekit' && [
-              LK_CONTROL,
+            ACTIVE_CONTROL,
+            variant === 'livekit' &&
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-            ],
           )}
         />
       )}
@@ -183,11 +162,9 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
-            variant !== 'livekit' && ACTIVE_CONTROL,
-            variant === 'livekit' && [
-              LK_CONTROL,
+            ACTIVE_CONTROL,
+            variant === 'livekit' &&
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-            ],
           )}
         />
       )}
@@ -201,10 +178,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={cn(
-            variant !== 'livekit' && ACTIVE_BUTTON,
-            variant === 'livekit' && [LK_BUTTON, 'rounded-full'],
-          )}
+          className={cn(ACTIVE_BUTTON, variant === 'livekit' && 'rounded-full')}
         />
       )}
     </>
@@ -395,11 +369,7 @@ export function AgentControlBar({
               }}
               className={agentTrackToggleVariants({
                 variant: variant === 'outline' ? 'outline' : 'default',
-                className: cn(
-                  // Its icon doesn't change, so blue shows that chat is open
-                  variant !== 'livekit' && ACTIVE_BUTTON,
-                  variant === 'livekit' && [LK_BUTTON, 'rounded-full'],
-                ),
+                className: cn(ACTIVE_BUTTON, variant === 'livekit' && 'rounded-full'),
               })}
             />
           )}

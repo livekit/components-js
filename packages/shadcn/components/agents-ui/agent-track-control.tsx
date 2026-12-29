@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import {
   type TrackReferenceOrPlaceholder,
@@ -57,8 +57,8 @@ const selectVariants = cva(
         ],
         ghost: [
           'border-none text-muted-foreground hover:text-foreground',
-          'bg-transparent hover:bg-accent dark:bg-transparent dark:hover:bg-accent',
-          'peer-data-[state=on]/track:bg-transparent peer-data-[state=on]/track:hover:bg-accent',
+          'bg-transparent hover:bg-foreground/10 dark:bg-transparent dark:hover:bg-foreground/10',
+          'peer-data-[state=on]/track:bg-transparent peer-data-[state=on]/track:hover:bg-foreground/10',
           'peer-data-[state=off]/track:text-muted-foreground',
           'peer-data-[state=off]/track:focus-visible:border-ring peer-data-[state=off]/track:focus-visible:ring-ring/50',
         ],
@@ -267,11 +267,21 @@ export function AgentTrackControl({
 }: AgentTrackControlProps) {
   const room = useMaybeRoomContext();
   const [requestPermissionsState, setRequestPermissionsState] = useState(false);
+  // A new `onError` makes `useMediaDeviceSelect` reload its devices, which briefly disables the
+  // toggle, so an inline callback would do that on every render. Pass one that never changes.
+  const onMediaDeviceErrorRef = useRef(onMediaDeviceError);
+  useEffect(() => {
+    onMediaDeviceErrorRef.current = onMediaDeviceError;
+  }, [onMediaDeviceError]);
+  const handleMediaDeviceError = useCallback(
+    (error: Error) => onMediaDeviceErrorRef.current?.(error),
+    [],
+  );
   const { devices, activeDeviceId, setActiveMediaDevice } = useMediaDeviceSelect({
     room,
     kind,
     requestPermissions: requestPermissionsState,
-    onError: onMediaDeviceError,
+    onError: handleMediaDeviceError,
   });
 
   useEffect(() => {
@@ -309,6 +319,9 @@ export function AgentTrackControl({
       className={cn(
         'flex items-center gap-0 rounded-md',
         variant === 'outline' && 'shadow-xs [&_button]:shadow-none',
+        // Joins the toggle and its menu, which have no backgrounds of their own
+        variant === 'ghost' &&
+          'has-[button~button]:bg-secondary has-[button~button]:[&_button:hover]:bg-foreground/10',
         className,
       )}
     >
@@ -362,10 +375,7 @@ export function AgentTrackControl({
           className={cn([
             'relative',
             'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
-            // Without backgrounds, there are no halves to divide
-            variant === 'ghost'
-              ? 'before:bg-transparent'
-              : !resolvedPressed && 'before:bg-destructive/20',
+            !resolvedPressed && variant !== 'ghost' && 'before:bg-destructive/20',
           ])}
         />
       )}

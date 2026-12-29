@@ -16,6 +16,7 @@ Located in `components/agents-ui/`, these are the primary components for buildin
 | `AgentControlBar`            | Full-featured control bar with mic, camera, screen share, chat, and disconnect controls |
 | `AgentTrackToggle`           | Toggle button for media tracks (microphone, camera, screen share)                       |
 | `AgentTrackControl`          | Media control with device selector dropdown                                             |
+| `AgentCallButton`            | Button to start a call with the agent                                                   |
 | `AgentDisconnectButton`      | Button to end the agent session                                                         |
 | `AgentChatTranscript`        | Displays the conversation transcript including voice transcriptions                     |
 | `AgentChatIndicator`         | Visual indicator for agent thinking/processing state                                    |

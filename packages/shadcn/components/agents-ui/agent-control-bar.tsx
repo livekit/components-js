@@ -37,15 +37,39 @@ const LK_TOGGLE_VARIANT_1 = [
   'dark:data-[state=off]:[&_~_button]:bg-accent dark:data-[state=off]:[&_~_button]:hover:bg-foreground/10',
 ];
 
+const ACTIVE_BUTTON = [
+  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
+  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
+  'data-[state=on]:focus-visible:border-blue-700/50',
+  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  'dark:data-[state=on]:hover:bg-blue-500/30',
+];
+
 const LK_TOGGLE_VARIANT_2 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
   'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
   'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
   'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
-  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
-  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
-  'data-[state=on]:focus-visible:border-blue-700/50',
-  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  ...ACTIVE_BUTTON,
+];
+
+// `ghost` buttons with a background. A device button and its menu share one.
+const DEFAULT_BUTTON = [
+  'bg-secondary data-[state=on]:bg-secondary dark:bg-secondary',
+  'hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'data-[state=on]:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+];
+const DEFAULT_CONTROL =
+  'bg-secondary [&_button:hover]:bg-foreground/10 dark:[&_button:hover]:bg-foreground/10';
+
+// `ghost` buttons with a border. A device button and its menu share one.
+const OUTLINE_BUTTON = 'border-input border border-solid shadow-xs';
+const OUTLINE_CONTROL = [
+  'shadow-xs [&_button]:shadow-none',
+  '[&_button]:border-input [&_button]:border [&_button]:border-solid [&_button~button]:border-l-0',
+  // The border already joins and divides them
+  'has-[button~button]:bg-transparent [&_button~button]:before:bg-transparent',
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -120,7 +144,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
-  const toggleVariant = variant === 'outline' ? 'outline' : 'default';
+  // Off isn't an error, so only `livekit` has red for it
+  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
 
   return (
     <>
@@ -139,6 +164,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -161,6 +188,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -178,7 +207,12 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
+          className={cn(
+            variant === 'default' && DEFAULT_BUTTON,
+            variant === 'outline' && OUTLINE_BUTTON,
+            variant !== 'livekit' && ACTIVE_BUTTON,
+            variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+          )}
         />
       )}
     </>
@@ -360,7 +394,6 @@ export function AgentControlBar({
           {/* Toggle Transcript */}
           {visibleControls.chat && (
             <AgentIconToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
               pressed={isChatOpen || isChatOpenUncontrolled}
               icon={<MessageSquareTextIcon />}
               aria-label="Toggle transcript"
@@ -369,8 +402,14 @@ export function AgentControlBar({
                 else onIsChatOpenChange(state);
               }}
               className={agentTrackToggleVariants({
-                variant: variant === 'outline' ? 'outline' : 'default',
-                className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                variant: variant === 'livekit' ? 'default' : 'ghost',
+                className: cn(
+                  variant === 'default' && DEFAULT_BUTTON,
+                  variant === 'outline' && OUTLINE_BUTTON,
+                  // Its icon doesn't change, so blue shows that chat is open
+                  variant !== 'livekit' && ACTIVE_BUTTON,
+                  variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                ),
               })}
             />
           )}
@@ -386,7 +425,12 @@ export function AgentControlBar({
                 'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
             )}
           >
-            <span className="sr-only @sm/agent-control-bar:not-sr-only uppercase">
+            <span
+              className={cn(
+                'sr-only @sm/agent-control-bar:not-sr-only',
+                variant === 'livekit' && 'uppercase',
+              )}
+            >
               End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
             </span>
           </AgentDisconnectButton>

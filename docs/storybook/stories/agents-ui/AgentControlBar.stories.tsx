@@ -34,7 +34,7 @@ export default {
     return <AgentControlBar {...props} className="min-w-lg  mx-auto" />;
   },
   args: {
-    variant: 'livekit',
+    variant: 'default',
     isChatOpen: false,
     'controls.microphone': true,
     'controls.camera': true,

@@ -121,6 +121,20 @@ describe('AgentControlBar', () => {
     expect(screen.getByTestId('disconnect-button')).toBeInTheDocument();
   });
 
+  // `ghost` has no red for a device that's off
+  it.each([
+    ['default', 'ghost'],
+    ['outline', 'ghost'],
+    ['livekit', 'default'],
+  ] as const)('with the %s variant, device buttons are %s', (variant, expected) => {
+    render(<AgentControlBar isConnected variant={variant} />);
+
+    for (const control of screen.getAllByTestId('track-control')) {
+      expect(control).toHaveAttribute('variant', expected);
+    }
+    expect(screen.getByTestId('track-toggle')).toHaveAttribute('variant', expected);
+  });
+
   it('applies html attributes (id, class, style, aria)', () => {
     render(
       <AgentControlBar

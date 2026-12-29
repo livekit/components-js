@@ -3,8 +3,7 @@
 ---
 
 Add `AgentComposer`, a text input for sending messages to an agent, with `AgentComposerField`,
-`AgentComposerInput`, `AgentComposerActions`, and `AgentComposerSubmit` parts and a headless
-`useAgentComposer` hook.
+`AgentComposerInput`, and `AgentComposerSubmit` parts and a headless `useAgentComposer` hook.
 
 - It sends through the session's chat by default. While a message sends, the input is read-only
   and keeps focus, and the send button shows a spinner. The input clears once the message is sent,

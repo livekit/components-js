@@ -9,6 +9,7 @@ import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
 import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
@@ -325,7 +326,7 @@ export interface AgentAudioVisualizerWaveProps {
  */
 export function AgentAudioVisualizerWave({
   size = 'lg',
-  state = 'speaking',
+  state: agentState = 'speaking',
   color,
   colorShift = 0.05,
   lineWidth,
@@ -340,6 +341,7 @@ export function AgentAudioVisualizerWave({
 }: AgentAudioVisualizerWaveProps &
   ComponentProps<'div'> &
   VariantProps<typeof AgentAudioVisualizerWaveVariants>) {
+  const state = useAgentVisualizerState(agentState);
   const _lineWidth = useMemo(() => {
     if (lineWidth !== undefined) {
       return lineWidth;
@@ -366,9 +368,9 @@ export function AgentAudioVisualizerWave({
     return (
       <AgentAudioVisualizerBar
         ref={ref}
-        data-lk-state={state}
+        data-lk-state={agentState}
         size={size}
-        state={state}
+        state={agentState}
         color={color}
         audioTrack={audioTrack}
         volumeBands={volume === undefined ? undefined : [volume]}
@@ -384,7 +386,7 @@ export function AgentAudioVisualizerWave({
     <WaveShader
       onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
-      data-lk-state={state}
+      data-lk-state={agentState}
       speed={speed}
       color={color}
       colorShift={colorShift}

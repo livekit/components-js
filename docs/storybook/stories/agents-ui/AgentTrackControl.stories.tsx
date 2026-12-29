@@ -25,7 +25,7 @@ export default {
   },
   argTypes: {
     variant: {
-      options: ['default', 'outline', 'ghost'],
+      options: ['default', 'outline'],
       control: { type: 'select' },
     },
     source: {
@@ -113,6 +113,34 @@ export const Outlined: StoryObj<AgentTrackControlProps> = {
           pressed={isScreenSharePressed}
           onPressedChange={(pressed: boolean) => setIsScreenSharePressed(pressed)}
         />
+      </div>
+    );
+  },
+};
+
+/**
+ * Renders again 10 times a second with a new `onMediaDeviceError`, as an inline one does in a call.
+ * The toggle stays on and keeps its device menu.
+ */
+export const InlineErrorCallback: StoryObj<AgentTrackControlProps> = {
+  render: (args: AgentTrackControlProps) => {
+    const [renders, setRenders] = React.useState(1);
+
+    React.useEffect(() => {
+      const interval = setInterval(() => setRenders((value) => value + 1), 100);
+      return () => clearInterval(interval);
+    }, []);
+
+    return (
+      <div className="flex flex-col items-center gap-4">
+        <AgentTrackControl
+          {...args}
+          kind="audioinput"
+          source={Track.Source.Microphone}
+          pressed
+          onMediaDeviceError={(error) => console.error(error)}
+        />
+        <p className="text-muted-foreground text-sm">Rendered {renders} times</p>
       </div>
     );
   },

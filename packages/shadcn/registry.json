@@ -124,7 +124,7 @@
       "name": "agent-control-bar",
       "type": "registry:component",
       "title": "Agent Control Bar",
-      "description": "A control bar for managing media tracks (microphone, camera, screen share), starting and ending the agent session, and chatting, with appropriate icons and loading states.",
+      "description": "A control bar for managing media tracks (microphone, camera, screen share), disconnecting the agent session, and opening the chat input, with appropriate icons and loading states.",
       "files": [
         {
           "path": "components/agents-ui/agent-control-bar.tsx",
@@ -154,8 +154,7 @@
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-disconnect-button",
         "@agents-ui/agent-audio-visualizer-bar",
-        "@agents-ui/agent-composer",
-        "@agents-ui/agent-call-button"
+        "@agents-ui/agent-composer"
       ]
     },
     {
@@ -174,6 +173,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -202,6 +205,10 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -227,6 +234,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -329,6 +340,10 @@
           "type": "registry:hook"
         },
         {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
+        },
+        {
           "path": "hooks/agents-ui/use-current-color-rgb.ts",
           "type": "registry:hook"
         }
@@ -360,6 +375,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         },
         {

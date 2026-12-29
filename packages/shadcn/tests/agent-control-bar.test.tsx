@@ -101,6 +101,20 @@ describe('AgentControlBar', () => {
     agentErrorMock.mockReturnValue(undefined);
   });
 
+  it("says when a message didn't send, and keeps it", async () => {
+    const user = userEvent.setup();
+    const error = new Error('Offline');
+    sendMock.mockRejectedValueOnce(error);
+    const onSendError = vi.fn();
+    render(<AgentControlBar isChatOpen onSendError={onSendError} />);
+
+    await user.type(screen.getByRole('textbox'), 'Hello{Enter}');
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Message not sent');
+    expect(onSendError).toHaveBeenCalledExactlyOnceWith(error);
+    expect(screen.getByRole('textbox')).toHaveValue('Hello');
+  });
+
   describe('agent errors', () => {
     it.each([
       ['no-answer', "The agent didn't answer. End the call and try again."],

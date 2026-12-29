@@ -75,6 +75,11 @@ describe('useAgentAudioVisualizerWave', () => {
       expect(result.current.speed).toBeDefined();
     });
 
+    it.each(['idle', 'failed', 'disconnected'] as const)('rests when %s', (state) => {
+      renderHook(() => useAgentAudioVisualizerWave({ state }));
+      expect(vi.mocked(animate).mock.calls.map(([, value]) => value)).toEqual([0, 0, 1]);
+    });
+
     it('handles listening state', () => {
       const { result } = renderHook(() => useAgentAudioVisualizerWave({ state: 'listening' }));
       expect(result.current.speed).toBeDefined();

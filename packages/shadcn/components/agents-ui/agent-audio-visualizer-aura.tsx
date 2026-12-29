@@ -10,6 +10,7 @@ import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
 import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 import { cn } from '@/lib/utils';
 
 // Used until the text color has been read
@@ -456,7 +457,7 @@ export interface AgentAudioVisualizerAuraProps {
  */
 export function AgentAudioVisualizerAura({
   size = 'lg',
-  state = 'connecting',
+  state: agentState = 'connecting',
   color,
   colorShift = 0.05,
   audioTrack,
@@ -470,6 +471,7 @@ export function AgentAudioVisualizerAura({
 }: AgentAudioVisualizerAuraProps &
   ComponentProps<'div'> &
   VariantProps<typeof AgentAudioVisualizerAuraVariants>) {
+  const state = useAgentVisualizerState(agentState);
   const { speed, scale, amplitude, frequency, brightness } = useAgentAudioVisualizerAura(
     state,
     audioTrack,
@@ -483,9 +485,9 @@ export function AgentAudioVisualizerAura({
     return (
       <AgentAudioVisualizerRadial
         ref={ref}
-        data-lk-state={state}
+        data-lk-state={agentState}
         size={size}
-        state={state}
+        state={agentState}
         color={color}
         audioTrack={audioTrack}
         volumeBands={volume === undefined ? undefined : [volume]}
@@ -501,7 +503,7 @@ export function AgentAudioVisualizerAura({
     <AuraShader
       onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
-      data-lk-state={state}
+      data-lk-state={agentState}
       blur={0.2}
       color={color}
       colorShift={colorShift}

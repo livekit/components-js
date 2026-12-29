@@ -6,8 +6,7 @@
 
 - `AgentControlBar` shows a message during a call when the agent doesn't answer or leaves. An agent that
   hangs up on purpose doesn't count.
-- When a call drops, `AgentCallButton` and the start button of `AgentControlBar` say so, and pressing the
-  button calls again. Keep `AgentCallButton` mounted during the call. `useAgentCallButton` returns
+- When a call drops, `AgentCallButton` says so, and pressing it calls again. Keep `AgentCallButton` mounted during the call. `useAgentCallButton` returns
   `isDropped`.
 - When a message doesn't send, the send button of `AgentComposer` and `AgentControlBar` says so with a
   tooltip and a badge. The text stays, and pressing the button sends it again. `useAgentComposer` returns

@@ -78,10 +78,14 @@
       "name": "agent-composer",
       "type": "registry:component",
       "title": "Agent Composer",
-      "description": "A text input for sending chat messages to an agent, with a send button, composable parts, and a headless hook.",
+      "description": "A text input for sending chat messages to an agent, with microphone and send buttons, composable parts, and a headless hook.",
       "files": [
         {
           "path": "components/agents-ui/agent-composer.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "components/agents-ui/agent-composer-microphone.tsx",
           "type": "registry:component"
         },
         {
@@ -95,7 +99,12 @@
         "lucide-react",
         "radix-ui"
       ],
-      "registryDependencies": ["utils", "button"]
+      "registryDependencies": [
+        "utils",
+        "button",
+        "@agents-ui/agent-audio-visualizer-bar",
+        "@agents-ui/agent-icon-toggle"
+      ]
     },
     {
       "name": "agent-call-button",
@@ -124,7 +133,7 @@
       "name": "agent-control-bar",
       "type": "registry:component",
       "title": "Agent Control Bar",
-      "description": "A control bar for managing media tracks (microphone, camera, screen share), starting and ending the agent session, and chatting, with appropriate icons and loading states.",
+      "description": "A control bar for managing media tracks (microphone, camera, screen share), disconnecting the agent session, and opening the chat input, with appropriate icons and loading states.",
       "files": [
         {
           "path": "components/agents-ui/agent-control-bar.tsx",
@@ -150,8 +159,7 @@
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-disconnect-button",
         "@agents-ui/agent-audio-visualizer-bar",
-        "@agents-ui/agent-composer",
-        "@agents-ui/agent-call-button"
+        "@agents-ui/agent-composer"
       ]
     },
     {
@@ -170,6 +178,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -198,6 +210,10 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -223,6 +239,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -325,6 +345,10 @@
           "type": "registry:hook"
         },
         {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
+        },
+        {
           "path": "hooks/agents-ui/use-current-color-rgb.ts",
           "type": "registry:hook"
         }
@@ -356,6 +380,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         },
         {

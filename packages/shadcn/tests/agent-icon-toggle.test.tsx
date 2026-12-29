@@ -191,12 +191,15 @@ describe('AgentIconToggle', () => {
       />,
     );
 
+    // Before the click, which closes a tooltip that's open
+    await user.hover(screen.getByRole('button'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
+
     await user.click(screen.getByRole('button'));
 
     expect(onPressedChange).not.toHaveBeenCalled();
     expect(screen.getByRole('button')).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
   });
 
   it('shows a spinner in place of the icon while pending', () => {

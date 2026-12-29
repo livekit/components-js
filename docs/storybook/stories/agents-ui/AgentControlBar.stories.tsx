@@ -144,7 +144,16 @@ export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
 };
 
-/** The same bar at several widths, on its own and with `actions`. */
+/**
+ * The microphone, camera, and screen share buttons show before the call too, to choose what's on when
+ * it starts. Screen share waits for the call. Nothing asks for permission until the call starts.
+ */
+export const AlwaysChatWithControlsBeforeCall: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  args: { ...ALWAYS_CHAT_ARGS, showControlsBeforeCall: true },
+};
+
+/** The same bar at several widths, on its own, with `actions`, and with `showControlsBeforeCall`. */
 export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
@@ -155,6 +164,7 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
           <span className="text-muted-foreground text-xs">{width}px</span>
           <AgentControlBar {...args} style={{ width }} />
           <AgentControlBar {...args} actions={actions} style={{ width }} />
+          <AgentControlBar {...args} showControlsBeforeCall style={{ width }} />
         </div>
       ))}
     </div>

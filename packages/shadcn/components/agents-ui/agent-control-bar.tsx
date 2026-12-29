@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { AudioLinesIcon, MessageSquareTextIcon, SquareIcon } from 'lucide-react';
+import { MessageSquareTextIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
+import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
 import {
   AgentComposer,
   AgentComposerField,
@@ -19,15 +20,14 @@ import {
   AgentTrackToggle,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
-import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
+import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
 import {
   useInputControls,
   usePublishPermissions,
-  useStartCall,
-  type StartCallOptions,
   type UseInputControlsProps,
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
+import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
 
 const LK_TOGGLE_VARIANT_1 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
@@ -39,15 +39,39 @@ const LK_TOGGLE_VARIANT_1 = [
   'dark:data-[state=off]:[&_~_button]:bg-accent dark:data-[state=off]:[&_~_button]:hover:bg-foreground/10',
 ];
 
+const ACTIVE_BUTTON = [
+  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
+  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
+  'data-[state=on]:focus-visible:border-blue-700/50',
+  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  'dark:data-[state=on]:hover:bg-blue-500/30',
+];
+
 const LK_TOGGLE_VARIANT_2 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
   'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
   'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
   'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
-  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
-  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
-  'data-[state=on]:focus-visible:border-blue-700/50',
-  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  ...ACTIVE_BUTTON,
+];
+
+// `ghost` buttons with a background. A device button and its menu share one.
+const DEFAULT_BUTTON = [
+  'bg-secondary data-[state=on]:bg-secondary dark:bg-secondary',
+  'hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'data-[state=on]:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+];
+const DEFAULT_CONTROL =
+  'bg-secondary [&_button:hover]:bg-foreground/10 dark:[&_button:hover]:bg-foreground/10';
+
+// `ghost` buttons with a border. A device button and its menu share one.
+const OUTLINE_BUTTON = 'border-input border border-solid shadow-xs';
+const OUTLINE_CONTROL = [
+  'shadow-xs [&_button]:shadow-none',
+  '[&_button]:border-input [&_button]:border [&_button]:border-solid [&_button~button]:border-l-0',
+  // The border already joins and divides them
+  'has-[button~button]:bg-transparent [&_button~button]:before:bg-transparent',
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -111,8 +135,7 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
 type Variant = 'default' | 'outline' | 'livekit';
 
 interface DeviceControlsProps {
-  /** `ghost` is the one style of `chatMode="always"`. */
-  variant: Variant | 'ghost';
+  variant: Variant;
   inputControls: UseInputControlsReturn;
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
@@ -131,7 +154,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
-  const toggleVariant = variant === 'livekit' ? 'default' : variant;
+  // Off isn't an error, so only `livekit` has red for it
+  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
 
   return (
     <>
@@ -150,6 +174,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -172,6 +198,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
               LK_TOGGLE_VARIANT_1,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -189,14 +217,17 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
+          className={cn(
+            variant === 'default' && DEFAULT_BUTTON,
+            variant === 'outline' && OUTLINE_BUTTON,
+            variant !== 'livekit' && ACTIVE_BUTTON,
+            variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+          )}
         />
       )}
     </>
   );
 }
-
-const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
 
 interface DeviceChoices {
   microphone: boolean;
@@ -204,6 +235,7 @@ interface DeviceChoices {
 }
 
 interface BeforeCallControlsProps {
+  variant: Variant;
   visible: DeviceControlsProps['visible'];
   choices: DeviceChoices;
   onChoicesChange: (choices: DeviceChoices) => void;
@@ -213,12 +245,25 @@ interface BeforeCallControlsProps {
  * Chooses what's on when the call starts. These have no device menus: listing devices asks for
  * permission, which waits for the call.
  */
-function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallControlsProps) {
+function BeforeCallControls({
+  variant,
+  visible,
+  choices,
+  onChoicesChange,
+}: BeforeCallControlsProps) {
+  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
+  const className = cn(
+    variant === 'default' && DEFAULT_BUTTON,
+    variant === 'outline' && OUTLINE_BUTTON,
+    variant === 'livekit' && 'rounded-full',
+  );
+
   return (
     <>
       {visible.microphone && (
         <AgentTrackToggle
-          variant="ghost"
+          variant={toggleVariant}
+          className={className}
           aria-label="Toggle microphone"
           source={Track.Source.Microphone}
           pressed={choices.microphone}
@@ -227,7 +272,8 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.camera && (
         <AgentTrackToggle
-          variant="ghost"
+          variant={toggleVariant}
+          className={className}
           aria-label="Toggle camera"
           source={Track.Source.Camera}
           pressed={choices.camera}
@@ -236,20 +282,24 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
       )}
       {visible.screenShare && (
         <AgentTrackToggle
-          variant="ghost"
+          variant={toggleVariant}
           aria-label="Toggle screen share"
           title="Start the call to share your screen"
           source={Track.Source.ScreenShare}
           pressed={false}
           aria-disabled
-          className="cursor-not-allowed opacity-50"
+          className={cn(
+            variant === 'livekit' && LK_TOGGLE_VARIANT_2,
+            className,
+            'cursor-not-allowed opacity-50',
+          )}
         />
       )}
     </>
   );
 }
 
-interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
+interface AlwaysChatLayoutProps extends DeviceControlsProps {
   isConnected: boolean;
   canStart: boolean;
   onSend?: (message: string) => void | Promise<void>;
@@ -266,6 +316,7 @@ interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
  * bar the call button moves down to the controls row, so the text keeps its width.
  */
 function AlwaysChatLayout({
+  variant,
   inputControls,
   visible,
   isConnected,
@@ -279,16 +330,6 @@ function AlwaysChatLayout({
   endCall,
 }: AlwaysChatLayoutProps) {
   const [choices, setChoices] = useState<DeviceChoices>({ microphone: true, camera: false });
-  const call = useStartCall({
-    onStartCall,
-    onCallError,
-    onDeviceError,
-    isConnected,
-    tracks: showControlsBeforeCall
-      ? { microphone: { enabled: choices.microphone, publishOptions: { preConnectBuffer: true } } }
-      : undefined,
-  });
-
   // The camera waits until the call is on, so an error is clearly the camera's, not the
   // microphone's. The microphone only needs a change made while the call was connecting.
   const startedWithMicrophone = useRef(true);
@@ -312,11 +353,16 @@ function AlwaysChatLayout({
     }
   });
 
-  const { clearMicrophoneError } = call;
+  // A call can go on without the microphone, whose button then shows why it didn't start
+  const [startMicrophoneError, setStartMicrophoneError] = useState<Error>();
   const microphoneEnabled = inputControls.microphoneToggle.enabled;
   useEffect(() => {
-    if (microphoneEnabled) clearMicrophoneError();
-  }, [microphoneEnabled, clearMicrophoneError]);
+    if (microphoneEnabled) setStartMicrophoneError(undefined);
+  }, [microphoneEnabled]);
+  useEffect(() => {
+    if (!isConnected) return;
+    return () => setStartMicrophoneError(undefined);
+  }, [isConnected]);
 
   const startRef = useRef<HTMLButtonElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -332,11 +378,6 @@ function AlwaysChatLayout({
 
   const showStart = canStart && !isConnected;
   const hasControls = isConnected || showControlsBeforeCall || actions != null;
-  const startError = call.microphoneError
-    ? describeMediaError('Microphone', call.microphoneError)
-    : call.callError != null
-      ? START_CALL_FAILED
-      : undefined;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
@@ -355,32 +396,52 @@ function AlwaysChatLayout({
             showStart ? 'col-span-2 @2xs/agent-control-bar:col-span-1' : 'col-span-2',
           )}
         />
-        {showStart && (
-          <AgentIconToggle
+        {canStart && (
+          <AgentCallButton
             ref={startRef}
-            icon={<AudioLinesIcon />}
-            tooltip="Start call"
-            aria-label="Start call"
-            // Its name says what a press does, so it's a plain button to screen readers
-            aria-pressed={undefined}
-            pending={call.pending}
-            error={startError}
-            onPressedChange={() => {
+            variant="ghost"
+            size="icon"
+            connectingLabel="Start call"
+            isConnected={isConnected}
+            tracks={
+              showControlsBeforeCall
+                ? {
+                    microphone: {
+                      enabled: choices.microphone,
+                      publishOptions: { preConnectBuffer: true },
+                    },
+                  }
+                : undefined
+            }
+            onClick={() => {
               startedWithMicrophone.current = !showControlsBeforeCall || choices.microphone;
-              call.start();
+              setStartMicrophoneError(undefined);
             }}
-            className={agentTrackToggleVariants({
-              variant: 'ghost',
-              className: cn(
-                // An action, so not dimmed like a device that's off
-                'data-[state=off]:text-foreground',
-                'col-start-3 row-start-2 mt-2',
-                '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
-              ),
-            })}
+            onStartCall={onStartCall}
+            onCallError={onCallError}
+            onDeviceError={(deviceError) => {
+              setStartMicrophoneError(deviceError.error);
+              onDeviceError?.(deviceError);
+            }}
+            className={cn(
+              // The same hover as the device buttons, in dark mode too
+              'text-foreground hover:text-foreground dark:hover:bg-accent',
+              variant === 'outline' && OUTLINE_BUTTON,
+              variant === 'livekit' &&
+                'bg-accent hover:bg-foreground/10 dark:hover:bg-foreground/10 rounded-full',
+              'col-start-3 row-start-2 mt-2',
+              '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
+            )}
           />
         )}
-        <AgentComposerSubmit className="col-start-3 row-start-1 disabled:bg-transparent" />
+        <AgentComposerSubmit
+          className={cn(
+            'col-start-3 row-start-1',
+            variant !== 'livekit' && 'disabled:bg-transparent',
+            variant === 'outline' && OUTLINE_BUTTON,
+            variant === 'livekit' && 'rounded-full',
+          )}
+        />
       </AgentComposer>
 
       <motion.div
@@ -406,14 +467,19 @@ function AlwaysChatLayout({
           className="flex flex-wrap items-center gap-1 pt-2 outline-none"
         >
           {!isConnected && showControlsBeforeCall && (
-            <BeforeCallControls visible={visible} choices={choices} onChoicesChange={setChoices} />
+            <BeforeCallControls
+              variant={variant}
+              visible={visible}
+              choices={choices}
+              onChoicesChange={setChoices}
+            />
           )}
           {isConnected && (
             <DeviceControls
-              variant="ghost"
+              variant={variant}
               inputControls={{
                 ...inputControls,
-                microphoneError: inputControls.microphoneError ?? call.microphoneError,
+                microphoneError: inputControls.microphoneError ?? startMicrophoneError,
               }}
               visible={visible}
             />
@@ -470,7 +536,7 @@ export interface AgentControlBarControls {
 
 export interface AgentControlBarProps extends UseInputControlsProps {
   /**
-   * The visual style of the control bar. `chatMode="always"` has one style, so it ignores this.
+   * The visual style of the control bar.
    *
    * @default 'default'
    */
@@ -618,7 +684,7 @@ export function AgentControlBar({
   };
 
   const isAlwaysChat = chatMode === 'always';
-  const isLivekit = variant === 'livekit' && !isAlwaysChat;
+  const isLivekit = variant === 'livekit';
   const isEmpty = Object.values(visibleControls).every((value) => !value);
 
   if (isEmpty && !isAlwaysChat && !actions) {
@@ -628,7 +694,6 @@ export function AgentControlBar({
 
   const endCall = visibleControls.leave && (
     <AgentDisconnectButton
-      icon={isAlwaysChat ? <SquareIcon className="fill-current" /> : undefined}
       onClick={onDisconnect}
       disabled={!isConnected}
       className={cn(
@@ -679,6 +744,7 @@ export function AgentControlBar({
     >
       {isAlwaysChat ? (
         <AlwaysChatLayout
+          variant={variant}
           inputControls={inputControls}
           visible={visibleControls}
           isConnected={isConnected}
@@ -717,7 +783,6 @@ export function AgentControlBar({
               {/* Toggle Transcript */}
               {visibleControls.chat && (
                 <AgentIconToggle
-                  variant={variant === 'outline' ? 'outline' : 'default'}
                   pressed={isChatOpen || isChatOpenUncontrolled}
                   icon={<MessageSquareTextIcon />}
                   aria-label="Toggle transcript"
@@ -726,8 +791,14 @@ export function AgentControlBar({
                     else onIsChatOpenChange(state);
                   }}
                   className={agentTrackToggleVariants({
-                    variant: variant === 'outline' ? 'outline' : 'default',
-                    className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                    variant: variant === 'livekit' ? 'default' : 'ghost',
+                    className: cn(
+                      variant === 'default' && DEFAULT_BUTTON,
+                      variant === 'outline' && OUTLINE_BUTTON,
+                      // Its icon doesn't change, so blue shows that chat is open
+                      variant !== 'livekit' && ACTIVE_BUTTON,
+                      variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                    ),
                   })}
                 />
               )}

@@ -307,5 +307,24 @@ describe('AgentTrackControl', () => {
       expect(setActiveMediaDeviceMock).toHaveBeenCalledWith('device-2');
       expect(handleActiveDeviceChange).toHaveBeenCalledWith('device-2');
     });
+
+    it('keeps the same device error handler when onMediaDeviceError changes', () => {
+      const useMediaDeviceSelect = vi.mocked(LiveKitComponents.useMediaDeviceSelect);
+      const latest = vi.fn();
+      const { rerender } = render(
+        <AgentTrackControl kind="audioinput" source="microphone" onMediaDeviceError={vi.fn()} />,
+      );
+      const first = useMediaDeviceSelect.mock.lastCall?.[0].onError;
+
+      rerender(
+        <AgentTrackControl kind="audioinput" source="microphone" onMediaDeviceError={latest} />,
+      );
+      const second = useMediaDeviceSelect.mock.lastCall?.[0].onError;
+      expect(second).toBe(first);
+
+      const error = new Error('Permission denied');
+      second?.(error);
+      expect(latest).toHaveBeenCalledWith(error);
+    });
   });
 });

@@ -58,7 +58,7 @@ const ACTIVE_CONTROL = [
   '[&_[data-state=on]_.audiovisualizer>*]:bg-blue-700 dark:[&_[data-state=on]_.audiovisualizer>*]:bg-blue-300',
   '[&_[data-state=on]~button]:bg-blue-500/20 [&_[data-state=on]~button:hover]:bg-blue-500/30',
   'dark:[&_[data-state=on]~button]:bg-blue-500/20 dark:[&_[data-state=on]~button:hover]:bg-blue-500/30',
-  '[&_[data-state=on]~button]:border-blue-700/10 [&_[data-state=on]~button]:before:bg-blue-700/20',
+  '[&_[data-state=on]~button]:border-blue-700/10',
   '[&_[data-state=on]~button_svg]:text-blue-700 dark:[&_[data-state=on]~button_svg]:text-blue-300',
   '[&_[data-state=on]~button:focus-visible]:border-blue-700/50 [&_[data-state=on]~button:focus-visible]:ring-blue-700/30',
 ];

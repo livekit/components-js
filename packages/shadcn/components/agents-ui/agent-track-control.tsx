@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import {
   type TrackReferenceOrPlaceholder,
@@ -255,11 +255,21 @@ export function AgentTrackControl({
 }: AgentTrackControlProps) {
   const room = useMaybeRoomContext();
   const [requestPermissionsState, setRequestPermissionsState] = useState(false);
+  // A new `onError` makes `useMediaDeviceSelect` reload its devices, which briefly disables the
+  // toggle, so an inline callback would do that on every render. Pass one that never changes.
+  const onMediaDeviceErrorRef = useRef(onMediaDeviceError);
+  useEffect(() => {
+    onMediaDeviceErrorRef.current = onMediaDeviceError;
+  }, [onMediaDeviceError]);
+  const handleMediaDeviceError = useCallback(
+    (error: Error) => onMediaDeviceErrorRef.current?.(error),
+    [],
+  );
   const { devices, activeDeviceId, setActiveMediaDevice } = useMediaDeviceSelect({
     room,
     kind,
     requestPermissions: requestPermissionsState,
-    onError: onMediaDeviceError,
+    onError: handleMediaDeviceError,
   });
 
   useEffect(() => {

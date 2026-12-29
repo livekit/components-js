@@ -15,6 +15,7 @@ import {
   useAgentMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
 import { useAgentAudioVisualizerRadialAnimator } from '@/hooks/agents-ui/use-agent-audio-visualizer-radial';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 
 /**
  * Resizes an array of per-band volume values to exactly `count` entries.
@@ -125,7 +126,7 @@ export interface AgentAudioVisualizerRadialProps {
  */
 export function AgentAudioVisualizerRadial({
   size = 'md',
-  state = 'connecting',
+  state: agentState = 'connecting',
   color,
   radius,
   barCount,
@@ -138,6 +139,7 @@ export function AgentAudioVisualizerRadial({
 }: AgentAudioVisualizerRadialProps &
   ComponentProps<'div'> &
   VariantProps<typeof AgentAudioVisualizerRadialVariants>) {
+  const state = useAgentVisualizerState(agentState);
   const _barCount = useMemo(() => {
     if (barCount) {
       return barCount;
@@ -215,7 +217,7 @@ export function AgentAudioVisualizerRadial({
 
   return (
     <div
-      data-lk-state={state}
+      data-lk-state={agentState}
       className={cn(
         AgentAudioVisualizerRadialVariants({ size }),
         'relative',

@@ -164,4 +164,154 @@ describe('ReactShaderToy', () => {
 
     await waitFor(() => expect(onUnsupported).toHaveBeenCalledTimes(1));
   });
+
+  it('calls onUnsupported and stops drawing when the WebGL context is lost', () => {
+    let frameQueue = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 0;
+    globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      frameQueue.set(++nextFrameId, cb);
+      return nextFrameId;
+    };
+    globalThis.cancelAnimationFrame = (id: number) => {
+      frameQueue.delete(id);
+    };
+    const runFrame = () => {
+      const callbacks = [...frameQueue.values()];
+      frameQueue = new Map();
+      for (const cb of callbacks) cb(performance.now());
+    };
+
+    let intersectionCallback: IntersectionObserverCallback | undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          intersectionCallback = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      },
+    );
+
+    let contextLost = false;
+    const drawArrays = vi.fn();
+    const overrides: Record<string, unknown> = {
+      drawArrays,
+      isContextLost: () => contextLost,
+      getExtension: () => null,
+    };
+    const noops = new Map<PropertyKey, () => object>();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      return new Proxy(
+        {},
+        {
+          get: (_, prop) => {
+            if (prop === 'canvas') return this;
+            if (prop in overrides) return overrides[prop as string];
+            if (!noops.has(prop)) noops.set(prop, () => ({}));
+            return noops.get(prop);
+          },
+        },
+      );
+    } as unknown as typeof HTMLCanvasElement.prototype.getContext);
+
+    const onUnsupported = vi.fn();
+    const { container } = render(
+      <ReactShaderToy
+        fs="void mainImage(out vec4 fragColor, in vec2 fragCoord){ fragColor = vec4(1.0); }"
+        onUnsupported={onUnsupported}
+      />,
+    );
+
+    runFrame(); // init()
+    runFrame(); // first draw
+    expect(drawArrays).toHaveBeenCalledTimes(1);
+
+    drawArrays.mockClear();
+    contextLost = true;
+    const canvas = container.querySelector('canvas')!;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+
+    // Subsequent frames and intersection updates should not draw on the lost context
+    intersectionCallback?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    for (let i = 0; i < 5; i++) runFrame();
+
+    expect(onUnsupported).toHaveBeenCalledTimes(1);
+    expect(drawArrays).not.toHaveBeenCalled();
+  });
+
+  it('releases WebGL resources before losing the context on unmount without calling onUnsupported', () => {
+    let frameQueue = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 0;
+    globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      frameQueue.set(++nextFrameId, cb);
+      return nextFrameId;
+    };
+    globalThis.cancelAnimationFrame = (id: number) => {
+      frameQueue.delete(id);
+    };
+    const runFrame = () => {
+      const callbacks = [...frameQueue.values()];
+      frameQueue = new Map();
+      for (const cb of callbacks) cb(performance.now());
+    };
+
+    const callOrder: string[] = [];
+    let canvasEl: HTMLCanvasElement | null = null;
+    const loseContext = vi.fn(() => {
+      callOrder.push('loseContext');
+      // Browsers dispatch webglcontextlost when loseContext() is called
+      canvasEl?.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    });
+    const overrides: Record<string, unknown> = {
+      isContextLost: () => false,
+      useProgram: (program: unknown) => {
+        if (program === null) callOrder.push('useProgram(null)');
+      },
+      deleteProgram: () => callOrder.push('deleteProgram'),
+      deleteBuffer: () => callOrder.push('deleteBuffer'),
+      getExtension: (name: string) => (name === 'WEBGL_lose_context' ? { loseContext } : null),
+    };
+    const noops = new Map<PropertyKey, () => object>();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      return new Proxy(
+        {},
+        {
+          get: (_, prop) => {
+            if (prop === 'canvas') return this;
+            if (prop in overrides) return overrides[prop as string];
+            if (!noops.has(prop)) noops.set(prop, () => ({}));
+            return noops.get(prop);
+          },
+        },
+      );
+    } as unknown as typeof HTMLCanvasElement.prototype.getContext);
+
+    const onUnsupported = vi.fn();
+    const { container, unmount } = render(
+      <ReactShaderToy
+        fs="void mainImage(out vec4 fragColor, in vec2 fragCoord){ fragColor = vec4(1.0); }"
+        onUnsupported={onUnsupported}
+      />,
+    );
+    canvasEl = container.querySelector('canvas');
+    runFrame(); // init()
+
+    callOrder.length = 0;
+    unmount();
+
+    expect(callOrder).toEqual(['useProgram(null)', 'deleteProgram', 'deleteBuffer', 'loseContext']);
+    expect(onUnsupported).not.toHaveBeenCalled();
+  });
 });

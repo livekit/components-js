@@ -528,6 +528,21 @@ export function ReactShaderToy({
     [UNIFORM_DEVICEORIENTATION]: { type: 'vec4', isNeeded: false, value: [0, 0, 0, 0] },
   });
   const propsUniformsRef = useRef<Uniforms | undefined>(propUniforms);
+  const onUnsupportedRef = useRef(onUnsupported);
+  const hasReportedUnsupportedRef = useRef(false);
+  const isUnmountedRef = useRef(false);
+
+  const reportUnsupported = () => {
+    if (isUnmountedRef.current || hasReportedUnsupportedRef.current) return;
+    hasReportedUnsupportedRef.current = true;
+    onUnsupportedRef.current?.();
+  };
+
+  const onContextLost = () => {
+    cancelAnimationFrame(animFrameIdRef.current ?? 0);
+    isDrawLoopRunningRef.current = false;
+    reportUnsupported();
+  };
 
   const setupChannelRes = (texture: TextureParams | Texture, id: number) => {
     const width = 'width' in texture ? (texture.width ?? 0) : 0;
@@ -622,7 +637,7 @@ export function ReactShaderToy({
 
   const onResize = () => {
     const gl = glRef.current;
-    if (!gl) return;
+    if (!gl || gl.isContextLost?.() === true) return;
     canvasPositionRef.current = canvasRef.current?.getBoundingClientRect();
     // Force pixel ratio to be one to avoid expensive calculus on retina display.
     const realToCSSPixels = devicePixelRatio;
@@ -855,7 +870,7 @@ export function ReactShaderToy({
 
   const drawScene = (timestamp: number) => {
     const gl = glRef.current;
-    if (!gl) {
+    if (!gl || gl.isContextLost?.() === true) {
       isDrawLoopRunningRef.current = false;
       return;
     }
@@ -894,6 +909,7 @@ export function ReactShaderToy({
       window.addEventListener('deviceorientation', onDeviceOrientationChange, options);
     }
     if (canvasRef.current) {
+      canvasRef.current.addEventListener('webglcontextlost', onContextLost);
       resizeObserverRef.current = new ResizeObserver(onResize);
       resizeObserverRef.current.observe(canvasRef.current);
       window.addEventListener('resize', onResize, options);
@@ -902,6 +918,9 @@ export function ReactShaderToy({
 
   const removeEventListeners = () => {
     const options = { passive: true } as EventListenerOptions;
+    if (canvasRef.current) {
+      canvasRef.current.removeEventListener('webglcontextlost', onContextLost);
+    }
     if (uniformsRef.current.iMouse?.isNeeded && canvasRef.current) {
       canvasRef.current.removeEventListener('mousemove', mouseMove, options);
       canvasRef.current.removeEventListener('mouseout', mouseUp, options);
@@ -925,6 +944,10 @@ export function ReactShaderToy({
   }, [propUniforms]);
 
   useEffect(() => {
+    onUnsupportedRef.current = onUnsupported;
+  }, [onUnsupported]);
+
+  useEffect(() => {
     animateWhenNotVisibleRef.current = animateWhenNotVisible;
     if (animateWhenNotVisible) {
       isVisibleRef.current = true;
@@ -939,7 +962,13 @@ export function ReactShaderToy({
       (entries) => {
         for (const entry of entries) {
           isVisibleRef.current = entry.isIntersecting;
-          if (entry.isIntersecting && !isDrawLoopRunningRef.current) {
+          const gl = glRef.current;
+          if (
+            entry.isIntersecting &&
+            !isDrawLoopRunningRef.current &&
+            gl &&
+            gl.isContextLost?.() !== true
+          ) {
             isDrawLoopRunningRef.current = true;
             animFrameIdRef.current = requestAnimationFrame(drawScene);
           }
@@ -954,13 +983,16 @@ export function ReactShaderToy({
 
   // Main effect for initialization and cleanup
   useEffect(() => {
+    const canvas = canvasRef.current;
     const textures = texturesArrRef.current;
+    isUnmountedRef.current = false;
+    hasReportedUnsupportedRef.current = false;
 
     function init() {
       initWebGL();
       const gl = glRef.current;
-      if (!gl) {
-        onUnsupported?.();
+      if (!gl || gl.isContextLost?.() === true) {
+        reportUnsupported();
         return;
       }
       if (canvasRef.current) {
@@ -974,7 +1006,7 @@ export function ReactShaderToy({
         processCustomUniforms();
         processTextures();
         if (!initShaders(preProcessFragment(fs || BASIC_FS), vs || BASIC_VS)) {
-          onUnsupported?.();
+          reportUnsupported();
           return;
         }
         initBuffers();
@@ -991,22 +1023,29 @@ export function ReactShaderToy({
 
     // Cleanup function
     return () => {
-      const gl = glRef.current;
-      if (gl) {
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-        gl.useProgram(null);
-        gl.deleteProgram(shaderProgramRef.current ?? null);
-        if (textures.length > 0) {
-          for (const texture of textures as Texture[]) {
-            gl.deleteTexture(texture._webglTexture);
-          }
-        }
-        shaderProgramRef.current = null;
-      }
+      isUnmountedRef.current = true;
+      canvas?.removeEventListener('webglcontextlost', onContextLost);
       removeEventListeners();
       cancelAnimationFrame(initFrameIdRef.current ?? 0);
       cancelAnimationFrame(animFrameIdRef.current ?? 0);
       isDrawLoopRunningRef.current = false;
+      const gl = glRef.current;
+      if (gl) {
+        if (gl.isContextLost?.() !== true) {
+          gl.useProgram(null);
+          gl.deleteProgram(shaderProgramRef.current ?? null);
+          gl.deleteBuffer(squareVerticesBufferRef.current);
+          if (textures.length > 0) {
+            for (const texture of textures as Texture[]) {
+              gl.deleteTexture(texture._webglTexture);
+            }
+          }
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+        shaderProgramRef.current = null;
+        squareVerticesBufferRef.current = null;
+        glRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Empty dependency array to run only once on mount

@@ -56,6 +56,20 @@ const ACTIVE_BUTTON = [
   'dark:data-[state=on]:hover:bg-blue-500/30',
 ];
 
+// The same blue for a device button, its microphone bars, and its menu
+const ACTIVE_CONTROL = [
+  '[&_[data-state=on]]:bg-blue-500/20 [&_[data-state=on]:hover]:bg-blue-500/30',
+  '[&_[data-state=on]]:border-blue-700/10 [&_[data-state=on]]:text-blue-700 [&_[data-state=on]:hover]:text-blue-700',
+  '[&_[data-state=on]:focus-visible]:border-blue-700/50 [&_[data-state=on]:focus-visible]:ring-blue-700/30',
+  'dark:[&_[data-state=on]]:text-blue-300 dark:[&_[data-state=on]:hover]:text-blue-300',
+  '[&_[data-state=on]_.audiovisualizer>*]:bg-blue-700 dark:[&_[data-state=on]_.audiovisualizer>*]:bg-blue-300',
+  '[&_[data-state=on]~button]:bg-blue-500/20 [&_[data-state=on]~button:hover]:bg-blue-500/30',
+  'dark:[&_[data-state=on]~button]:bg-blue-500/20 dark:[&_[data-state=on]~button:hover]:bg-blue-500/30',
+  '[&_[data-state=on]~button]:border-blue-700/10 [&_[data-state=on]~button]:before:bg-blue-700/20',
+  '[&_[data-state=on]~button_svg]:text-blue-700 dark:[&_[data-state=on]~button_svg]:text-blue-300',
+  '[&_[data-state=on]~button:focus-visible]:border-blue-700/50 [&_[data-state=on]~button:focus-visible]:ring-blue-700/30',
+];
+
 const LK_BUTTON = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
   'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
@@ -167,6 +181,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
+            variant !== 'livekit' && ACTIVE_CONTROL,
             variant === 'livekit' && [
               LK_CONTROL,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
@@ -189,6 +204,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
+            variant !== 'livekit' && ACTIVE_CONTROL,
             variant === 'livekit' && [
               LK_CONTROL,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',

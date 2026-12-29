@@ -121,10 +121,10 @@ describe('AgentControlBar', () => {
     expect(screen.getByTestId('disconnect-button')).toBeInTheDocument();
   });
 
-  // `ghost` has no red for a device that's off
+  // `livekit` adds its own look to `default`
   it.each([
-    ['default', 'ghost'],
-    ['outline', 'ghost'],
+    ['default', 'default'],
+    ['outline', 'outline'],
     ['livekit', 'default'],
   ] as const)('with the %s variant, device buttons are %s', (variant, expected) => {
     render(<AgentControlBar isConnected variant={variant} />);

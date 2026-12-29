@@ -319,8 +319,10 @@ describe('AgentControlBar with chatMode="always"', () => {
   ] as const)('with the %s variant, red for off is %s', (variant, isRed) => {
     render(<AgentControlBar variant={variant} controls={{ microphone: true, chat: true }} />);
 
-    const { className } = screen.getByRole('button', { name: 'Toggle microphone' });
-    expect(className.includes('text-destructive')).toBe(isRed);
+    // `livekit` sets the red on the control, so its menu gets it too
+    const microphone = screen.getByRole('button', { name: 'Toggle microphone' });
+    expect(microphone.className).not.toContain('text-destructive');
+    expect(microphone.parentElement!.className.includes('text-destructive')).toBe(isRed);
     expect(screen.getByRole('button', { name: 'Toggle transcript' }).className).not.toContain(
       'text-destructive',
     );

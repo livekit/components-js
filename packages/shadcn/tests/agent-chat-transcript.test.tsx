@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
-import type { ReceivedMessage } from '@livekit/components-react';
+import { ReceivedMessageStatus, type ReceivedMessage } from '@livekit/components-react';
 import {
   AgentChatTranscript,
   type AgentChatTranscriptProps,
@@ -17,6 +17,7 @@ vi.mock('@/components/ui/message', () => ({
     </div>
   ),
   MessageContent: ({ children }: any) => <div data-testid="message-content">{children}</div>,
+  MessageFooter: ({ children }: any) => <div>{children}</div>,
 }));
 
 vi.mock('@/components/ui/bubble', () => ({
@@ -274,6 +275,48 @@ describe('AgentChatTranscript labels', () => {
   });
 });
 
+const cutOff = (message: ReceivedMessage) =>
+  ({
+    ...message,
+    status: ReceivedMessageStatus.Failed,
+    error: new Error('Stream ended'),
+  }) as ReceivedMessage;
+
+describe('AgentChatTranscript cut-off replies', () => {
+  const message = (isLocal: boolean): ReceivedMessage => ({
+    id: '1',
+    timestamp: 1,
+    type: 'chatMessage',
+    from: { isLocal } as any,
+    message: 'The answer is',
+  });
+  const label = 'This reply was cut off.';
+
+  it('marks a reply that was cut off, and keeps its text', () => {
+    render(<AgentChatTranscript messages={[cutOff(message(false))]} />);
+    expect(screen.getByText('The answer is')).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('leaves whole replies and your own messages alone', () => {
+    const { rerender } = render(<AgentChatTranscript messages={[message(false)]} />);
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+
+    rerender(<AgentChatTranscript messages={[cutOff(message(true))]} />);
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('uses a custom label', () => {
+    render(
+      <AgentChatTranscript
+        messages={[cutOff(message(false))]}
+        labels={{ replyCutOff: 'Respuesta incompleta.' }}
+      />,
+    );
+    expect(screen.getByText('Respuesta incompleta.')).toBeInTheDocument();
+  });
+});
+
 describe('AgentChatTranscript new message announcements', () => {
   const agent = { isLocal: false } as any;
   const user = { isLocal: true } as any;
@@ -498,6 +541,26 @@ describe('AgentChatTranscript new message announcements', () => {
     act(() => vi.advanceTimersByTime(1000));
 
     expect(region(container)).toHaveTextContent(/^Agent: Text reply$/);
+  });
+
+  it('announces only that the reply was cut off when its text was already read', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+    rerender(<AgentChatTranscript messages={[agentMessage('a', 'The answer')]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    rerender(<AgentChatTranscript messages={[cutOff(agentMessage('a', 'The answer'))]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^This reply was cut off\.$/);
+  });
+
+  it('announces that a spoken reply was cut off, without its text', () => {
+    const { container, rerender } = render(<AgentChatTranscript messages={[]} />);
+
+    rerender(<AgentChatTranscript messages={[cutOff(spokenMessage('s', 'Spoken reply'))]} />);
+    act(() => vi.advanceTimersByTime(1000));
+
+    expect(region(container)).toHaveTextContent(/^Agent: This reply was cut off\.$/);
   });
 
   it('uses the default announcement label when passed undefined', () => {

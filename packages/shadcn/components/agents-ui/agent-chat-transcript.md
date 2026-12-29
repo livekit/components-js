@@ -8,8 +8,8 @@ readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.t
 
 ## How it works
 
-1. **Filter.** `shouldAnnounce` keeps messages that aren't your own and aren't transcripts of
-   audio.
+1. **Filter.** `getAnnouncedMessages` keeps messages that aren't your own and aren't transcripts of
+   audio, and adds `labels.replyCutOff` to the end of a reply that was cut off.
 2. **Track.** Each message is tracked by its key: the transcript segment (`lk.segment_id`), or its
    ID. Each transcript update arrives with a new ID, so the segment is what ties them together.
 3. **Wait.** A message is announced once its text has stopped changing for `ANNOUNCE_SETTLE_MS`.
@@ -27,6 +27,7 @@ readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.t
 | A message that's rewritten                                                                     | All of it again                            |
 | A text reply from an agent with its audio off                                                  | Announced                                  |
 | Your own messages                                                                              | Skipped                                    |
+| A reply that's cut off (`status` is `failed`), spoken or not                                   | "This reply was cut off."                  |
 | Transcripts of audio (`lk.transcribed_track_id`)                                               | Skipped, since the voice already said them |
 | History: messages on screen at mount, three or more in one update, or placed before known ones | Skipped                                    |
 

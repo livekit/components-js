@@ -72,6 +72,31 @@ describe('AgentPopup_01', () => {
     expect(screen.queryByTestId('popup-view')).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      new Error('could not establish signal connection: 401'),
+      'Could not connect to the agent',
+      'Close this, then open it again to retry.',
+    ],
+    [
+      new DOMException('Permission denied', 'NotAllowedError'),
+      'Microphone blocked',
+      "Allow it in your browser's site settings, then open this again.",
+    ],
+  ])('explains a failed start in plain words: %s', async (cause, title, description) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    startMock.mockRejectedValueOnce(cause);
+    render(<AgentPopup_01 tokenSource={tokenSource} />);
+    await act(async () => {
+      screen.getByTestId('trigger').click();
+    });
+
+    const props = JSON.parse(screen.getByTestId('popup-view').getAttribute('data-props')!);
+    expect(props.error).toEqual({ title, description });
+    expect(consoleError).toHaveBeenCalledWith(expect.any(String), cause);
+    consoleError.mockRestore();
+  });
+
   it('forwards triggerColor as color, logo, and agentName to Trigger', () => {
     render(
       <AgentPopup_01

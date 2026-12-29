@@ -22,8 +22,8 @@ import { cn } from '@/lib/utils';
 const selectVariants = cva(
   [
     'rounded-l-none pl-2 shadow-none',
-    'text-muted-foreground hover:text-foreground',
-    '[&_svg]:opacity-100',
+    // The menu's arrow is as dark as the toggle's icon
+    "[&_svg]:opacity-100 [&_svg:not([class*='text-'])]:text-foreground",
   ],
   {
     variants: {
@@ -319,13 +319,7 @@ export function AgentTrackControl({
             audioTrack={resolvedPressed ? audioTrack : undefined}
             className="audiovisualizer flex h-6 w-auto items-center justify-center gap-0.5"
           >
-            <span
-              className={cn([
-                'h-full min-h-0.5 w-0.5 origin-center',
-                'group-data-[state=on]/track:bg-foreground group-data-[state=off]/track:bg-muted-foreground',
-                'data-lk-muted:bg-muted',
-              ])}
-            />
+            <span className="bg-foreground data-lk-muted:bg-muted h-full min-h-0.5 w-0.5 origin-center" />
           </AgentAudioVisualizerBar>
         )}
       </AgentTrackToggle>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { SendHorizontal } from 'lucide-react';
 import { StoryObj } from '@storybook/react-vite';
+import { ReceivedMessageStatus } from '@livekit/components-react';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { AgentChatTranscript, AgentChatTranscriptProps } from '@livekit/agents-ui';
 
@@ -93,6 +94,29 @@ export const LineBreaks: StoryObj<AgentChatTranscriptProps> = {
         timestamp: new Date().toISOString(),
         from: { isLocal: false },
         message: 'Agent messages still render **Markdown**:\n\n- one\n- two',
+      },
+    ],
+  },
+};
+
+/** The agent left partway through its reply. What arrived stays, marked as cut off. */
+export const ReplyCutOff: StoryObj<AgentChatTranscriptProps> = {
+  args: {
+    agentState: undefined,
+    messages: [
+      {
+        id: '1',
+        timestamp: Date.now(),
+        from: { isLocal: true } as Messages[number]['from'],
+        message: 'What are your opening hours?',
+      },
+      {
+        id: '2',
+        timestamp: Date.now(),
+        from: { isLocal: false } as Messages[number]['from'],
+        message: 'We open at 9 on weekdays, and on weekends we',
+        status: ReceivedMessageStatus.Failed,
+        error: new Error('Stream ended before it was complete'),
       },
     ],
   },

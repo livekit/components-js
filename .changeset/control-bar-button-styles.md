@@ -10,5 +10,5 @@ Red in `AgentControlBar` now only means End call or an error, with `variant="def
 - Screen share is blue while you're sharing, and the chat button is blue while chat is open, as they
   already were with `livekit`.
 - The End call button's text is in sentence case, except with `livekit`, where it stays uppercase.
-- `AgentTrackControl` and `AgentTrackToggle` have a `ghost` variant, with no background whether the
-  device is on or off. A device button and its menu share one, so they read as a pair.
+- `AgentTrackControl` and `AgentTrackToggle` have the same gray and bordered styles on their own, so
+  they're no longer red when off either.

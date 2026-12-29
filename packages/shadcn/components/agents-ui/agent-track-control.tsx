@@ -21,11 +21,8 @@ import { cn } from '@/lib/utils';
 
 const selectVariants = cva(
   [
-    'rounded-l-none shadow-none pl-2 ',
-    'text-foreground hover:text-muted-foreground',
-    'peer-data-[state=on]/track:bg-muted peer-data-[state=on]/track:hover:bg-foreground/10',
-    'peer-data-[state=off]/track:text-destructive',
-    'peer-data-[state=off]/track:focus-visible:border-destructive peer-data-[state=off]/track:focus-visible:ring-destructive/30',
+    'rounded-l-none pl-2 shadow-none',
+    'text-muted-foreground hover:text-foreground',
     '[&_svg]:opacity-100',
   ],
   {
@@ -33,34 +30,14 @@ const selectVariants = cva(
       variant: {
         default: [
           'border-none',
-          'peer-data-[state=off]/track:bg-destructive/10',
-          'peer-data-[state=off]/track:hover:bg-destructive/15',
-          'peer-data-[state=off]/track:[&_svg]:text-destructive!',
-
-          'dark:peer-data-[state=on]/track:bg-accent',
-          'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
-          'dark:peer-data-[state=off]/track:bg-destructive/10',
-          'dark:peer-data-[state=off]/track:hover:bg-destructive/15',
+          'bg-secondary hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+          'dark:bg-secondary dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+          // The line between the toggle and the select, which the border draws for `outline`
+          'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
         ],
         outline: [
           'border border-l-0',
-          'peer-data-[state=off]/track:border-destructive/20',
-          'peer-data-[state=off]/track:bg-destructive/10',
-          'peer-data-[state=off]/track:hover:bg-destructive/15',
-          'peer-data-[state=off]/track:[&_svg]:text-destructive!',
-          'peer-data-[state=on]/track:hover:border-foreground/12',
-
-          'dark:peer-data-[state=off]/track:bg-destructive/10',
-          'dark:peer-data-[state=off]/track:hover:bg-destructive/15',
-          'dark:peer-data-[state=on]/track:bg-accent',
-          'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
-        ],
-        ghost: [
-          'border-none text-muted-foreground hover:text-foreground',
           'bg-transparent hover:bg-foreground/10 dark:bg-transparent dark:hover:bg-foreground/10',
-          'peer-data-[state=on]/track:bg-transparent peer-data-[state=on]/track:hover:bg-foreground/10',
-          'peer-data-[state=off]/track:text-muted-foreground',
-          'peer-data-[state=off]/track:focus-visible:border-ring peer-data-[state=off]/track:focus-visible:ring-ring/50',
         ],
       },
       size: {
@@ -100,7 +77,7 @@ type TrackDeviceSelectProps = React.ComponentProps<typeof SelectTrigger> &
      * The variant of the select.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | 'ghost' | null;
+    variant?: 'default' | 'outline' | null;
     /**
      * Whether to request permissions for the media device.
      */
@@ -181,12 +158,7 @@ function TrackDeviceSelect({
 /**
  * Props for the AgentTrackControl component.
  */
-export type AgentTrackControlProps = Omit<VariantProps<typeof toggleVariants>, 'variant'> & {
-  /**
-   * The variant of the control. `ghost` has no background, whether the track is on or off.
-   * @defaultValue 'default'
-   */
-  variant?: 'default' | 'outline' | 'ghost' | null;
+export type AgentTrackControlProps = VariantProps<typeof toggleVariants> & {
   /**
    * The type of media device (audioinput or videoinput).
    */
@@ -319,9 +291,6 @@ export function AgentTrackControl({
       className={cn(
         'flex items-center gap-0 rounded-md',
         variant === 'outline' && 'shadow-xs [&_button]:shadow-none',
-        // Joins the toggle and its menu, which have no backgrounds of their own
-        variant === 'ghost' &&
-          'has-[button~button]:bg-secondary has-[button~button]:[&_button:hover]:bg-foreground/10',
         className,
       )}
     >
@@ -338,7 +307,7 @@ export function AgentTrackControl({
           error ?? (noDevices ? new DOMException('No device found', 'NotFoundError') : undefined)
         }
         className={cn(
-          'peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:border-r-0 has-[~_button]:pr-2 has-[~_button]:pl-3',
+          'peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:pr-2 has-[~_button]:pl-3',
           noDevices && 'opacity-50',
         )}
       >
@@ -353,10 +322,7 @@ export function AgentTrackControl({
             <span
               className={cn([
                 'h-full min-h-0.5 w-0.5 origin-center',
-                'group-data-[state=on]/track:bg-foreground',
-                variant === 'ghost'
-                  ? 'group-data-[state=off]/track:bg-muted-foreground'
-                  : 'group-data-[state=off]/track:bg-destructive',
+                'group-data-[state=on]/track:bg-foreground group-data-[state=off]/track:bg-muted-foreground',
                 'data-lk-muted:bg-muted',
               ])}
             />
@@ -372,11 +338,7 @@ export function AgentTrackControl({
           activeDeviceId={activeDeviceId}
           onOpen={handleOpenChange}
           onActiveDeviceChange={handleActiveDeviceChange}
-          className={cn([
-            'relative',
-            'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
-            !resolvedPressed && variant !== 'ghost' && 'before:bg-destructive/20',
-          ])}
+          className="relative"
         />
       )}
     </div>

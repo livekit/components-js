@@ -21,26 +21,16 @@ export const agentTrackToggleVariants = cva(['size-9'], {
     },
     variant: {
       default: [
-        'data-[state=off]:bg-destructive/10 data-[state=off]:text-destructive',
-        'data-[state=off]:hover:bg-destructive/15',
-        'data-[state=off]:focus-visible:ring-destructive/30',
-        'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
-        'data-[state=on]:hover:bg-foreground/10',
+        'bg-secondary hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+        'data-[state=on]:bg-secondary data-[state=on]:text-foreground',
+        'data-[state=on]:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+        'data-[state=off]:text-muted-foreground data-[state=off]:hover:text-foreground',
       ],
       outline: [
-        'data-[state=off]:bg-destructive/10 data-[state=off]:text-destructive data-[state=off]:border-destructive/20',
-        'data-[state=off]:hover:bg-destructive/15 data-[state=off]:hover:text-destructive',
-        'data-[state=off]:focus:text-destructive',
-        'data-[state=off]:focus-visible:border-destructive data-[state=off]:focus-visible:ring-destructive/30',
-        'data-[state=on]:hover:bg-foreground/10 data-[state=on]:hover:border-foreground/12',
-        'dark:data-[state=on]:hover:bg-foreground/10',
-      ],
-      // No background on or off, with a dimmer icon for off
-      ghost: [
-        'bg-transparent hover:bg-accent',
-        'data-[state=off]:text-muted-foreground data-[state=off]:hover:text-foreground',
+        'border-input border bg-transparent shadow-xs hover:bg-foreground/10',
         'data-[state=on]:bg-transparent data-[state=on]:text-foreground',
-        'data-[state=on]:hover:bg-accent',
+        'data-[state=on]:hover:bg-foreground/10',
+        'data-[state=off]:text-muted-foreground data-[state=off]:hover:text-foreground',
       ],
     },
   },
@@ -78,10 +68,10 @@ export type AgentTrackToggleProps = VariantProps<typeof agentTrackToggleVariants
      */
     size?: 'sm' | 'default' | 'lg';
     /**
-     * The variant of the toggle. `ghost` has no background, whether the track is on or off.
+     * The variant of the toggle.
      * @defaultValue 'default'
      */
-    variant?: 'default' | 'outline' | 'ghost';
+    variant?: 'default' | 'outline';
     /**
      * The track source to toggle (Microphone, Camera, or ScreenShare).
      */
@@ -158,7 +148,7 @@ export function AgentTrackToggle({
   return (
     <AgentIconToggle
       size={size}
-      variant={variant === 'outline' ? 'outline' : 'default'}
+      variant={variant}
       pressed={resolvedPressed}
       pending={pending}
       icon={<IconComponent />}

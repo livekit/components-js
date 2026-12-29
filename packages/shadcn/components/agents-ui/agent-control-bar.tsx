@@ -27,14 +27,16 @@ import {
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 
-const LK_TOGGLE_VARIANT_1 = [
-  'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
-  'data-[state=off]:[&_~_button]:bg-accent data-[state=off]:[&_~_button]:hover:bg-foreground/10',
-  'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
-  'data-[state=off]:[&_~_button]:border-border data-[state=off]:[&_~_button]:hover:border-foreground/12',
-  'data-[state=off]:text-destructive data-[state=off]:hover:text-destructive data-[state=off]:focus:text-destructive',
-  'data-[state=off]:focus-visible:ring-foreground/12 data-[state=off]:focus-visible:border-ring',
-  'dark:data-[state=off]:[&_~_button]:bg-accent dark:data-[state=off]:[&_~_button]:hover:bg-foreground/10',
+// Off is red in `livekit`, for a device button, its microphone bars, and its menu
+const LK_CONTROL = [
+  '[&_[data-state=off]]:bg-destructive/10 [&_[data-state=off]]:text-destructive',
+  '[&_[data-state=off]:hover]:bg-destructive/15 [&_[data-state=off]:hover]:text-destructive',
+  '[&_[data-state=off]:focus-visible]:ring-destructive/30',
+  '[&_[data-state=off]_.audiovisualizer>*]:bg-destructive',
+  '[&_[data-state=off]~button]:bg-destructive/10 [&_[data-state=off]~button:hover]:bg-destructive/15',
+  'dark:[&_[data-state=off]~button]:bg-destructive/10 dark:[&_[data-state=off]~button:hover]:bg-destructive/15',
+  '[&_[data-state=off]~button_svg]:text-destructive [&_[data-state=off]~button]:before:bg-destructive/20',
+  '[&_[data-state=off]~button:focus-visible]:border-destructive [&_[data-state=off]~button:focus-visible]:ring-destructive/30',
 ];
 
 const ACTIVE_BUTTON = [
@@ -45,31 +47,12 @@ const ACTIVE_BUTTON = [
   'dark:data-[state=on]:hover:bg-blue-500/30',
 ];
 
-const LK_TOGGLE_VARIANT_2 = [
+const LK_BUTTON = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
   'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
   'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
   'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
   ...ACTIVE_BUTTON,
-];
-
-// `ghost` buttons with a background. A device button and its menu share one.
-const DEFAULT_BUTTON = [
-  'bg-secondary data-[state=on]:bg-secondary dark:bg-secondary',
-  'hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
-  'data-[state=on]:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
-  'dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
-];
-const DEFAULT_CONTROL =
-  'bg-secondary [&_button:hover]:bg-foreground/10 dark:[&_button:hover]:bg-foreground/10';
-
-// `ghost` buttons with a border. A device button and its menu share one.
-const OUTLINE_BUTTON = 'border-input border border-solid shadow-xs';
-const OUTLINE_CONTROL = [
-  'shadow-xs [&_button]:shadow-none',
-  '[&_button]:border-input [&_button]:border [&_button]:border-solid [&_button~button]:border-l-0',
-  // The border already joins and divides them
-  'has-[button~button]:bg-transparent [&_button~button]:before:bg-transparent',
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -144,8 +127,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
-  // Off isn't an error, so only `livekit` has red for it
-  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
+  const toggleVariant = variant === 'outline' ? 'outline' : 'default';
 
   return (
     <>
@@ -164,10 +146,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
-            variant === 'default' && DEFAULT_CONTROL,
-            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
-              LK_TOGGLE_VARIANT_1,
+              LK_CONTROL,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
             ],
           )}
@@ -188,10 +168,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
-            variant === 'default' && DEFAULT_CONTROL,
-            variant === 'outline' && OUTLINE_CONTROL,
             variant === 'livekit' && [
-              LK_TOGGLE_VARIANT_1,
+              LK_CONTROL,
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
             ],
           )}
@@ -208,10 +186,8 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
           className={cn(
-            variant === 'default' && DEFAULT_BUTTON,
-            variant === 'outline' && OUTLINE_BUTTON,
             variant !== 'livekit' && ACTIVE_BUTTON,
-            variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+            variant === 'livekit' && [LK_BUTTON, 'rounded-full'],
           )}
         />
       )}
@@ -402,13 +378,11 @@ export function AgentControlBar({
                 else onIsChatOpenChange(state);
               }}
               className={agentTrackToggleVariants({
-                variant: variant === 'livekit' ? 'default' : 'ghost',
+                variant: variant === 'outline' ? 'outline' : 'default',
                 className: cn(
-                  variant === 'default' && DEFAULT_BUTTON,
-                  variant === 'outline' && OUTLINE_BUTTON,
                   // Its icon doesn't change, so blue shows that chat is open
                   variant !== 'livekit' && ACTIVE_BUTTON,
-                  variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                  variant === 'livekit' && [LK_BUTTON, 'rounded-full'],
                 ),
               })}
             />

@@ -11,9 +11,7 @@ export default {
   render: (args: AgentAudioVisualizerWaveProps) => {
     const { microphoneTrack } = useAgent();
 
-    return (
-      <AgentAudioVisualizerWave {...args} className={className} audioTrack={microphoneTrack} />
-    );
+    return <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} />;
   },
   args: {
     motion: 'auto',
@@ -107,7 +105,11 @@ export const TextColorClass: StoryObj<AgentAudioVisualizerWaveProps> = {
           ['text-[var(--chart-1)]', 'text-[var(--chart-1)]'],
         ].map(([label, className]) => (
           <div key={label} className="flex flex-col items-center gap-2">
-            <AgentAudioVisualizerWave {...args} audioTrack={microphoneTrack} />
+            <AgentAudioVisualizerWave
+              {...args}
+              className={className}
+              audioTrack={microphoneTrack}
+            />
             <code className="text-xs text-foreground">{label}</code>
           </div>
         ))}

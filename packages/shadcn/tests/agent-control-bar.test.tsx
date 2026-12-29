@@ -135,6 +135,18 @@ describe('AgentControlBar', () => {
     expect(screen.getByTestId('track-toggle')).toHaveAttribute('variant', expected);
   });
 
+  it.each([
+    ['default', true],
+    ['outline', true],
+    ['livekit', false],
+  ] as const)('with the %s variant, blue for on is %s', (variant, blue) => {
+    render(<AgentControlBar isConnected variant={variant} />);
+
+    for (const control of screen.getAllByTestId('track-control')) {
+      expect(control.className.includes('blue')).toBe(blue);
+    }
+  });
+
   it('applies html attributes (id, class, style, aria)', () => {
     render(
       <AgentControlBar

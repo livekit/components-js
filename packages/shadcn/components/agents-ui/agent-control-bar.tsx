@@ -24,6 +24,7 @@ import {
   useInputControls,
   usePublishPermissions,
   type UseInputControlsProps,
+  type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 
 const LK_TOGGLE_VARIANT_1 = [
@@ -97,6 +98,93 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
   );
 }
 
+type Variant = 'default' | 'outline' | 'livekit';
+
+interface DeviceControlsProps {
+  variant: Variant;
+  inputControls: UseInputControlsReturn;
+  visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
+}
+
+/** The microphone, camera, and screen share buttons. */
+function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps) {
+  const {
+    microphoneTrack,
+    cameraToggle,
+    microphoneToggle,
+    screenShareToggle,
+    handleAudioDeviceChange,
+    handleVideoDeviceChange,
+    handleMicrophoneDeviceSelectError,
+    handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
+  } = inputControls;
+  const toggleVariant = variant === 'outline' ? 'outline' : 'default';
+
+  return (
+    <>
+      {/* Toggle Microphone */}
+      {visible.microphone && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="audioinput"
+          aria-label="Toggle microphone"
+          source={Track.Source.Microphone}
+          pressed={microphoneToggle.enabled}
+          pending={microphoneToggle.pending}
+          audioTrack={microphoneTrack}
+          onPressedChange={microphoneToggle.toggle}
+          onActiveDeviceChange={handleAudioDeviceChange}
+          onMediaDeviceError={handleMicrophoneDeviceSelectError}
+          error={microphoneError}
+          className={cn(
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Camera */}
+      {visible.camera && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="videoinput"
+          aria-label="Toggle camera"
+          source={Track.Source.Camera}
+          pressed={cameraToggle.enabled}
+          pending={cameraToggle.pending}
+          onPressedChange={cameraToggle.toggle}
+          onMediaDeviceError={handleCameraDeviceSelectError}
+          error={cameraError}
+          onActiveDeviceChange={handleVideoDeviceChange}
+          className={cn(
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Screen Share */}
+      {visible.screenShare && (
+        <AgentTrackToggle
+          variant={toggleVariant}
+          aria-label="Toggle screen share"
+          source={Track.Source.ScreenShare}
+          pressed={screenShareToggle.enabled}
+          pending={screenShareToggle.pending}
+          onPressedChange={screenShareToggle.toggle}
+          className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
+        />
+      )}
+    </>
+  );
+}
+
 /** Configuration for which controls to display in the AgentControlBar. */
 export interface AgentControlBarControls {
   /**
@@ -137,7 +225,7 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    *
    * @default 'default'
    */
-  variant?: 'default' | 'outline' | 'livekit';
+  variant?: Variant;
   /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
@@ -217,18 +305,7 @@ export function AgentControlBar({
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
-  const {
-    microphoneTrack,
-    cameraToggle,
-    microphoneToggle,
-    screenShareToggle,
-    handleAudioDeviceChange,
-    handleVideoDeviceChange,
-    handleMicrophoneDeviceSelectError,
-    handleCameraDeviceSelectError,
-    microphoneError,
-    cameraError,
-  } = useInputControls({ onDeviceError, saveUserChoices });
+  const inputControls = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
     await send(message);
@@ -274,63 +351,11 @@ export function AgentControlBar({
 
       <div className="flex gap-1">
         <div className="flex grow gap-1">
-          {/* Toggle Microphone */}
-          {visibleControls.microphone && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="audioinput"
-              aria-label="Toggle microphone"
-              source={Track.Source.Microphone}
-              pressed={microphoneToggle.enabled}
-              pending={microphoneToggle.pending}
-              audioTrack={microphoneTrack}
-              onPressedChange={microphoneToggle.toggle}
-              onActiveDeviceChange={handleAudioDeviceChange}
-              onMediaDeviceError={handleMicrophoneDeviceSelectError}
-              error={microphoneError}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Camera */}
-          {visibleControls.camera && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="videoinput"
-              aria-label="Toggle camera"
-              source={Track.Source.Camera}
-              pressed={cameraToggle.enabled}
-              pending={cameraToggle.pending}
-              onPressedChange={cameraToggle.toggle}
-              onMediaDeviceError={handleCameraDeviceSelectError}
-              error={cameraError}
-              onActiveDeviceChange={handleVideoDeviceChange}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Screen Share */}
-          {visibleControls.screenShare && (
-            <AgentTrackToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              aria-label="Toggle screen share"
-              source={Track.Source.ScreenShare}
-              pressed={screenShareToggle.enabled}
-              pending={screenShareToggle.pending}
-              onPressedChange={screenShareToggle.toggle}
-              className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
-            />
-          )}
+          <DeviceControls
+            variant={variant}
+            inputControls={inputControls}
+            visible={visibleControls}
+          />
 
           {/* Toggle Transcript */}
           {visibleControls.chat && (

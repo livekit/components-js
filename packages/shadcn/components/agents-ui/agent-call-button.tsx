@@ -2,7 +2,7 @@
 
 import { type ComponentProps, type ReactNode } from 'react';
 import { type VariantProps } from 'class-variance-authority';
-import { AudioLinesIcon } from 'lucide-react';
+import { PhoneIcon } from 'lucide-react';
 import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -44,7 +44,7 @@ export interface AgentCallButtonProps
    */
   variant?: VariantProps<typeof buttonVariants>['variant'];
   /**
-   * The icon, which a spinner replaces while the call connects. Defaults to AudioLinesIcon.
+   * The icon, which a spinner replaces while the call connects. Defaults to PhoneIcon.
    */
   icon?: ReactNode;
   /**
@@ -88,7 +88,7 @@ export interface AgentCallButtonProps
 export function AgentCallButton({
   size = 'sm',
   variant = 'secondary',
-  icon = <AudioLinesIcon />,
+  icon = <PhoneIcon />,
   children = 'Start call',
   connectingLabel = 'Connecting',
   showError = true,

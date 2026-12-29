@@ -24,6 +24,7 @@ import {
   useInputControls,
   usePublishPermissions,
   type UseInputControlsProps,
+  type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 
 const LK_TOGGLE_VARIANT_1 = [
@@ -36,15 +37,39 @@ const LK_TOGGLE_VARIANT_1 = [
   'dark:data-[state=off]:[&_~_button]:bg-accent dark:data-[state=off]:[&_~_button]:hover:bg-foreground/10',
 ];
 
+const ACTIVE_BUTTON = [
+  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
+  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
+  'data-[state=on]:focus-visible:border-blue-700/50',
+  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  'dark:data-[state=on]:hover:bg-blue-500/30',
+];
+
 const LK_TOGGLE_VARIANT_2 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
   'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
   'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
   'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
-  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
-  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
-  'data-[state=on]:focus-visible:border-blue-700/50',
-  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  ...ACTIVE_BUTTON,
+];
+
+// `ghost` buttons with a background. A device button and its menu share one.
+const DEFAULT_BUTTON = [
+  'bg-secondary data-[state=on]:bg-secondary dark:bg-secondary',
+  'hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'data-[state=on]:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+  'dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+];
+const DEFAULT_CONTROL =
+  'bg-secondary [&_button:hover]:bg-foreground/10 dark:[&_button:hover]:bg-foreground/10';
+
+// `ghost` buttons with a border. A device button and its menu share one.
+const OUTLINE_BUTTON = 'border-input border border-solid shadow-xs';
+const OUTLINE_CONTROL = [
+  'shadow-xs [&_button]:shadow-none',
+  '[&_button]:border-input [&_button]:border [&_button]:border-solid [&_button~button]:border-l-0',
+  // The border already joins and divides them
+  'has-[button~button]:bg-transparent [&_button~button]:before:bg-transparent',
 ];
 
 const MOTION_PROPS: MotionProps = {
@@ -97,6 +122,103 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
   );
 }
 
+type Variant = 'default' | 'outline' | 'livekit';
+
+interface DeviceControlsProps {
+  variant: Variant;
+  inputControls: UseInputControlsReturn;
+  visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
+}
+
+/** The microphone, camera, and screen share buttons. */
+function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps) {
+  const {
+    microphoneTrack,
+    cameraToggle,
+    microphoneToggle,
+    screenShareToggle,
+    handleAudioDeviceChange,
+    handleVideoDeviceChange,
+    handleMicrophoneDeviceSelectError,
+    handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
+  } = inputControls;
+  // Off isn't an error, so only `livekit` has red for it
+  const toggleVariant = variant === 'livekit' ? 'default' : 'ghost';
+
+  return (
+    <>
+      {/* Toggle Microphone */}
+      {visible.microphone && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="audioinput"
+          aria-label="Toggle microphone"
+          source={Track.Source.Microphone}
+          pressed={microphoneToggle.enabled}
+          pending={microphoneToggle.pending}
+          audioTrack={microphoneTrack}
+          onPressedChange={microphoneToggle.toggle}
+          onActiveDeviceChange={handleAudioDeviceChange}
+          onMediaDeviceError={handleMicrophoneDeviceSelectError}
+          error={microphoneError}
+          className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Camera */}
+      {visible.camera && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="videoinput"
+          aria-label="Toggle camera"
+          source={Track.Source.Camera}
+          pressed={cameraToggle.enabled}
+          pending={cameraToggle.pending}
+          onPressedChange={cameraToggle.toggle}
+          onMediaDeviceError={handleCameraDeviceSelectError}
+          error={cameraError}
+          onActiveDeviceChange={handleVideoDeviceChange}
+          className={cn(
+            variant === 'default' && DEFAULT_CONTROL,
+            variant === 'outline' && OUTLINE_CONTROL,
+            variant === 'livekit' && [
+              LK_TOGGLE_VARIANT_1,
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+            ],
+          )}
+        />
+      )}
+
+      {/* Toggle Screen Share */}
+      {visible.screenShare && (
+        <AgentTrackToggle
+          variant={toggleVariant}
+          aria-label="Toggle screen share"
+          source={Track.Source.ScreenShare}
+          pressed={screenShareToggle.enabled}
+          pending={screenShareToggle.pending}
+          onPressedChange={screenShareToggle.toggle}
+          className={cn(
+            variant === 'default' && DEFAULT_BUTTON,
+            variant === 'outline' && OUTLINE_BUTTON,
+            variant !== 'livekit' && ACTIVE_BUTTON,
+            variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+          )}
+        />
+      )}
+    </>
+  );
+}
+
 /** Configuration for which controls to display in the AgentControlBar. */
 export interface AgentControlBarControls {
   /**
@@ -137,7 +259,7 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    *
    * @default 'default'
    */
-  variant?: 'default' | 'outline' | 'livekit';
+  variant?: Variant;
   /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
@@ -217,18 +339,7 @@ export function AgentControlBar({
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
-  const {
-    microphoneTrack,
-    cameraToggle,
-    microphoneToggle,
-    screenShareToggle,
-    handleAudioDeviceChange,
-    handleVideoDeviceChange,
-    handleMicrophoneDeviceSelectError,
-    handleCameraDeviceSelectError,
-    microphoneError,
-    cameraError,
-  } = useInputControls({ onDeviceError, saveUserChoices });
+  const inputControls = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
     await send(message);
@@ -274,68 +385,15 @@ export function AgentControlBar({
 
       <div className="flex gap-1">
         <div className="flex grow gap-1">
-          {/* Toggle Microphone */}
-          {visibleControls.microphone && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="audioinput"
-              aria-label="Toggle microphone"
-              source={Track.Source.Microphone}
-              pressed={microphoneToggle.enabled}
-              pending={microphoneToggle.pending}
-              audioTrack={microphoneTrack}
-              onPressedChange={microphoneToggle.toggle}
-              onActiveDeviceChange={handleAudioDeviceChange}
-              onMediaDeviceError={handleMicrophoneDeviceSelectError}
-              error={microphoneError}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Camera */}
-          {visibleControls.camera && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="videoinput"
-              aria-label="Toggle camera"
-              source={Track.Source.Camera}
-              pressed={cameraToggle.enabled}
-              pending={cameraToggle.pending}
-              onPressedChange={cameraToggle.toggle}
-              onMediaDeviceError={handleCameraDeviceSelectError}
-              error={cameraError}
-              onActiveDeviceChange={handleVideoDeviceChange}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Screen Share */}
-          {visibleControls.screenShare && (
-            <AgentTrackToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              aria-label="Toggle screen share"
-              source={Track.Source.ScreenShare}
-              pressed={screenShareToggle.enabled}
-              pending={screenShareToggle.pending}
-              onPressedChange={screenShareToggle.toggle}
-              className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
-            />
-          )}
+          <DeviceControls
+            variant={variant}
+            inputControls={inputControls}
+            visible={visibleControls}
+          />
 
           {/* Toggle Transcript */}
           {visibleControls.chat && (
             <AgentIconToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
               pressed={isChatOpen || isChatOpenUncontrolled}
               icon={<MessageSquareTextIcon />}
               aria-label="Toggle transcript"
@@ -344,8 +402,14 @@ export function AgentControlBar({
                 else onIsChatOpenChange(state);
               }}
               className={agentTrackToggleVariants({
-                variant: variant === 'outline' ? 'outline' : 'default',
-                className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                variant: variant === 'livekit' ? 'default' : 'ghost',
+                className: cn(
+                  variant === 'default' && DEFAULT_BUTTON,
+                  variant === 'outline' && OUTLINE_BUTTON,
+                  // Its icon doesn't change, so blue shows that chat is open
+                  variant !== 'livekit' && ACTIVE_BUTTON,
+                  variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'],
+                ),
               })}
             />
           )}
@@ -361,7 +425,12 @@ export function AgentControlBar({
                 'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
             )}
           >
-            <span className="sr-only @sm/agent-control-bar:not-sr-only uppercase">
+            <span
+              className={cn(
+                'sr-only @sm/agent-control-bar:not-sr-only',
+                variant === 'livekit' && 'uppercase',
+              )}
+            >
               End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
             </span>
           </AgentDisconnectButton>

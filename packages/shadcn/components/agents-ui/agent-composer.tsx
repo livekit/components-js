@@ -437,6 +437,8 @@ export function AgentComposerSubmit({
       className={cn(
         // A 44px hit area around the 36px button
         "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
+        // The same gray as the buttons around it, with a dimmer icon
+        isDisabled && !variant && 'text-muted-foreground disabled:opacity-100',
         className,
       )}
       {...props}

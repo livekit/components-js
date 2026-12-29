@@ -1,6 +1,7 @@
 export * from './components/agents-ui/agent-session-provider';
 export * from './components/agents-ui/start-audio-button';
 export * from './components/agents-ui/agent-disconnect-button';
+export * from './components/agents-ui/agent-call-button';
 export * from './components/agents-ui/agent-icon-toggle';
 export * from './components/agents-ui/agent-track-toggle';
 export * from './components/agents-ui/agent-track-control';

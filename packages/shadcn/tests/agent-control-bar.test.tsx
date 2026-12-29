@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 import * as controlBarHooks from '@/hooks/agents-ui/use-agent-control-bar';
+import { type AgentError } from '@/hooks/agents-ui/use-agent-error';
 
 const sendMock = vi.fn();
 const sessionMock = { isConnected: false };
@@ -29,6 +30,12 @@ vi.mock('@/hooks/agents-ui/use-agent-control-bar', () => ({
     screenShare: true,
     data: true,
   })),
+}));
+
+const agentErrorMock = vi.fn<() => AgentError | undefined>();
+
+vi.mock('@/hooks/agents-ui/use-agent-error', () => ({
+  useAgentError: () => agentErrorMock(),
 }));
 
 const trackControlProps: any[] = [];
@@ -91,6 +98,33 @@ describe('AgentControlBar', () => {
     vi.clearAllMocks();
     sessionMock.isConnected = false;
     trackControlProps.length = 0;
+    agentErrorMock.mockReturnValue(undefined);
+  });
+
+  describe('agent errors', () => {
+    it.each([
+      ['no-answer', "The agent didn't answer. End the call and try again."],
+      ['left', 'The agent left the call. End the call and try again.'],
+    ] as const)('says what went wrong: %s', (error, message) => {
+      const { rerender } = render(<AgentControlBar isConnected />);
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+
+      agentErrorMock.mockReturnValue(error);
+      rerender(<AgentControlBar isConnected className="changed" />);
+      expect(screen.getByText(message).closest('[role="status"]')).toBeInTheDocument();
+    });
+
+    it("doesn't mention End call when it's hidden", () => {
+      agentErrorMock.mockReturnValue('left');
+      render(<AgentControlBar isConnected controls={{ leave: false }} />);
+      expect(screen.getByText('The agent left the call.')).toBeInTheDocument();
+    });
+
+    it('leaves errors to the app without showError', () => {
+      agentErrorMock.mockReturnValue('left');
+      render(<AgentControlBar isConnected showError={false} />);
+      expect(screen.queryByText(/The agent left/)).not.toBeInTheDocument();
+    });
   });
 
   it('marks starting tracks pending, not disabled, and passes their errors', () => {

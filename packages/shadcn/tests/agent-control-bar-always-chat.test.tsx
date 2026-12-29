@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EventEmitter } from 'node:events';
 import { ConnectionState } from 'livekit-client';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 
@@ -10,6 +11,7 @@ const endMock = vi.fn();
 const toggleMock = vi.fn();
 let connectionState: ConnectionState;
 let microphoneEnabled: boolean;
+const room = Object.assign(new EventEmitter(), { state: 'disconnected' });
 
 vi.mock('@livekit/components-react', () => ({
   useChat: () => ({ send: sendMock }),
@@ -20,7 +22,10 @@ vi.mock('@livekit/components-react', () => ({
     start: startMock,
     end: endMock,
     local: {},
+    room,
   }),
+  useAgent: () => ({ state: 'listening' }),
+  useRemoteParticipants: () => [],
   useMaybeRoomContext: () => ({}),
   useMediaDeviceSelect: () => ({
     devices: [{ deviceId: 'a', label: 'Built-in' }],
@@ -57,6 +62,20 @@ describe('AgentControlBar with chatMode="always"', () => {
     startMock.mockReset().mockResolvedValue(undefined);
     connectionState = ConnectionState.Disconnected;
     microphoneEnabled = false;
+  });
+
+  it("says when a message didn't send, and keeps it", async () => {
+    const user = userEvent.setup();
+    const error = new Error('Offline');
+    const onSendError = vi.fn();
+    const onSend = () => Promise.reject(error);
+    render(<AgentControlBar chatMode="always" onSend={onSend} onSendError={onSendError} />);
+
+    await user.type(getInput(), 'Hello{Enter}');
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Message not sent');
+    expect(onSendError).toHaveBeenCalledExactlyOnceWith(error);
+    expect(getInput()).toHaveValue('Hello');
   });
 
   it('has no start button by default', () => {
@@ -155,16 +174,13 @@ describe('AgentControlBar with chatMode="always"', () => {
     render(<AgentControlBar chatMode="always" onCallError={onCallError} />);
 
     await user.click(getStart());
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
-        "Couldn't start the call. Press to try again.",
-      ),
-    );
+    const message = "Couldn't start the call. Press to try again.";
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status');
     expect(onCallError).toHaveBeenCalledExactlyOnceWith(error);
 
     await user.click(getStart());
     expect(startMock).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
   it('goes on without a blocked microphone, and says so until it turns on', async () => {

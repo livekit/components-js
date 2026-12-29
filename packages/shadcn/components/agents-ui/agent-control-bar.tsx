@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { MessageSquareTextIcon, SquareIcon } from 'lucide-react';
+import { CircleAlertIcon, MessageSquareTextIcon, SquareIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
@@ -28,6 +28,7 @@ import {
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
+import { useAgentError, type AgentError } from '@/hooks/agents-ui/use-agent-error';
 
 const LK_TOGGLE_VARIANT_1 = [
   'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
@@ -81,10 +82,18 @@ const CONTROLS_MOTION_PROPS: MotionProps = {
 interface AgentChatInputProps {
   chatOpen: boolean;
   onSend: (message: string) => Promise<void>;
+  onSendError: (error: unknown) => void;
+  showError: boolean;
   className?: string;
 }
 
-function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
+function AgentChatInput({
+  chatOpen,
+  onSend,
+  onSendError,
+  showError,
+  className,
+}: AgentChatInputProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -97,7 +106,8 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
     <AgentComposer
       onSend={onSend}
       disabled={!chatOpen}
-      onError={console.error}
+      onError={onSendError}
+      showError={showError}
       className={cn('mb-3 grow rounded-md pl-1', className)}
     >
       <AgentComposerField>
@@ -105,6 +115,30 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
         <AgentComposerSubmit className="disabled:text-secondary-foreground disabled:opacity-50" />
       </AgentComposerField>
     </AgentComposer>
+  );
+}
+
+const AGENT_ERRORS: Record<AgentError, string> = {
+  'no-answer': "The agent didn't answer.",
+  left: 'The agent left the call.',
+};
+
+/** Says when the agent never joined the call or left it. No button stands for the agent. */
+function AgentErrorMessage({ isConnected, canLeave }: { isConnected: boolean; canLeave: boolean }) {
+  const agentError = useAgentError();
+
+  return (
+    // Always there, since screen readers announce what's added to it
+    <div role="status">
+      {isConnected && agentError && (
+        <p className="flex items-start gap-2 pb-3 text-sm">
+          <CircleAlertIcon aria-hidden className="text-destructive mt-0.5 size-4 shrink-0" />
+          <span>
+            {AGENT_ERRORS[agentError]} {canLeave && 'End the call and try again.'}
+          </span>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -248,6 +282,8 @@ function BeforeCallControls({ visible, choices, onChoicesChange }: BeforeCallCon
 }
 
 interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
+  showError: boolean;
+  onSendError: (error: unknown) => void;
   isConnected: boolean;
   canStart: boolean;
   onSend?: (message: string) => void | Promise<void>;
@@ -264,6 +300,8 @@ interface AlwaysChatLayoutProps extends Omit<DeviceControlsProps, 'variant'> {
  * bar the call button moves down to the controls row, so the text keeps its width.
  */
 function AlwaysChatLayout({
+  showError,
+  onSendError,
   inputControls,
   visible,
   isConnected,
@@ -332,7 +370,8 @@ function AlwaysChatLayout({
       <AgentComposer
         // Switching between the session's chat and `onSend` would remount it, so pick once
         onSend={onSend}
-        onError={console.error}
+        onError={onSendError}
+        showError={showError}
         className="contents"
       >
         <AgentComposerInput
@@ -364,6 +403,7 @@ function AlwaysChatLayout({
               startedWithMicrophone.current = !showControlsBeforeCall || choices.microphone;
               setStartMicrophoneError(undefined);
             }}
+            showError={showError}
             onStartCall={onStartCall}
             onCallError={onCallError}
             onDeviceError={(deviceError) => {
@@ -514,6 +554,20 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   onCallError?: (error: unknown) => void;
   /**
+   * The callback for when a message can't be sent. The text stays in the text box.
+   *
+   * @default console.error
+   */
+  onSendError?: (error: unknown) => void;
+  /**
+   * Whether the bar says when a message didn't send, a call couldn't start or dropped, or the agent
+   * didn't answer or left. Turn it off to show your own messages. The microphone and camera buttons
+   * always show their own errors.
+   *
+   * @default true
+   */
+  showError?: boolean;
+  /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
    *
@@ -584,6 +638,8 @@ export function AgentControlBar({
   showControlsBeforeCall = false,
   onStartCall,
   onCallError,
+  onSendError = console.error,
+  showError = true,
   controls,
   isChatOpen = false,
   isConnected: isConnectedProp,
@@ -675,8 +731,13 @@ export function AgentControlBar({
       )}
       {...props}
     >
+      {showError && (
+        <AgentErrorMessage isConnected={isConnected} canLeave={visibleControls.leave} />
+      )}
       {isAlwaysChat ? (
         <AlwaysChatLayout
+          showError={showError}
+          onSendError={onSendError}
           inputControls={inputControls}
           visible={visibleControls}
           isConnected={isConnected}
@@ -695,13 +756,18 @@ export function AgentControlBar({
             {...MOTION_PROPS}
             inert={!(isChatOpen || isChatOpenUncontrolled)}
             animate={isChatOpen || isChatOpenUncontrolled ? 'visible' : 'hidden'}
-            className="border-input/50 flex w-full items-start overflow-hidden border-b"
+            // Room for the send button's error badge, which `overflow-hidden` would clip
+            className="-mt-1.5 -mr-1.5 overflow-hidden pt-1.5 pr-1.5"
           >
-            <AgentChatInput
-              chatOpen={isChatOpen || isChatOpenUncontrolled}
-              onSend={handleSendMessage}
-              className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
-            />
+            <div className="border-input/50 flex w-full items-start border-b">
+              <AgentChatInput
+                chatOpen={isChatOpen || isChatOpenUncontrolled}
+                onSend={handleSendMessage}
+                onSendError={onSendError}
+                showError={showError}
+                className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
+              />
+            </div>
           </motion.div>
 
           <div className="flex gap-1">

@@ -70,6 +70,12 @@ export const CallFails: StoryObj<AgentCallButtonProps> = {
   args: { size: 'icon', onStartCall: () => Promise.reject(new Error('No token')) },
 };
 
+/** The call drops after two seconds. Start one, and the button says so when it comes back. */
+export const CallDrops: StoryObj<AgentCallButtonProps> = {
+  args: { size: 'icon' },
+  parameters: { mockCall: 'call-drops' },
+};
+
 /** The browser blocks the microphone. Press the button to see how to fix it. */
 export const MicrophoneBlocked: StoryObj<AgentCallButtonProps> = {
   args: {

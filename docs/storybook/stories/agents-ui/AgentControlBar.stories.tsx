@@ -170,3 +170,44 @@ export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
     </div>
   ),
 };
+
+const ERROR_ARGS: Partial<AgentControlBarProps> = {
+  controls: { microphone: true, camera: true, screenShare: true, chat: true },
+};
+
+/** Both chat modes. Start the call in the second one, and the first shows its controls too. */
+const renderChatModes: StoryObj<AgentControlBarProps>['render'] = (args) => (
+  <div className="flex w-[min(32rem,calc(100vw-2rem))] flex-col gap-4">
+    <AgentControlBar {...args} />
+    <AgentControlBar {...args} chatMode="always" />
+  </div>
+);
+
+/** The agent never joins. Start the call and wait two seconds. A real call waits 20. */
+export const AgentNoAnswer: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  parameters: { mockCall: 'no-answer' },
+  args: ERROR_ARGS,
+  render: renderChatModes,
+};
+
+/** The agent leaves two seconds into the call. The bar waits two more, in case the call is ending. */
+export const AgentLeaves: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  parameters: { mockCall: 'agent-leaves' },
+  args: ERROR_ARGS,
+  render: renderChatModes,
+};
+
+/** The call drops after two seconds, and the start button says so. */
+export const CallDrops: StoryObj<AgentControlBarProps> = {
+  ...AlwaysChat,
+  parameters: { mockCall: 'call-drops' },
+};
+
+/** Every message fails to send. The text stays, and the send button says so. */
+export const SendFails: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  args: { ...ERROR_ARGS, isChatOpen: true, onSend: () => Promise.reject(new Error('Offline')) },
+  render: renderChatModes,
+};

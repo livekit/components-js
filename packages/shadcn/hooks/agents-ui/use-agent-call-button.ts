@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ConnectionState, Track } from 'livekit-client';
+import { ConnectionState, DisconnectReason, RoomEvent, Track } from 'livekit-client';
 import { type SessionConnectOptions, useSessionContext } from '@livekit/components-react';
 
 const DEVICE_ERROR_NAMES = [
@@ -18,6 +18,15 @@ function isDeviceError(error: unknown): error is Error {
     DEVICE_ERROR_NAMES.includes(String(error.name))
   );
 }
+
+/** Why a call ends when someone meant it to, such as when the agent hangs up. */
+const INTENDED_DISCONNECT_REASONS: (DisconnectReason | undefined)[] = [
+  DisconnectReason.CLIENT_INITIATED,
+  DisconnectReason.DUPLICATE_IDENTITY,
+  DisconnectReason.PARTICIPANT_REMOVED,
+  DisconnectReason.ROOM_DELETED,
+  DisconnectReason.ROOM_CLOSED,
+];
 
 /** What a call starts with. Pass it to the session's `start`. */
 export type StartCallOptions = Pick<SessionConnectOptions, 'tracks'>;
@@ -43,6 +52,8 @@ export interface UseAgentCallButtonReturn {
   isConnecting: boolean;
   /** Why the call couldn't start. Cleared by the next `startCall`. */
   callError?: unknown;
+  /** Whether the last call ended unexpectedly, such as a lost connection. Cleared by the next one. */
+  isDropped: boolean;
   /** Why the microphone couldn't start with the call. The call can still go on without it. */
   microphoneError?: Error;
 }
@@ -60,7 +71,29 @@ export function useAgentCallButton({
   const [starting, setStarting] = useState(false);
   const [callError, setCallError] = useState<unknown>();
   const [microphoneError, setMicrophoneError] = useState<Error>();
+  const [isDropped, setIsDropped] = useState(false);
   const startRef = useRef<AbortController>(undefined);
+
+  const { room } = session;
+  useEffect(() => {
+    // A call that never connected is a `callError` instead
+    let wasConnected =
+      room.state !== ConnectionState.Disconnected && room.state !== ConnectionState.Connecting;
+    const handleConnected = () => {
+      wasConnected = true;
+      setIsDropped(false);
+    };
+    const handleDisconnected = (reason?: DisconnectReason) => {
+      setIsDropped(wasConnected && !INTENDED_DISCONNECT_REASONS.includes(reason));
+      wasConnected = false;
+    };
+    room.on(RoomEvent.Connected, handleConnected);
+    room.on(RoomEvent.Disconnected, handleDisconnected);
+    return () => {
+      room.off(RoomEvent.Connected, handleConnected);
+      room.off(RoomEvent.Disconnected, handleDisconnected);
+    };
+  }, [room]);
 
   useEffect(() => {
     if (!isInCall) return;
@@ -79,6 +112,7 @@ export function useAgentCallButton({
     const controller = new AbortController();
     startRef.current = controller;
     setCallError(undefined);
+    setIsDropped(false);
     setMicrophoneError(undefined);
     setStarting(true);
     try {
@@ -104,6 +138,7 @@ export function useAgentCallButton({
     isInCall,
     isConnecting: !isInCall && (starting || session.connectionState === ConnectionState.Connecting),
     callError,
+    isDropped,
     microphoneError,
   };
 }

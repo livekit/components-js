@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ConnectionState, Track } from 'livekit-client';
+import { EventEmitter } from 'node:events';
+import { ConnectionState, DisconnectReason, RoomEvent, Track } from 'livekit-client';
 import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
 import {
   AgentComposer,
@@ -12,12 +13,14 @@ import {
 
 const startMock = vi.fn();
 let connectionState: ConnectionState;
+const room = Object.assign(new EventEmitter(), { state: ConnectionState.Disconnected });
 
 vi.mock('@livekit/components-react', () => ({
   useSessionContext: () => ({
     connectionState,
     isConnected: connectionState === ConnectionState.Connected,
     start: startMock,
+    room,
   }),
 }));
 
@@ -152,6 +155,48 @@ describe('AgentCallButton', () => {
       expect(startMock).toHaveBeenCalledTimes(2);
     },
   );
+
+  describe('when a call ends', () => {
+    const endCall = (reason?: DisconnectReason) => {
+      const { rerender } = render(<AgentCallButton />);
+      connectionState = ConnectionState.Connected;
+      act(() => void room.emit(RoomEvent.Connected));
+      rerender(<AgentCallButton />);
+      connectionState = ConnectionState.Disconnected;
+      act(() => void room.emit(RoomEvent.Disconnected, reason));
+      rerender(<AgentCallButton />);
+    };
+
+    it.each([undefined, DisconnectReason.SIGNAL_CLOSE, DisconnectReason.SERVER_SHUTDOWN])(
+      'says that it dropped, until the next one: %s',
+      async (reason) => {
+        const user = userEvent.setup();
+        endCall(reason);
+        expect(screen.getByRole('status')).toHaveTextContent('Call dropped. Press to call again.');
+        expect(screen.getByRole('tooltip')).toHaveTextContent('Call dropped');
+
+        await user.click(getButton());
+        expect(startMock).toHaveBeenCalledOnce();
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      },
+    );
+
+    it.each([
+      DisconnectReason.CLIENT_INITIATED,
+      DisconnectReason.ROOM_DELETED,
+      DisconnectReason.PARTICIPANT_REMOVED,
+    ])('says nothing when it was meant to: %s', (reason) => {
+      endCall(reason);
+      expect(getButton()).not.toHaveAttribute('data-error');
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('says nothing about a call that never connected', () => {
+      render(<AgentCallButton />);
+      act(() => void room.emit(RoomEvent.Disconnected));
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+  });
 
   it('renders nothing during a call', () => {
     connectionState = ConnectionState.Connected;

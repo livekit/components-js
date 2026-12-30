@@ -117,6 +117,7 @@ export default {
     failSend: false,
     replyDelay: 0,
     disabled: false,
+    showError: true,
   },
   argTypes: {
     placeholder: { control: 'text' },
@@ -124,6 +125,7 @@ export default {
     failSend: { control: 'boolean' },
     replyDelay: { control: { type: 'number', min: 0, step: 500 } },
     disabled: { control: 'boolean' },
+    showError: { control: 'boolean' },
     onError: { action: 'onError' },
   },
   parameters: {
@@ -137,8 +139,8 @@ export default {
 export const Default: StoryObj<Args> = {};
 
 /**
- * Every send fails. The message stays in the composer, and `onError` logs to the Actions panel,
- * where an app would show a toast.
+ * Every send fails. The message stays in the composer, and the send button says so. `onError` logs
+ * to the Actions panel. To show your own message instead, set `showError` to false.
  */
 export const SendFails: StoryObj<Args> = {
   args: {

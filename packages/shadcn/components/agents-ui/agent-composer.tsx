@@ -4,7 +4,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
+  useState,
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
@@ -12,11 +14,12 @@ import {
 } from 'react';
 import { useChat, useConnectionState } from '@livekit/components-react';
 import { ConnectionState } from 'livekit-client';
-import { LoaderIcon, SendHorizontal } from 'lucide-react';
+import { CircleAlertIcon, LoaderIcon, SendHorizontal } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   useAgentComposer,
   type UseAgentComposerProps,
@@ -38,6 +41,10 @@ export interface AgentComposerLabels {
   send: string;
   /** The send button's tooltip and accessible name while a message sends. */
   sending: string;
+  /** What the send button says when a message didn't send. */
+  sendFailed: string;
+  /** What to do about it. */
+  sendFailedHint: string;
 }
 
 export const defaultAgentComposerLabels: AgentComposerLabels = {
@@ -46,6 +53,8 @@ export const defaultAgentComposerLabels: AgentComposerLabels = {
   connecting: 'Connecting…',
   send: 'Send message',
   sending: 'Sending…',
+  sendFailed: 'Message not sent',
+  sendFailedHint: 'Press to try again.',
 };
 
 /**
@@ -82,6 +91,8 @@ function withDefaultLabels(labels: Partial<AgentComposerLabels> = {}): AgentComp
     connecting: labels.connecting ?? defaultAgentComposerLabels.connecting,
     send: labels.send ?? defaultAgentComposerLabels.send,
     sending: labels.sending ?? defaultAgentComposerLabels.sending,
+    sendFailed: labels.sendFailed ?? defaultAgentComposerLabels.sendFailed,
+    sendFailedHint: labels.sendFailedHint ?? defaultAgentComposerLabels.sendFailedHint,
   };
 }
 
@@ -97,6 +108,7 @@ interface AgentComposerContextValue extends UseAgentComposerReturn {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   labels: AgentComposerLabels;
   icons: AgentComposerIcons;
+  showError: boolean;
   connecting: boolean;
 }
 
@@ -134,6 +146,12 @@ export interface AgentComposerProps
   /** Icons the composer's buttons show. */
   icons?: Partial<AgentComposerIcons>;
   /**
+   * Whether the send button says when a message didn't send, with a tooltip and a badge. Turn it off
+   * to show your own message with `onError`.
+   * @defaultValue true
+   */
+  showError?: boolean;
+  /**
    * Render as the child element instead of a `<form>`. The child must render a form, such as your
    * own form component, or the send button can't submit.
    * @defaultValue false
@@ -151,6 +169,7 @@ function AgentComposerRoot({
   placeholder,
   labels: labelsProp,
   icons: iconsProp,
+  showError = true,
   connecting = false,
   asChild = false,
   className,
@@ -189,6 +208,7 @@ function AgentComposerRoot({
         inputRef,
         labels,
         icons,
+        showError,
         connecting,
       }}
     >
@@ -404,7 +424,8 @@ export function AgentComposerInput({
 export type AgentComposerSubmitProps = ComponentProps<typeof Button>;
 
 /**
- * The composer's send button. It shows a spinner while a message sends. Pass children, or
+ * The composer's send button. It shows a spinner while a message sends, and a tooltip and a badge if
+ * it didn't send. Pass children, or
  * `icons.send` and `icons.sending` to `AgentComposer`, to replace the icons.
  *
  * @extends ComponentProps<typeof Button>
@@ -419,29 +440,57 @@ export function AgentComposerSubmit({
   'aria-label': ariaLabel,
   ...props
 }: AgentComposerSubmitProps) {
-  const { canSubmit, sending, labels, icons } = useAgentComposerContext('AgentComposerSubmit');
+  const { canSubmit, sending, sendError, showError, labels, icons } =
+    useAgentComposerContext('AgentComposerSubmit');
+  const hasError = showError && sendError != null;
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  // Opens with the error, since tooltips don't open on touch or while the input has focus
+  useEffect(() => setTooltipOpen(hasError), [hasError]);
 
   const isDisabled = disabled || !canSubmit;
   const label = sending ? labels.sending : labels.send;
 
+  // The tooltip stays mounted so the button isn't replaced when an error comes or goes
   return (
-    <Button
-      type="submit"
-      data-slot="agent-composer-submit"
-      size={size}
-      disabled={isDisabled}
-      variant={variant ?? (isDisabled ? 'secondary' : 'default')}
-      aria-label={ariaLabel ?? label}
-      aria-busy={sending || undefined}
-      title={title ?? label}
-      className={cn(
-        // A 44px hit area around the 36px button
-        "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
-        className,
-      )}
-      {...props}
-    >
-      {children ?? (sending ? icons.sending : icons.send)}
-    </Button>
+    <TooltipProvider delayDuration={0}>
+      <Tooltip open={hasError && tooltipOpen} onOpenChange={setTooltipOpen}>
+        <TooltipTrigger asChild>
+          <Button
+            type="submit"
+            data-slot="agent-composer-submit"
+            data-error={hasError ? '' : undefined}
+            size={size}
+            disabled={isDisabled}
+            variant={variant ?? (isDisabled ? 'secondary' : 'default')}
+            aria-label={ariaLabel ?? label}
+            aria-busy={sending || undefined}
+            title={hasError ? undefined : (title ?? label)}
+            className={cn(
+              // A 44px hit area around the 36px button
+              "relative self-end after:absolute after:-inset-1 after:content-[''] disabled:cursor-not-allowed",
+              className,
+            )}
+            {...props}
+          >
+            {children ?? (sending ? icons.sending : icons.send)}
+            {hasError && (
+              <CircleAlertIcon
+                aria-hidden
+                className="fill-destructive text-background absolute -top-1.5 -right-1.5 z-10 size-4!"
+              />
+            )}
+          </Button>
+        </TooltipTrigger>
+        {hasError && (
+          <TooltipContent className="flex max-w-72 flex-col gap-0.5">
+            <span className="font-medium">{labels.sendFailed}</span>
+            <span>{labels.sendFailedHint}</span>
+          </TooltipContent>
+        )}
+      </Tooltip>
+      <span role="status" className="sr-only">
+        {hasError ? `${labels.sendFailed}. ${labels.sendFailedHint}` : ''}
+      </span>
+    </TooltipProvider>
   );
 }

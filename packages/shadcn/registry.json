@@ -95,7 +95,7 @@
         "lucide-react",
         "radix-ui"
       ],
-      "registryDependencies": ["utils", "button"]
+      "registryDependencies": ["utils", "button", "tooltip"]
     },
     {
       "name": "agent-call-button",
@@ -132,6 +132,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-control-bar.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-error.ts",
           "type": "registry:hook"
         }
       ],

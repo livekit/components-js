@@ -10,6 +10,12 @@ import { cn } from '@/lib/utils';
 export interface AgentIconToggleError {
   label: string;
   hint: string;
+  /**
+   * Opens the tooltip without a press, for something that went wrong on its own, such as a dropped
+   * call.
+   * @defaultValue false
+   */
+  autoOpen?: boolean;
 }
 
 /**
@@ -131,6 +137,14 @@ export function AgentIconToggle({
   }, [press, pending, pressed, errorKey]);
 
   const shownError = pending ? undefined : error;
+  const autoOpenKey = shownError?.autoOpen ? errorKey : undefined;
+  useEffect(() => {
+    if (autoOpenKey) setTooltipOpen(true);
+  }, [autoOpenKey]);
+  // Screen readers announce changes, so an error the button mounts with has to come after
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   const content = shownError ? (
     <>
       <span className="font-medium">{shownError.label}</span>
@@ -187,7 +201,7 @@ export function AgentIconToggle({
       {/* Changing a focused button's name is rarely announced, so announce errors here. It empties
           while pending, so the same error is announced again after a retry. */}
       <span role="status" className="sr-only">
-        {shownError ? errorKey : ''}
+        {mounted && shownError ? errorKey : ''}
       </span>
     </TooltipProvider>
   );

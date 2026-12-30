@@ -42,6 +42,15 @@ describe('AgentIconToggle', () => {
     expect(screen.getByRole('button')).toHaveAttribute('data-error');
   });
 
+  it('opens an autoOpen error without a press', () => {
+    const error = { label: 'Call dropped', hint: 'Press to call again.' };
+    const { rerender } = render(<AgentIconToggle aria-label="Start call" error={error} />);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    rerender(<AgentIconToggle aria-label="Start call" error={{ ...error, autoOpen: true }} />);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Call dropped');
+  });
+
   it('marks an error with a badge, except while pending', () => {
     const badge = () => screen.getByRole('button').querySelector('.lucide-circle-alert');
     const { rerender } = render(<AgentIconToggle aria-label="Microphone" />);

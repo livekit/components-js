@@ -27,6 +27,8 @@ export interface UseAgentComposerReturn {
   canSubmit: boolean;
   /** Whether a message is sending. Nothing else can be sent until it finishes. */
   sending: boolean;
+  /** Why the last message didn't send. Cleared when the text changes or sends again. */
+  sendError?: unknown;
   disabled: boolean;
 }
 
@@ -52,9 +54,11 @@ export function useAgentComposer({
   const isControlled = valueProp !== undefined;
   const value = isControlled ? valueProp : uncontrolledValue;
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<unknown>();
 
   const setValue = useCallback(
     (next: string) => {
+      setSendError(undefined);
       if (!isControlled) setUncontrolledValue(next);
       onValueChange?.(next);
     },
@@ -68,14 +72,19 @@ export function useAgentComposer({
     if (!canSubmit) return;
 
     setSending(true);
+    setSendError(undefined);
     Promise.resolve()
       .then(() => onSend(message))
       .then(
         () => setValue(''),
-        (error: unknown) => onError?.(error),
+        (error: unknown) => {
+          // `onSend` can reject with nothing, which is still an error
+          setSendError(error ?? new Error('Message not sent'));
+          onError?.(error);
+        },
       )
       .finally(() => setSending(false));
   }, [canSubmit, message, onSend, onError, setValue]);
 
-  return { value, setValue, submit, canSubmit, sending, disabled };
+  return { value, setValue, submit, canSubmit, sending, sendError, disabled };
 }

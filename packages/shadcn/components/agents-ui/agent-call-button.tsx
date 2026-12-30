@@ -12,6 +12,8 @@ import {
 import { cn } from '@/lib/utils';
 
 const START_CALL_FAILED = { label: "Couldn't start the call", hint: 'Press to try again.' };
+// It opens by itself, since no press came before it
+const CALL_DROPPED = { label: 'Call dropped', hint: 'Press to call again.', autoOpen: true };
 
 // `AgentIconToggle` has a toggle's hover colors, which not every button variant replaces
 const HOVER_CLASS_NAMES: Partial<
@@ -67,7 +69,8 @@ export interface AgentCallButtonProps
 
 /**
  * A button that starts a call, and renders nothing during one. If the call or the microphone can't
- * start, a tooltip says so, and pressing the button tries again.
+ * start, a tooltip says so, and pressing the button tries again. It says so too when a call drops, so
+ * keep it mounted during the call.
  *
  * Use an `icon` size to put it beside the send button in `AgentComposer`. Call `preventDefault` in
  * `onClick` to keep a press from starting the call.
@@ -101,20 +104,22 @@ export function AgentCallButton({
   className,
   ...props
 }: AgentCallButtonProps) {
-  const { startCall, isInCall, isConnecting, callError, microphoneError } = useAgentCallButton({
-    isConnected,
-    onStartCall,
-    tracks,
-    onCallError,
-    onDeviceError,
-  });
+  const { startCall, isInCall, isConnecting, callError, isDropped, microphoneError } =
+    useAgentCallButton({
+      isConnected,
+      onStartCall,
+      tracks,
+      onCallError,
+      onDeviceError,
+    });
 
   if (isInCall) return null;
 
   const isIconOnly = size?.startsWith('icon');
   const label = isConnecting ? connectingLabel : children;
   const callFailed = callError != null ? START_CALL_FAILED : undefined;
-  const error = describeMediaError('Microphone', microphoneError) ?? callFailed;
+  const callDropped = isDropped ? CALL_DROPPED : undefined;
+  const error = describeMediaError('Microphone', microphoneError) ?? callFailed ?? callDropped;
 
   return (
     <AgentIconToggle

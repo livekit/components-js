@@ -135,6 +135,54 @@ describe('AgentComposer', () => {
     expect(getInput()).toHaveValue('Hello');
   });
 
+  it("says when a message didn't send, until the text changes", async () => {
+    const user = userEvent.setup();
+    render(<AgentComposer onSend={() => Promise.reject(new Error('Network error'))} />);
+
+    await user.type(getInput(), 'Hello{Enter}');
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Message not sent');
+    expect(screen.getByRole('status')).toHaveTextContent('Message not sent. Press to try again.');
+    expect(getSubmit()).toBeEnabled();
+
+    await user.type(getInput(), '!');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('sends the same message again, and clears the error', async () => {
+    const user = userEvent.setup();
+    // Rejecting with nothing is an error too
+    const onSend = vi.fn().mockRejectedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    render(<AgentComposer onSend={onSend} />);
+
+    await user.type(getInput(), 'Hello{Enter}');
+    await screen.findByRole('tooltip');
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(getInput()).toHaveValue(''));
+    expect(onSend).toHaveBeenNthCalledWith(2, 'Hello');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('leaves the error to the app without showError', async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    render(
+      <AgentComposer
+        showError={false}
+        onSend={() => Promise.reject(new Error('Network error'))}
+        onError={onError}
+      />,
+    );
+
+    await user.type(getInput(), 'Hello{Enter}');
+
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(getSubmit()).not.toHaveAttribute('data-error');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('leaves a controlled value alone when sending fails', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { StoryObj } from '@storybook/react-vite';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
-import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
+import { MockCallProvider } from '../../.storybook/lk-decorators/MockCallProvider';
+import { AgentCallButton, AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
 
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
@@ -103,4 +104,32 @@ export const NoControls: StoryObj<AgentControlBarProps> = {
       </>
     );
   },
+};
+
+const ERROR_ARGS: Partial<AgentControlBarProps> = {
+  controls: { microphone: true, camera: true, screenShare: true, chat: true },
+};
+
+/** The bar can't start a call, so a button above it does. */
+const renderWithCallButton: StoryObj<AgentControlBarProps>['render'] = (args) => (
+  <div className="flex w-[min(32rem,calc(100vw-2rem))] flex-col items-center gap-4">
+    <AgentCallButton />
+    <AgentControlBar {...args} className="w-full" />
+  </div>
+);
+
+/** The agent never joins. Start the call and wait two seconds. A real call waits 20. */
+export const AgentNoAnswer: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  parameters: { mockCall: 'no-answer' },
+  args: ERROR_ARGS,
+  render: renderWithCallButton,
+};
+
+/** The agent leaves two seconds into the call. The bar waits two more, in case the call is ending. */
+export const AgentLeaves: StoryObj<AgentControlBarProps> = {
+  decorators: [MockCallProvider],
+  parameters: { mockCall: 'agent-leaves' },
+  args: ERROR_ARGS,
+  render: renderWithCallButton,
 };

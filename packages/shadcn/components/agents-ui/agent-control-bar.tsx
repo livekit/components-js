@@ -379,7 +379,7 @@ interface AgentControlBarSharedProps extends UseInputControlsProps {
 }
 
 /** The props for the default `chatMode="toggle"`. */
-export interface AgentControlBarProps extends AgentControlBarSharedProps {
+export interface AgentControlBarToggleProps extends AgentControlBarSharedProps {
   /**
    * `toggle` has a button that opens and closes the text box, and expects a session that's already
    * connected. `always` keeps the text box open, before, during, and after a call, and adds a
@@ -432,9 +432,9 @@ export interface AgentControlBarAlwaysProps extends AgentControlBarSharedProps {
   controls?: AgentControlBarAlwaysControls;
 }
 
-/** Each mode's props, where passing one that only works in the other mode is a type error. */
-type AgentControlBarModeProps =
-  | (AgentControlBarProps & {
+/** The props for either `chatMode`. Passing one that only works in the other mode is a type error. */
+export type AgentControlBarProps =
+  | (AgentControlBarToggleProps & {
       onStartCall?: never;
       onCallError?: never;
       controls?: { start?: never };
@@ -481,7 +481,7 @@ export function AgentControlBar({
   onIsChatOpenChange,
   className,
   ...props
-}: AgentControlBarModeProps & ComponentProps<'div'>) {
+}: AgentControlBarProps & ComponentProps<'div'>) {
   const session = useSessionContext();
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();

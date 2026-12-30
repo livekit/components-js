@@ -6,6 +6,7 @@ export * from './components/agents-ui/agent-icon-toggle';
 export * from './components/agents-ui/agent-track-toggle';
 export * from './components/agents-ui/agent-track-control';
 export * from './components/agents-ui/agent-composer';
+export * from './hooks/agents-ui/use-agent-composer-draft';
 export * from './components/agents-ui/agent-control-bar';
 export * from './components/agents-ui/agent-chat-indicator';
 export * from './components/agents-ui/agent-chat-transcript';

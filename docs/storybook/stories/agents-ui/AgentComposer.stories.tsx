@@ -15,6 +15,7 @@ import {
   AgentComposerInput,
   AgentComposerSubmit,
   AgentComposerProps,
+  useAgentComposerDraft,
 } from '@livekit/agents-ui';
 
 interface Args extends AgentComposerProps {
@@ -135,6 +136,16 @@ export default {
 };
 
 export const Default: StoryObj<Args> = {};
+
+function DraftChat(args: Args) {
+  const draft = useAgentComposerDraft('storybook-agent-composer-draft');
+  return <MockChat {...args} {...draft} />;
+}
+
+/** `useAgentComposerDraft` keeps unsent text, so it survives a reload. Type something, then reload. */
+export const Draft: StoryObj<Args> = {
+  render: (args: Args) => <DraftChat {...args} />,
+};
 
 /**
  * Every send fails. The message stays in the composer, and `onError` logs to the Actions panel,

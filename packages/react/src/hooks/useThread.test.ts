@@ -9,7 +9,8 @@ import {
   ThreadErrorReason,
   type UseThreadReturn,
 } from './useThread';
-import { A2ATransport } from '../a2a-transport/A2ATransport';
+import { TokenFetchTimeoutError } from './useThreadTokenSourceFetch';
+import { A2ATransport, A2ATransportErrorReason } from '../a2a-transport/A2ATransport';
 import { configurableSource, fixedSource, echoThreadSource } from './test-utils';
 
 /** Records the first error a child render throws, so an async render-throw can be asserted. */
@@ -104,13 +105,34 @@ describe('useThread', () => {
 
     const { result } = renderHook(() => useThread(source, {}), { wrapper });
 
+    // The error says the credentials failed, and carries the token source's error as its cause.
     await waitFor(() => expect(result.current.status).toBe('error'));
-    expect(result.current.error?.message).toBe('thread refused');
+    expect(result.current.error).toBeInstanceOf(ThreadError);
+    expect(result.current.error?.reason).toBe(ThreadErrorReason.CredentialsFailed);
+    expect(result.current.error?.cause).toMatchObject({
+      reason: A2ATransportErrorReason.CredentialsFailed,
+      cause: { message: 'thread refused' },
+    });
     expect(caught).toBeUndefined();
     // There is no transport, but the hook still returns its stable surface (`internal`), so the app
     // can recover rather than crash.
     expect(result.current.a2aTransport).toBeNull();
     expect(typeof result.current.internal.getTransport).toBe('function');
+  });
+
+  test('a token source that times out settles to status error with reason TokenFetchTimedOut', async () => {
+    // Stand in for a token fetch that ran out of time.
+    const timeout = new TokenFetchTimeoutError(15_000);
+    const source = TokenSource.custom(async () => {
+      throw timeout;
+    });
+    const { result } = renderHook(() => useThread(source, {}));
+
+    // The error says the fetch timed out, and carries the timeout as its cause.
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.error).toBeInstanceOf(ThreadError);
+    expect(result.current.error?.reason).toBe(ThreadErrorReason.TokenFetchTimedOut);
+    expect(result.current.error?.cause?.cause).toBe(timeout);
   });
 });
 

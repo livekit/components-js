@@ -30,12 +30,12 @@ type A2ATransportBuildReady = {
   tokenThreadId: string | null;
   error?: undefined;
 };
-/** The latest build failed (e.g. the token fetch rejected). */
+/** The latest build failed: the credentials couldn't be fetched or decoded (`CredentialsFailed`). */
 type A2ATransportBuildError = {
   status: 'error';
   a2aTransport: null;
   tokenThreadId?: undefined;
-  error: Error;
+  error: A2ATransportError;
 };
 
 /**
@@ -94,10 +94,10 @@ export function useA2ATransport(
 
   // The transport the current (or next) build produces, which `getTransport()` awaits. Null once a build
   // is canceled, until the next build (or caller) asks for a new one.
-  const futureRef = React.useRef<Future<A2ATransport, Error> | null>(null);
+  const futureRef = React.useRef<Future<A2ATransport, A2ATransportError> | null>(null);
   const currentFuture = React.useCallback(() => {
     if (!futureRef.current) {
-      futureRef.current = new Future<A2ATransport, Error>();
+      futureRef.current = new Future<A2ATransport, A2ATransportError>();
       // A build can fail with no caller waiting on it yet. Pre-handle the rejection so it isn't reported
       // as unhandled; a caller that awaits `future.promise` still receives the error.
       futureRef.current.promise.catch(() => {});
@@ -106,7 +106,7 @@ export function useA2ATransport(
   }, []);
   // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
   // (and only after a microtask).
-  const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport, Error>>());
+  const failedFuturesRef = React.useRef(new WeakSet<Future<A2ATransport, A2ATransportError>>());
 
   // The latest-built transport. A rebuild (the credentials, endpoint, or requested thread changed)
   // deliberately does NOT disconnect the previous transport: `disconnect()` aborts its in-flight
@@ -160,7 +160,7 @@ export function useA2ATransport(
           return;
         }
         log.error('useA2ATransport: failed to build the transport', err);
-        const error = err instanceof Error ? err : new Error(String(err));
+        const error = A2ATransportError.credentialsFailed(err);
         setBuilt({
           tokenSourceFetch,
           endpoint,

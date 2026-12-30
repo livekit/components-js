@@ -1,8 +1,10 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
-import { threadOperationLock, useThreadList } from './useThreadList';
+import { threadOperationLock, ThreadListErrorReason, useThreadList } from './useThreadList';
 import { TokenSource } from 'livekit-client';
+import { ThreadClientError, ThreadClientErrorReason } from '../thread-client/ThreadClient';
+import { TokenFetchTimeoutError } from './useThreadTokenSourceFetch';
 import { fakeToken, identitySource, SERVER_URL } from './test-utils';
 
 /**
@@ -139,9 +141,11 @@ describe('useThreadList', () => {
     const source = identitySource('user-1');
     const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
 
+    // The error is RequestFailed, caused by the API's error.
     await waitFor(() => expect(result.current.status).toBe('error'));
-    expect(result.current.error).toBeInstanceOf(Error);
-    expect(result.current.error?.message).toBe('unavailable');
+    expect(result.current.error?.reason).toBe(ThreadListErrorReason.RequestFailed);
+    expect(result.current.error?.cause).toBeInstanceOf(ThreadClientError);
+    expect(result.current.error?.cause.reason).toBe(ThreadClientErrorReason.Unavailable);
 
     failing = false;
     await act(() => result.current.refresh());
@@ -165,8 +169,7 @@ describe('useThreadList', () => {
     });
 
     // The awaiting caller gets the failure, and the hook reports the same error.
-    expect(refreshError).toBeInstanceOf(Error);
-    expect((refreshError as Error).message).toBe('unavailable');
+    expect(refreshError).toMatchObject({ reason: ThreadListErrorReason.RequestFailed });
     expect(result.current.status).toBe('error');
     expect(result.current.error).toBe(refreshError);
   });
@@ -185,7 +188,7 @@ describe('useThreadList', () => {
     await act(async () => {
       await result.current.loadMore().catch((err) => (loadMoreError = err));
     });
-    expect((loadMoreError as Error).message).toBe('unavailable');
+    expect(loadMoreError).toMatchObject({ reason: ThreadListErrorReason.RequestFailed });
     expect(result.current).toMatchObject({ status: 'error', hasMore: true });
     expect(result.current.error).toBe(loadMoreError);
 
@@ -213,11 +216,33 @@ describe('useThreadList', () => {
     const { result } = renderHook(() => useThreadList(source, {}));
     await waitFor(() => expect(result.current.status).toBe('error'));
     expect(requests).toHaveLength(0);
+    // The error is CredentialsFailed, caused by the token source's error.
+    expect(result.current.error?.reason).toBe(ThreadListErrorReason.CredentialsFailed);
+    expect(result.current.error?.cause).toMatchObject({
+      reason: ThreadClientErrorReason.CredentialsFailed,
+      cause: { message: 'token service unavailable' },
+    });
 
     down = false;
     await act(() => result.current.refresh());
     expect(result.current.status).toBe('ready');
     expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['t1', 't2', 't3']);
+  });
+
+  test('a token source that times out reports error with reason TokenFetchTimedOut', async () => {
+    const requests = mockThreadsApi(2);
+    // Stand in for a token fetch that ran out of time.
+    const timeout = new TokenFetchTimeoutError(15_000);
+    const source = TokenSource.custom(async () => {
+      throw timeout;
+    });
+    const { result } = renderHook(() => useThreadList(source, {}));
+
+    // The error says the fetch timed out, and carries the timeout as its cause.
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(requests).toHaveLength(0);
+    expect(result.current.error?.reason).toBe(ThreadListErrorReason.TokenFetchTimedOut);
+    expect(result.current.error?.cause.cause).toBe(timeout);
   });
 
   test('page loads wait for the thread operation lock, so a refresh runs after a send that holds it', async () => {

@@ -7,9 +7,9 @@ import {
 } from 'livekit-client';
 import { EventEmitter } from 'events';
 
-import type { A2ATransport } from '../a2a-transport/A2ATransport';
+import type { A2ATransport, A2ATransportError } from '../a2a-transport/A2ATransport';
 import { useEvents } from './useEvents';
-import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
+import { TokenFetchTimeoutError, useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useA2ATransport } from './useA2ATransport';
 
 /** @beta */
@@ -24,36 +24,70 @@ export enum ThreadErrorReason {
   Aborted = 0,
   /** A fixed token source issued a token that names no thread, so there is no thread to resume. */
   NoThreadInFixedToken = 1,
+  /**
+   * The thread's credentials couldn't be fetched or decoded: the token source failed (for example, its
+   * endpoint refused to mint a token for this user or thread), or returned a token that couldn't be
+   * decoded. `cause` is the `CredentialsFailed` `A2ATransportError`, whose own `cause` is the token
+   * source's error.
+   */
+  CredentialsFailed = 2,
+  /**
+   * The token source didn't respond in time. `cause` is the `CredentialsFailed` `A2ATransportError`,
+   * whose own `cause` is the {@link TokenFetchTimeoutError}.
+   */
+  TokenFetchTimedOut = 3,
 }
 
 /**
  * An error from {@link useThread}: its `error` when `status` is `error`, or the abort reason of a
- * canceled thread action.
+ * canceled thread action. A lower-level error that caused it is on `cause`.
  * @beta
  */
-export class ThreadError extends Error {
-  readonly reason: ThreadErrorReason;
+export class ThreadError<Reason extends ThreadErrorReason = ThreadErrorReason> extends Error {
+  readonly reason: Reason;
   readonly reasonName: string;
+  declare readonly cause: Reason extends
+    ThreadErrorReason.CredentialsFailed | ThreadErrorReason.TokenFetchTimedOut
+    ? A2ATransportError
+    : undefined;
 
-  constructor(reason: ThreadErrorReason, message: string) {
-    super(message);
+  constructor(reason: Reason, message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = 'ThreadError';
     this.reason = reason;
     this.reasonName = ThreadErrorReason[reason];
   }
 
   /** A thread action was canceled because the thread was switched or closed. */
-  static aborted(message: string): ThreadError {
+  static aborted(message: string): ThreadError<ThreadErrorReason.Aborted> {
     return new ThreadError(ThreadErrorReason.Aborted, message);
   }
 
   /** A fixed token source issued a token that names no thread. */
-  static noThreadInFixedToken(): ThreadError {
+  static noThreadInFixedToken(): ThreadError<ThreadErrorReason.NoThreadInFixedToken> {
     return new ThreadError(
       ThreadErrorReason.NoThreadInFixedToken,
       'useThread: the fixed token source issued a token with no thread id. Bake a thread id into ' +
         'the token (RoomAgentDispatch.thread_id), or use a configurable token source to create one.',
     );
+  }
+
+  /** The thread's credentials couldn't be fetched or decoded. */
+  static credentialsFailed(
+    cause: A2ATransportError,
+  ): ThreadError<ThreadErrorReason.CredentialsFailed> {
+    return new ThreadError(ThreadErrorReason.CredentialsFailed, `useThread: ${cause.message}`, {
+      cause,
+    });
+  }
+
+  /** The token source didn't respond in time. */
+  static tokenFetchTimedOut(
+    cause: A2ATransportError,
+  ): ThreadError<ThreadErrorReason.TokenFetchTimedOut> {
+    return new ThreadError(ThreadErrorReason.TokenFetchTimedOut, `useThread: ${cause.message}`, {
+      cause,
+    });
   }
 }
 
@@ -118,7 +152,7 @@ type ThreadStateReady = ThreadStateCommon & {
 type ThreadStateError = ThreadStateCommon & {
   status: 'error';
   a2aTransport: A2ATransport | null;
-  error: Error;
+  error: ThreadError;
 };
 
 /**
@@ -356,8 +390,14 @@ export function useThread(
     switch (transport.status) {
       case 'loading':
         return { ...common, status: 'loading', a2aTransport: null, error: null };
-      case 'error':
-        return { ...common, status: 'error', a2aTransport: null, error: transport.error };
+      case 'error': {
+        // The build failed fetching or decoding the credentials.
+        const error =
+          transport.error.cause instanceof TokenFetchTimeoutError
+            ? ThreadError.tokenFetchTimedOut(transport.error)
+            : ThreadError.credentialsFailed(transport.error);
+        return { ...common, status: 'error', a2aTransport: null, error };
+      }
       case 'ready':
         // The build decoded the token: `ready`, unless it named no thread a fixed source can use.
         if (fixedTokenWithoutThreadError) {

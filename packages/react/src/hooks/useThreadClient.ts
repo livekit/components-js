@@ -31,10 +31,10 @@ export function useThreadClient(
 
   // The client the current (or next) build produces, which `getClient()` awaits. Null once a build is
   // canceled, until the next build (or caller) asks for a new one.
-  const futureRef = React.useRef<Future<ThreadClient, Error> | null>(null);
+  const futureRef = React.useRef<Future<ThreadClient, ThreadClientError> | null>(null);
   const currentFuture = React.useCallback(() => {
     if (!futureRef.current) {
-      futureRef.current = new Future<ThreadClient, Error>();
+      futureRef.current = new Future<ThreadClient, ThreadClientError>();
       // A build can fail with no caller waiting on it yet. Pre-handle the rejection so it isn't reported
       // as unhandled; a caller that awaits `future.promise` still receives the error.
       futureRef.current.promise.catch(() => {});
@@ -43,7 +43,7 @@ export function useThreadClient(
   }, []);
   // Futures whose build failed. Tracked here because a `Future` only reports that it settled, not how
   // (and only after a microtask).
-  const failedFuturesRef = React.useRef(new WeakSet<Future<ThreadClient, Error>>());
+  const failedFuturesRef = React.useRef(new WeakSet<Future<ThreadClient, ThreadClientError>>());
   // Cancels the latest build.
   const cancelBuildRef = React.useRef<(() => void) | null>(null);
 
@@ -78,7 +78,7 @@ export function useThreadClient(
         }
         log.error('useThreadClient: failed to build the thread client', error);
         failedFuturesRef.current.add(future);
-        future.reject?.(error instanceof Error ? error : new Error(String(error)));
+        future.reject?.(ThreadClientError.credentialsFailed(error));
         return;
       }
       if (canceled) {

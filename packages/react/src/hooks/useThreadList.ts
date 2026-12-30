@@ -7,8 +7,13 @@ import {
   type TokenSourceFetchOptions,
 } from 'livekit-client';
 
-import type { AgentThread, ThreadClientPage } from '../thread-client/ThreadClient';
-import { useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
+import {
+  type AgentThread,
+  type ThreadClientPage,
+  ThreadClientError,
+  ThreadClientErrorReason,
+} from '../thread-client/ThreadClient';
+import { TokenFetchTimeoutError, useThreadTokenSourceFetch } from './useThreadTokenSourceFetch';
 import { useThreadClient } from './useThreadClient';
 
 /**
@@ -19,6 +24,81 @@ import { useThreadClient } from './useThreadClient';
  * @internal
  */
 export const threadOperationLock = new Mutex();
+
+/** @beta */
+export enum ThreadListErrorReason {
+  /**
+   * The list's credentials couldn't be fetched: the token source failed (for example, its endpoint
+   * refused to mint a token for this user). `cause` is the `CredentialsFailed` {@link ThreadClientError},
+   * whose own `cause` is the token source's error.
+   */
+  CredentialsFailed = 0,
+  /**
+   * The Public API request failed. `cause` is the {@link ThreadClientError}; check its `reason` for
+   * things like `PermissionDenied`.
+   */
+  RequestFailed = 1,
+  /**
+   * The token source didn't respond in time. `cause` is the `CredentialsFailed`
+   * {@link ThreadClientError}, whose own `cause` is the {@link TokenFetchTimeoutError}.
+   */
+  TokenFetchTimedOut = 2,
+}
+
+/**
+ * An error from {@link useThreadList}: its `error` when `status` is `error`, and the rejection of a
+ * failed `refresh` / `loadMore`. The {@link ThreadClientError} that caused it is on `cause`.
+ * @beta
+ */
+export class ThreadListError<
+  Reason extends ThreadListErrorReason = ThreadListErrorReason,
+> extends Error {
+  readonly reason: Reason;
+  readonly reasonName: string;
+  declare readonly cause: ThreadClientError;
+
+  constructor(reason: Reason, message: string, options: { cause: ThreadClientError }) {
+    super(message, options);
+    this.name = 'ThreadListError';
+    this.reason = reason;
+    this.reasonName = ThreadListErrorReason[reason];
+  }
+
+  /** The list's credentials couldn't be fetched. */
+  static credentialsFailed(
+    cause: ThreadClientError,
+  ): ThreadListError<ThreadListErrorReason.CredentialsFailed> {
+    return new ThreadListError(
+      ThreadListErrorReason.CredentialsFailed,
+      `useThreadList: ${cause.message}`,
+      { cause },
+    );
+  }
+
+  /** The Public API request failed. */
+  static requestFailed(
+    cause: ThreadClientError,
+  ): ThreadListError<ThreadListErrorReason.RequestFailed> {
+    return new ThreadListError(
+      ThreadListErrorReason.RequestFailed,
+      `useThreadList: ${cause.message}`,
+      {
+        cause,
+      },
+    );
+  }
+
+  /** The token source didn't respond in time. */
+  static tokenFetchTimedOut(
+    cause: ThreadClientError,
+  ): ThreadListError<ThreadListErrorReason.TokenFetchTimedOut> {
+    return new ThreadListError(
+      ThreadListErrorReason.TokenFetchTimedOut,
+      `useThreadList: ${cause.message}`,
+      { cause },
+    );
+  }
+}
 
 type UseThreadListCommonOptions = {
   /**
@@ -94,7 +174,11 @@ type UseThreadListRefreshing = UseThreadListCommon & {
   error: null;
 };
 /** The last request failed. `threads` keeps whatever had loaded; `refresh`/`loadMore` retry. */
-type UseThreadListError = UseThreadListCommon & { status: 'error'; hasMore: boolean; error: Error };
+type UseThreadListError = UseThreadListCommon & {
+  status: 'error';
+  hasMore: boolean;
+  error: ThreadListError;
+};
 
 /** @beta */
 export type UseThreadListReturn =
@@ -113,10 +197,24 @@ type ListStateCommon = {
 /** The hook's internal paging state. `error` is set only when `status` is `error`. */
 type ListState =
   | (ListStateCommon & { status: Exclude<UseThreadListReturn['status'], 'error'>; error: null })
-  | (ListStateCommon & { status: 'error'; error: Error });
+  | (ListStateCommon & { status: 'error'; error: ThreadListError });
 
-function toError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
+/** The `ThreadListError` for a failed page load. */
+function pageLoadError(err: unknown): ThreadListError {
+  // Every failure from setting up or calling the client is a `ThreadClientError`.
+  let cause: ThreadClientError;
+  if (err instanceof ThreadClientError) {
+    cause = err;
+  } else {
+    cause = new ThreadClientError(0, ThreadClientErrorReason.Unknown, String(err), { cause: err });
+  }
+  if (cause.reason !== ThreadClientErrorReason.CredentialsFailed) {
+    return ThreadListError.requestFailed(cause);
+  }
+  if (cause.cause instanceof TokenFetchTimeoutError) {
+    return ThreadListError.tokenFetchTimedOut(cause);
+  }
+  return ThreadListError.credentialsFailed(cause);
 }
 
 /** Append `incoming` to `existing`, dropping any thread already present (deduped by `threadId`). */
@@ -228,7 +326,7 @@ export function useThreadList(
         if (controller.signal.aborted) {
           return;
         }
-        setState({ status: 'error', threads: [], nextPageToken: null, error: toError(err) });
+        setState({ status: 'error', threads: [], nextPageToken: null, error: pageLoadError(err) });
         return;
       }
       if (controller.signal.aborted) {
@@ -278,7 +376,7 @@ export function useThreadList(
         return;
       }
       // Keep the cursor so loadMore retries the same page.
-      const error = toError(err);
+      const error = pageLoadError(err);
       setState({ ...stateRef.current, status: 'error', error });
       throw error;
     } finally {
@@ -321,7 +419,7 @@ export function useThreadList(
       if (controller.signal.aborted) {
         return;
       }
-      const error = toError(err);
+      const error = pageLoadError(err);
       setState({ ...stateRef.current, status: 'error', error });
       throw error;
     } finally {

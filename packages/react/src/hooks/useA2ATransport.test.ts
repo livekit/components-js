@@ -147,15 +147,22 @@ describe('useA2ATransport', () => {
     };
     const { result } = renderHook(() => useA2ATransport(fetch, {}));
 
-    // The state reports the failure with no transport, and getTransport() rejects with it.
+    // The state reports a CredentialsFailed error, caused by the token fetch's error, with no
+    // transport; getTransport() rejects the same way (it retries the failed build, which fails again).
     await waitFor(() => expect(result.current.status).toBe('error'));
     const state = result.current;
     if (state.status !== 'error') {
       throw new Error('unreachable');
     }
-    expect(state.error).toBe(failure);
+    expect(state.error).toMatchObject({
+      reason: A2ATransportErrorReason.CredentialsFailed,
+      cause: failure,
+    });
     expect(state.a2aTransport).toBeNull();
-    await expect(state.getTransport()).rejects.toBe(failure);
+    await expect(state.getTransport()).rejects.toMatchObject({
+      reason: A2ATransportErrorReason.CredentialsFailed,
+      cause: failure,
+    });
   });
 
   test('getTransport retries a failed build, and reuses a successful one', async () => {

@@ -16,7 +16,10 @@ describe('useThreadClient', () => {
     const { result } = renderHook(() => useThreadClient(fetch, {}));
 
     // A caller waiting for the client gets the failure.
-    await expect(result.current.getClient()).rejects.toBe(failure);
+    await expect(result.current.getClient()).rejects.toMatchObject({
+      reason: ThreadClientErrorReason.CredentialsFailed,
+      cause: failure,
+    });
   });
 
   test('getClient() retries a failed build, and reuses a successful one', async () => {

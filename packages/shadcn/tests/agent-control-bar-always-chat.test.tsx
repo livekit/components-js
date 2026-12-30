@@ -238,7 +238,7 @@ describe('AgentControlBar with chatMode="always"', () => {
     expect(screen.getByRole('button', { name: 'Model' })).toBeInTheDocument();
   });
 
-  it.each([false, null, '', [false]])('has no controls row for empty actions (%j)', (actions) => {
+  it.each([false, null, ''])('has no controls row for empty actions (%j)', (actions) => {
     const { container } = render(<AgentControlBar chatMode="always" actions={actions} />);
 
     const row = container.querySelector('[aria-label="Call controls"]')!.parentElement;

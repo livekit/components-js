@@ -1,13 +1,16 @@
 'use client';
 
-import { Children, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import { MessageSquareTextIcon } from 'lucide-react';
 import { motion, type MotionProps } from 'motion/react';
 
 import { cn } from '@/lib/utils';
-import { AgentCallButton } from '@/components/agents-ui/agent-call-button';
+import {
+  AgentCallButton,
+  type AgentCallButtonProps,
+} from '@/components/agents-ui/agent-call-button';
 import {
   AgentComposer,
   AgentComposerField,
@@ -32,46 +35,22 @@ import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
 
 type Variant = 'default' | 'outline' | 'livekit';
 
-interface VariantStyles {
-  /** The variant that the device and chat buttons use. */
-  toggle: 'default' | 'outline';
-  bar: string;
-  button?: string;
-  deviceButton?: string;
-  chatInput?: string;
-  startCall?: string;
-  send: string;
-  endCall?: string;
-  endCallText?: string;
-}
-
 // The same border as the `outline` device buttons
 const OUTLINE_BUTTON =
   'border-input border border-solid shadow-xs hover:bg-foreground/10 dark:hover:bg-foreground/10';
 
-const VARIANT_STYLES: Record<Variant, VariantStyles> = {
+/** The start and send buttons' styles with `chatMode="always"`, which match the device buttons. */
+const ALWAYS_CHAT_STYLES: Record<Variant, { start?: string; send: string }> = {
   default: {
-    toggle: 'default',
-    bar: 'rounded-lg',
     send: 'disabled:bg-transparent',
   },
   outline: {
-    toggle: 'outline',
-    bar: 'rounded-lg',
-    startCall: OUTLINE_BUTTON,
+    start: OUTLINE_BUTTON,
     send: cn('disabled:bg-transparent', OUTLINE_BUTTON),
   },
   livekit: {
-    toggle: 'default',
-    bar: 'rounded-[31px]',
-    button: 'rounded-full',
-    deviceButton:
-      'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-    chatInput: '[&_button]:rounded-full',
-    startCall: 'bg-accent hover:bg-foreground/10 dark:hover:bg-foreground/10 rounded-full',
+    start: 'bg-accent hover:bg-foreground/10 dark:hover:bg-foreground/10 rounded-full',
     send: 'rounded-full',
-    endCall: 'rounded-full font-mono text-xs font-bold tracking-wider',
-    endCallText: 'uppercase',
   },
 };
 
@@ -131,7 +110,7 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
     >
       <AgentComposerField>
         <AgentComposerInput ref={inputRef} placeholder="Type something..." />
-        <AgentComposerSubmit className="disabled:text-secondary-foreground disabled:opacity-50" />
+        <AgentComposerSubmit />
       </AgentComposerField>
     </AgentComposer>
   );
@@ -143,7 +122,7 @@ interface DeviceControlsProps {
   visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
 }
 
-/** The microphone, camera, and screen share buttons, shared by both layouts. */
+/** The microphone, camera, and screen share buttons. */
 function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps) {
   const {
     microphoneTrack,
@@ -157,14 +136,14 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
     microphoneError,
     cameraError,
   } = inputControls;
-  const styles = VARIANT_STYLES[variant];
+  const toggleVariant = variant === 'outline' ? 'outline' : 'default';
 
   return (
     <>
       {/* Toggle Microphone */}
       {visible.microphone && (
         <AgentTrackControl
-          variant={styles.toggle}
+          variant={toggleVariant}
           kind="audioinput"
           aria-label="Toggle microphone"
           source={Track.Source.Microphone}
@@ -175,14 +154,17 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onActiveDeviceChange={handleAudioDeviceChange}
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
-          className={styles.deviceButton}
+          className={cn(
+            variant === 'livekit' &&
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+          )}
         />
       )}
 
       {/* Toggle Camera */}
       {visible.camera && (
         <AgentTrackControl
-          variant={styles.toggle}
+          variant={toggleVariant}
           kind="videoinput"
           aria-label="Toggle camera"
           source={Track.Source.Camera}
@@ -192,131 +174,25 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleCameraDeviceSelectError}
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
-          className={styles.deviceButton}
+          className={cn(
+            variant === 'livekit' &&
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+          )}
         />
       )}
 
       {/* Toggle Screen Share */}
       {visible.screenShare && (
         <AgentTrackToggle
-          variant={styles.toggle}
+          variant={toggleVariant}
           aria-label="Toggle screen share"
           source={Track.Source.ScreenShare}
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={styles.button}
+          className={cn(variant === 'livekit' && 'rounded-full')}
         />
       )}
-    </>
-  );
-}
-
-interface EndCallProps {
-  variant: Variant;
-  disabled: boolean;
-  /** Hides the text on wider bars too, since your own controls need the room for longer. */
-  hasActions: boolean;
-  onClick?: () => void;
-  className?: string;
-}
-
-/** End call, with as much of its text as the bar has room for. */
-function EndCall({ variant, disabled, hasActions, onClick, className }: EndCallProps) {
-  const styles = VARIANT_STYLES[variant];
-
-  return (
-    <AgentDisconnectButton
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(className, styles.endCall)}
-    >
-      <span
-        className={cn(
-          'sr-only',
-          styles.endCallText,
-          hasActions ? '@md/agent-control-bar:not-sr-only' : '@sm/agent-control-bar:not-sr-only',
-        )}
-      >
-        End{' '}
-        <span
-          className={cn(
-            'sr-only',
-            hasActions ? '@lg/agent-control-bar:not-sr-only' : '@md/agent-control-bar:not-sr-only',
-          )}
-        >
-          call
-        </span>
-      </span>
-    </AgentDisconnectButton>
-  );
-}
-
-interface LayoutProps extends DeviceControlsProps {
-  onSend?: (message: string) => void | Promise<void>;
-  actions?: ReactNode;
-  endCall: ReactNode;
-}
-
-interface ToggleChatLayoutProps extends LayoutProps {
-  showChatToggle: boolean;
-  chatOpen: boolean;
-  onChatOpenChange: (open: boolean) => void;
-}
-
-/** The controls row, with a text box above it that a button opens and closes. */
-function ToggleChatLayout({
-  variant,
-  inputControls,
-  visible,
-  showChatToggle,
-  chatOpen,
-  onChatOpenChange,
-  onSend,
-  actions,
-  endCall,
-}: ToggleChatLayoutProps) {
-  const styles = VARIANT_STYLES[variant];
-
-  return (
-    <>
-      <motion.div
-        {...MOTION_PROPS}
-        inert={!chatOpen}
-        animate={chatOpen ? 'visible' : 'hidden'}
-        className="border-input/50 flex w-full items-start overflow-hidden border-b"
-      >
-        <AgentChatInput chatOpen={chatOpen} onSend={onSend} className={styles.chatInput} />
-      </motion.div>
-
-      <div className={cn('flex gap-1', actions && 'flex-wrap')}>
-        <div className="flex grow gap-1">
-          <DeviceControls variant={variant} inputControls={inputControls} visible={visible} />
-
-          {showChatToggle && (
-            <AgentIconToggle
-              pressed={chatOpen}
-              icon={<MessageSquareTextIcon />}
-              aria-label="Toggle transcript"
-              onPressedChange={onChatOpenChange}
-              className={agentTrackToggleVariants({
-                variant: styles.toggle,
-                className: cn(activeToggleStyles, styles.button),
-              })}
-            />
-          )}
-        </div>
-
-        {actions ? (
-          // Moves to a new line as one on a narrow bar
-          <div className="ml-auto flex min-w-0 items-center gap-1">
-            {actions}
-            {endCall}
-          </div>
-        ) : (
-          endCall
-        )}
-      </div>
     </>
   );
 }
@@ -341,108 +217,83 @@ function useCallFocus(isConnected: boolean) {
   return { startRef, controlsRef };
 }
 
-interface AlwaysChatLayoutProps extends LayoutProps {
+interface AlwaysChatProps extends Pick<
+  AgentCallButtonProps,
+  'onStartCall' | 'onCallError' | 'onDeviceError'
+> {
+  variant: Variant;
   isConnected: boolean;
   canSend: boolean;
   canStart: boolean;
-  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
-  onCallError?: (error: unknown) => void;
+  onSend?: (message: string) => void | Promise<void>;
+  showControls: boolean;
+  /** The controls row. */
+  children: ReactNode;
 }
 
-/**
- * The text row, and a controls row under it that opens during a call or for `actions`. On a narrow
- * bar the call button moves down to the controls row, so the text keeps its width.
- */
-function AlwaysChatLayout({
+/** A text box that stays open, and a controls row under it that opens with `showControls`. */
+function AlwaysChat({
   variant,
-  inputControls,
-  visible,
   isConnected,
   canSend,
   canStart,
   onSend,
   onStartCall,
   onCallError,
-  actions,
-  endCall,
-}: AlwaysChatLayoutProps) {
-  const styles = VARIANT_STYLES[variant];
+  onDeviceError,
+  showControls,
+  children,
+}: AlwaysChatProps) {
+  const styles = ALWAYS_CHAT_STYLES[variant];
   const { startRef, controlsRef } = useCallFocus(isConnected);
-  const showStart = canStart && !isConnected;
-  const hasControls = isConnected || !!actions;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
-      {/* `contents` puts the form's parts on this grid, with the controls outside the form */}
-      <AgentComposer
-        // Switching between the session's chat and `onSend` would remount it, so pick once
-        onSend={onSend}
-        disabled={!canSend}
-        onError={console.error}
-        className="contents"
-      >
-        <AgentComposerInput
-          placeholder="Type something..."
-          className={cn(
-            'col-start-1 row-start-1 pl-1',
-            // Without a call button beside it, the text takes its place
-            showStart ? 'col-span-2 @2xs/agent-control-bar:col-span-1' : 'col-span-2',
+    <>
+      <AgentComposer onSend={onSend} disabled={!canSend} onError={console.error}>
+        <AgentComposerField className="gap-1">
+          <AgentComposerInput placeholder="Type something..." className="min-w-0 pl-1" />
+          {canStart && (
+            <AgentCallButton
+              ref={startRef}
+              variant="ghost"
+              size="icon"
+              connectingLabel="Start call"
+              isConnected={isConnected}
+              onStartCall={onStartCall}
+              onCallError={onCallError}
+              onDeviceError={onDeviceError}
+              className={cn(
+                'text-foreground hover:text-foreground dark:hover:bg-accent',
+                styles.start,
+              )}
+            />
           )}
-        />
-        {canStart && (
-          <AgentCallButton
-            ref={startRef}
-            variant="ghost"
-            size="icon"
-            connectingLabel="Start call"
-            isConnected={isConnected}
-            onStartCall={onStartCall}
-            onCallError={onCallError}
-            // A call can go on without the microphone, whose button then says why it didn't start
-            onDeviceError={({ error }) => inputControls.handleMicrophoneDeviceSelectError(error)}
-            className={cn(
-              'text-foreground hover:text-foreground dark:hover:bg-accent',
-              styles.startCall,
-              'col-start-3 row-start-2 mt-2',
-              '@2xs/agent-control-bar:col-start-2 @2xs/agent-control-bar:row-start-1 @2xs/agent-control-bar:mt-0',
-            )}
+          <AgentComposerSubmit
+            className={cn('disabled:text-muted-foreground disabled:opacity-100', styles.send)}
           />
-        )}
-        <AgentComposerSubmit className={cn('col-start-3 row-start-1', styles.send)} />
+        </AgentComposerField>
       </AgentComposer>
 
       <motion.div
         {...CONTROLS_MOTION_PROPS}
         initial={false}
-        animate={hasControls ? 'visible' : 'hidden'}
-        inert={!hasControls}
-        className={cn(
-          // Room for focus rings, which the closed row's `overflow-hidden` would clip
-          'row-start-2 -mx-1 -mb-1 overflow-hidden px-1 pb-1',
-          showStart
-            ? // The call button is on this row while the bar is narrow
-              'col-span-2 @2xs/agent-control-bar:col-span-3'
-            : 'col-span-3',
-        )}
+        animate={showControls ? 'visible' : 'hidden'}
+        inert={!showControls}
+        // Room for focus rings, which the closed row's `overflow-hidden` would clip
+        className="-mx-1 -mb-1 overflow-hidden px-1 pb-1"
       >
         <div
           ref={controlsRef}
           role="group"
           aria-label="Call controls"
           tabIndex={-1}
-          // Padding instead of a grid gap, so the closed row takes no space
+          // Padding instead of a margin, so the closed row takes no space
           className="flex flex-wrap items-center gap-1 pt-2 outline-none"
         >
-          {isConnected && (
-            <DeviceControls variant={variant} inputControls={inputControls} visible={visible} />
-          )}
-          <div className="ml-auto flex min-w-0 items-center gap-1">
-            {actions}
-            {isConnected && endCall}
-          </div>
+          {children}
         </div>
       </motion.div>
-    </div>
+    </>
   );
 }
 
@@ -593,7 +444,7 @@ export function AgentControlBar({
   variant = 'default',
   chatMode = 'toggle',
   onSend,
-  actions: actionsProp,
+  actions,
   onStartCall,
   onCallError,
   controls,
@@ -620,40 +471,47 @@ export function AgentControlBar({
     chat: controls?.chat ?? publishPermissions.data,
   };
 
-  // `condition && <Control />` can leave `false` or an empty value, which shows nothing
-  const hasActions = Children.toArray(actionsProp).some((child) => child !== '');
   const isAlwaysChat = chatMode === 'always';
   const isEmpty = Object.values(visibleControls).every((value) => !value);
 
-  if (isEmpty && !isAlwaysChat && !hasActions) {
+  if (isEmpty && !isAlwaysChat && !actions) {
     console.warn('AgentControlBar: `visibleControls` contains only false values.');
     return null;
   }
 
-  const layoutProps = {
-    variant,
-    inputControls,
-    visible: visibleControls,
-    onSend,
-    actions: hasActions ? actionsProp : undefined,
-    endCall: visibleControls.leave && (
-      <EndCall
-        variant={variant}
-        disabled={!isConnected}
-        hasActions={hasActions}
-        onClick={onDisconnect}
+  const chatOpen = isChatOpen || isChatOpenUncontrolled;
+
+  const deviceControls = (
+    <DeviceControls variant={variant} inputControls={inputControls} visible={visibleControls} />
+  );
+
+  const endCall = visibleControls.leave && (
+    <AgentDisconnectButton
+      onClick={onDisconnect}
+      disabled={!isConnected}
+      className={cn(
         // As wide as the send button while its text is hidden
-        className={cn(isAlwaysChat && 'has-[>svg]:px-2.5')}
-      />
-    ),
-  };
+        isAlwaysChat && 'has-[>svg]:px-2.5',
+        variant === 'livekit' && 'rounded-full font-mono text-xs font-bold tracking-wider',
+      )}
+    >
+      <span
+        className={cn(
+          'sr-only @sm/agent-control-bar:not-sr-only',
+          variant === 'livekit' && 'uppercase',
+        )}
+      >
+        End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
+      </span>
+    </AgentDisconnectButton>
+  );
 
   return (
     <div
       aria-label="Voice assistant controls"
       className={cn(
         '@container/agent-control-bar bg-background border-input/50 dark:border-muted flex flex-col border p-3 drop-shadow-md/3',
-        VARIANT_STYLES[variant].bar,
+        variant === 'livekit' ? 'rounded-[31px]' : 'rounded-lg',
         isAlwaysChat && [
           'transition-[color,box-shadow]',
           'has-[[data-slot=agent-composer-input]:focus-visible]:border-ring',
@@ -665,21 +523,69 @@ export function AgentControlBar({
       {...props}
     >
       {isAlwaysChat ? (
-        <AlwaysChatLayout
-          {...layoutProps}
+        <AlwaysChat
+          variant={variant}
           isConnected={isConnected}
           canSend={!!onSend || publishPermissions.data}
           canStart={controls?.start ?? true}
+          onSend={onSend}
           onStartCall={onStartCall}
           onCallError={onCallError}
-        />
+          // A call can go on without the microphone, whose button then says why it didn't start
+          onDeviceError={({ error }) => inputControls.handleMicrophoneDeviceSelectError(error)}
+          showControls={isConnected || !!actions}
+        >
+          {isConnected && deviceControls}
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            {actions}
+            {isConnected && endCall}
+          </div>
+        </AlwaysChat>
       ) : (
-        <ToggleChatLayout
-          {...layoutProps}
-          showChatToggle={visibleControls.chat}
-          chatOpen={isChatOpen || isChatOpenUncontrolled}
-          onChatOpenChange={onIsChatOpenChange ?? setIsChatOpenUncontrolled}
-        />
+        <>
+          <motion.div
+            {...MOTION_PROPS}
+            inert={!chatOpen}
+            animate={chatOpen ? 'visible' : 'hidden'}
+            className="border-input/50 flex w-full items-start overflow-hidden border-b"
+          >
+            <AgentChatInput
+              chatOpen={chatOpen}
+              onSend={onSend}
+              className={cn(variant === 'livekit' && '[&_button]:rounded-full')}
+            />
+          </motion.div>
+
+          <div className={cn('flex gap-1', actions && 'flex-wrap')}>
+            <div className="flex grow gap-1">
+              {deviceControls}
+
+              {/* Toggle Transcript */}
+              {visibleControls.chat && (
+                <AgentIconToggle
+                  pressed={chatOpen}
+                  icon={<MessageSquareTextIcon />}
+                  aria-label="Toggle transcript"
+                  onPressedChange={onIsChatOpenChange ?? setIsChatOpenUncontrolled}
+                  className={agentTrackToggleVariants({
+                    variant: variant === 'outline' ? 'outline' : 'default',
+                    className: cn(activeToggleStyles, variant === 'livekit' && 'rounded-full'),
+                  })}
+                />
+              )}
+            </div>
+
+            {actions ? (
+              // Moves to a new line as one on a narrow bar
+              <div className="ml-auto flex min-w-0 items-center gap-1">
+                {actions}
+                {endCall}
+              </div>
+            ) : (
+              endCall
+            )}
+          </div>
+        </>
       )}
     </div>
   );

@@ -127,7 +127,6 @@ const ALWAYS_CHAT_ARGS: Partial<AgentControlBarProps> = {
 
 /**
  * The text box stays open before, during, and after a call. Start a call to open the controls row.
- * On a narrow bar, the call button moves to the controls row so the text keeps its width.
  */
 export const AlwaysChat: StoryObj<AgentControlBarProps> = {
   decorators: [MockCallProvider],

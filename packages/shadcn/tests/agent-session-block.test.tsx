@@ -1,7 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
 import React from 'react';
-import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  AgentSessionView_01,
+  type AgentSessionView_01Props,
+} from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
 
 const mockSession = {
   isConnected: true,
@@ -9,11 +13,12 @@ const mockSession = {
 } as any;
 
 const mockMessages: any[] = [];
+let mockAgentState = 'listening';
 
 vi.mock('@livekit/components-react', () => ({
   useSessionContext: () => mockSession,
   useSessionMessages: () => ({ messages: mockMessages }),
-  useAgent: () => ({ state: 'listening' }),
+  useAgent: () => ({ state: mockAgentState }),
 }));
 
 const tileLayoutMock = vi.fn((props: any) => (
@@ -33,8 +38,10 @@ vi.mock('@/components/agents-ui/agent-control-bar', () => ({
 }));
 
 vi.mock('@/components/agents-ui/agent-chat-transcript', () => ({
-  AgentChatTranscript: ({ className }: any) => (
-    <div data-testid="agent-chat-transcript" className={className} />
+  AgentChatTranscript: ({ className, labels }: any) => (
+    <div data-testid="agent-chat-transcript" className={className}>
+      {labels?.thinking}
+    </div>
   ),
 }));
 
@@ -50,6 +57,7 @@ describe('AgentSessionView_01', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockMessages.length = 0;
+    mockAgentState = 'listening';
   });
 
   describe('style, className, and ref', () => {
@@ -242,6 +250,98 @@ describe('AgentSessionView_01', () => {
       render(<AgentSessionView_01 data-testid="session-view" audioVisualizer={audioVisualizer} />);
       const props = JSON.parse(screen.getByTestId('tile-layout').getAttribute('data-props')!);
       expect(props.audioVisualizer).toMatchObject(audioVisualizer);
+    });
+  });
+
+  describe('agent state announcements', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Renders the view and returns a function that moves the agent to another state. */
+    function renderInState(state: string, props: AgentSessionView_01Props = {}) {
+      mockAgentState = state;
+      const { rerender } = render(<AgentSessionView_01 {...props} />);
+      return (next: string) => {
+        mockAgentState = next;
+        rerender(<AgentSessionView_01 {...props} />);
+      };
+    }
+
+    function setChatOpen(isOpen: boolean) {
+      act(() => agentControlBarMock.mock.lastCall![0].onIsChatOpenChange(isOpen));
+    }
+
+    const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+    it('says when the agent starts listening, in the same region', () => {
+      const setState = renderInState('connecting');
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+
+      setState('listening');
+      expect(screen.getByRole('status')).toBe(status);
+      expect(status).toHaveTextContent('Agent is listening');
+    });
+
+    it('says the agent is thinking only after a second', () => {
+      const setState = renderInState('listening');
+      setState('thinking');
+      advance(999);
+      expect(screen.getByRole('status')).toHaveTextContent('Agent is listening');
+      advance(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Agent is thinking');
+    });
+
+    it('never says the agent is thinking when a reply comes sooner', () => {
+      const setState = renderInState('listening');
+      setState('thinking');
+      advance(600);
+      setState('speaking');
+      advance(5000);
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('is empty while the agent speaks, so listening is announced after each reply', () => {
+      const setState = renderInState('listening');
+      setState('speaking');
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      setState('listening');
+      expect(screen.getByRole('status')).toHaveTextContent('Agent is listening');
+    });
+
+    it('leaves thinking to the transcript while it is open', () => {
+      const setState = renderInState('listening');
+      setChatOpen(true);
+      expect(screen.getByRole('status')).toHaveTextContent('Agent is listening');
+      setState('thinking');
+      advance(1000);
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('mounts empty, so the first text is a change to an existing region', () => {
+      const html = renderToStaticMarkup(<AgentSessionView_01 />);
+      expect(html).toContain('<span role="status" class="sr-only"></span>');
+    });
+
+    it('passes a custom thinking label to the open transcript', () => {
+      renderInState('thinking', { labels: { thinking: 'Asistan düşünüyor' } });
+      setChatOpen(true);
+      expect(screen.getByTestId('agent-chat-transcript')).toHaveTextContent('Asistan düşünüyor');
+    });
+
+    it('uses custom labels, and the default for a missing one', () => {
+      const setState = renderInState('listening', {
+        labels: { listening: 'Asistan dinliyor', thinking: undefined },
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Asistan dinliyor');
+      setState('thinking');
+      advance(1000);
+      expect(screen.getByRole('status')).toHaveTextContent('Agent is thinking');
     });
   });
 

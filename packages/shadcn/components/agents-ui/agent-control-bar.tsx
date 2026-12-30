@@ -594,9 +594,13 @@ export function AgentControlBar({
       <AgentDisconnectButton
         onClick={onDisconnect}
         disabled={!isConnected}
-        className={VARIANT_STYLES[variant].endCall}
+        // A square icon button until the bar has room for the label
+        className={cn(
+          '@max-sm/agent-control-bar:has-[>svg]:px-2.5',
+          VARIANT_STYLES[variant].endCall,
+        )}
       >
-        End call
+        <span className="sr-only @sm/agent-control-bar:not-sr-only">End call</span>
       </AgentDisconnectButton>
     ),
   };

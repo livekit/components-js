@@ -39,7 +39,6 @@ export function Trigger({
   const isError = isPressed && error !== undefined;
   const isActive = isPressed && error === undefined && isConnected;
   const isConnecting = isPressed && !isError && !isActive;
-  const isDestructive = isError || isActive;
   const [logoFailed, setLogoFailed] = useState(false);
 
   useEffect(() => {
@@ -67,7 +66,7 @@ export function Trigger({
           isConnecting && 'animate-spin',
           isConnecting &&
             'bg-current/30 bg-conic from-transparent from-30% via-current via-50% to-transparent to-70%',
-          isDestructive && 'bg-transparent',
+          (isError || isActive) && 'bg-transparent',
         )}
         style={{ color }}
       />
@@ -75,7 +74,9 @@ export function Trigger({
         className={cn(
           'absolute z-10 grid place-items-center rounded-full transition-colors inset-0',
           isConnecting && 'bg-background text-background inset-0.5',
-          isDestructive && 'bg-destructive text-white',
+          // Red only while a press ends the call. After an error, it just closes the popup.
+          isActive && 'bg-destructive text-white',
+          isError && 'bg-foreground text-background',
         )}
       >
         {isConnecting ? null : isError ? (

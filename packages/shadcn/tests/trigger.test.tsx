@@ -67,6 +67,20 @@ describe('Trigger', () => {
     expect(ring).toBeNull();
   });
 
+  it('is red while a press ends the call, but not after an error', () => {
+    const { container, rerender } = render(<Trigger isPressed isConnected onToggle={vi.fn()} />);
+    expect(container.querySelector('.bg-destructive')).not.toBeNull();
+
+    rerender(
+      <Trigger
+        isPressed
+        error={{ title: 'Could not connect', description: 'Network error' }}
+        onToggle={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.bg-destructive')).toBeNull();
+  });
+
   it('does not show the connecting spinner when there is an error', () => {
     render(
       <Trigger

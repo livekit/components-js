@@ -1,35 +1,20 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { type AgentState, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 
+import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visualizer-bar';
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
+import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
 import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 
-const DEFAULT_COLOR = '#1FD5F9';
-
-function hexToRgb(hexColor: string) {
-  try {
-    const rgbColor = hexColor.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
-
-    if (rgbColor) {
-      const [, r, g, b] = rgbColor;
-      const color = [r, g, b].map((c = '00') => parseInt(c, 16) / 255);
-
-      return color;
-    }
-  } catch {
-    console.error(
-      `Invalid hex color '${hexColor}'.\nFalling back to default color '${DEFAULT_COLOR}'.`,
-    );
-  }
-
-  return hexToRgb(DEFAULT_COLOR);
-}
+// Used until the text color has been read
+const DEFAULT_RGB = [0x1f / 255, 0xd5 / 255, 0xf9 / 255];
 
 const shaderSource = `
 const float TAU = 6.28318530718;
@@ -149,6 +134,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }`;
 
 interface WaveShaderProps {
+  /** Called when the browser can't render the shader. */
+  onUnsupported?: () => void;
   /**
    * Draws only when a value changes instead of every frame, for when the visualizer is still.
    * @default false
@@ -175,10 +162,10 @@ interface WaveShaderProps {
    */
   frequency?: number;
   /**
-   * Color of the oscilloscope in hexidecimal format.
-   * @default '#1FD5F9'
+   * Color of the oscilloscope. Any CSS color, including theme variables such as `var(--primary)`.
+   * When omitted, uses the text color.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * Hue shift amount applied toward the outside of the wave. Center remains at the base color.
    * @default 0.05
@@ -203,7 +190,7 @@ interface WaveShaderProps {
 
 function WaveShader({
   speed = 10,
-  color = '#1FD5F9',
+  color,
   colorShift = 0.05,
   mix = 1.0,
   amplitude = 0.02,
@@ -211,18 +198,23 @@ function WaveShader({
   lineWidth = 2.0,
   blur = 0.5,
   paused = false,
+  onUnsupported,
   ref,
   className,
+  style,
   ...props
 }: WaveShaderProps & ComponentProps<'div'>) {
-  const rgbColor = useMemo(() => hexToRgb(color), [color]);
+  const { probeProps, rgb: rgbColor, settled } = useCurrentColorRgb(DEFAULT_RGB);
+  const rootStyle = color === undefined ? style : { ...style, color };
 
   return (
-    <div ref={ref} className={className} {...props}>
+    <div ref={ref} className={className} style={rootStyle} {...props}>
+      <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
         paused={paused}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
+        onUnsupported={onUnsupported}
         uniforms={{
           uSpeed: { type: '1f', value: speed },
           uAmplitude: { type: '1f', value: amplitude },
@@ -239,7 +231,8 @@ function WaveShader({
         onWarning={(warning) => {
           console.warn('Shader warning:', warning);
         }}
-        style={{ width: '100%', height: '100%' }}
+        // Hidden until the color has settled, so it never shows the color from before the theme
+        style={{ width: '100%', height: '100%', visibility: settled ? undefined : 'hidden' }}
       />
     </div>
   );
@@ -247,7 +240,7 @@ function WaveShader({
 
 WaveShader.displayName = 'WaveShader';
 
-export const AgentAudioVisualizerWaveVariants = cva(['aspect-square'], {
+export const AgentAudioVisualizerWaveVariants = cva(['aspect-square text-primary'], {
   variants: {
     size: {
       icon: 'h-[24px]',
@@ -274,10 +267,11 @@ export interface AgentAudioVisualizerWaveProps {
    */
   state?: AgentState;
   /**
-   * The color of the wave in hexidecimal format.
-   * @defaultValue '#1FD5F9'
+   * The color of the wave. Any CSS color, including theme variables such as `var(--primary)`,
+   * which follow the page's light and dark mode. Defaults to `text-primary`; a text color class
+   * in `className` also sets it. Alpha is ignored; set `opacity` on the visualizer instead.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The color shift of the wave. Higher values increase hue variation toward the edges.
    * @defaultValue 0.05
@@ -311,6 +305,11 @@ export interface AgentAudioVisualizerWaveProps {
    * Additional CSS class names to apply to the container.
    */
   className?: string;
+  /**
+   * What to show when the browser can't render WebGL. Defaults to `AgentAudioVisualizerBar` with
+   * the same size, state, color, and audio. Pass `null` to show nothing.
+   */
+  fallback?: ReactNode;
 }
 
 /**
@@ -334,7 +333,7 @@ export interface AgentAudioVisualizerWaveProps {
  */
 export function AgentAudioVisualizerWave({
   size = 'lg',
-  state = 'speaking',
+  state: agentState = 'speaking',
   color,
   colorShift = 0.05,
   lineWidth,
@@ -342,12 +341,14 @@ export function AgentAudioVisualizerWave({
   audioTrack,
   volume,
   motion = 'auto',
+  fallback,
   className,
   ref,
   ...props
 }: AgentAudioVisualizerWaveProps &
   ComponentProps<'div'> &
   VariantProps<typeof AgentAudioVisualizerWaveVariants>) {
+  const state = useAgentVisualizerState(agentState);
   const _lineWidth = useMemo(() => {
     if (lineWidth !== undefined) {
       return lineWidth;
@@ -369,12 +370,33 @@ export function AgentAudioVisualizerWave({
   });
   // Still frames don't change, so the shader only draws when a value does
   const paused = useAgentMotion(motion) === 'still';
+  const [isUnsupported, setIsUnsupported] = useState(false);
+
+  if (isUnsupported) {
+    if (fallback !== undefined) return <>{fallback}</>;
+    return (
+      <AgentAudioVisualizerBar
+        ref={ref}
+        data-lk-state={agentState}
+        size={size}
+        state={agentState}
+        color={color}
+        audioTrack={audioTrack}
+        volumeBands={volume === undefined ? undefined : [volume]}
+        motion={motion}
+        // Same square footprint as the WebGL version, so the layout doesn't shift
+        className={cn('aspect-square', className)}
+        {...props}
+      />
+    );
+  }
 
   return (
     <WaveShader
+      onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
       paused={paused}
-      data-lk-state={state}
+      data-lk-state={agentState}
       speed={speed}
       color={color}
       colorShift={colorShift}

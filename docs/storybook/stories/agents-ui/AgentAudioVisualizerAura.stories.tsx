@@ -80,6 +80,14 @@ export const PageTheme: StoryObj<AgentAudioVisualizerAuraProps> = {
   },
 };
 
+// Takes its color from a theme variable, which changes with the theme toolbar.
+export const ThemeColor: StoryObj<AgentAudioVisualizerAuraProps> = {
+  args: {
+    color: 'var(--chart-1)',
+  },
+  render: PageTheme.render,
+};
+
 // Demonstrates the `volume` override prop with a simulated speech waveform instead of
 // live audio.
 export const OverrideVolume: StoryObj<AgentAudioVisualizerAuraProps> = {
@@ -98,6 +106,34 @@ export const OverrideVolume: StoryObj<AgentAudioVisualizerAuraProps> = {
         volume={volume}
         themeMode={resolvedTheme as 'dark' | 'light'}
       />
+    );
+  },
+};
+
+// No `color`: text-primary by default, or a text color class in `className`.
+export const TextColorClass: StoryObj<AgentAudioVisualizerAuraProps> = {
+  args: { color: undefined, size: 'lg' },
+  render: (args: AgentAudioVisualizerAuraProps) => {
+    const { microphoneTrack } = useAgent();
+    const { resolvedTheme = 'dark' } = useTheme();
+    return (
+      <div className="flex gap-8">
+        {[
+          ['Default (text-primary)', ''],
+          ['text-muted-foreground', 'text-muted-foreground'],
+          ['text-[var(--chart-1)]', 'text-[var(--chart-1)]'],
+        ].map(([label, className]) => (
+          <div key={label} className="flex flex-col items-center gap-2">
+            <AgentAudioVisualizerAura
+              {...args}
+              className={className}
+              audioTrack={microphoneTrack}
+              themeMode={resolvedTheme as 'dark' | 'light'}
+            />
+            <code className="text-xs text-foreground">{label}</code>
+          </div>
+        ))}
+      </div>
     );
   },
 };

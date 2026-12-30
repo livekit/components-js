@@ -9,10 +9,13 @@ const SANDBOX_TOKEN_SOURCE = TokenSource.sandboxTokenServer(
 
 /**
  * Connects to the shared LiveKit sandbox project. Used by most stories, since it works out of the
- * box without a local LiveKit project or `AGENT_NAME` dispatch configuration.
+ * box without a local LiveKit project. Set `VITE_PUBLIC_LK_SANDBOX_AGENT_NAME` when the sandbox's
+ * agent has a name, since a named agent only joins rooms that ask for it.
  */
 export const AgentSessionProvider: Decorator = (Story: StoryFn) => {
-  const session = useSession(SANDBOX_TOKEN_SOURCE);
+  const session = useSession(SANDBOX_TOKEN_SOURCE, {
+    agentName: import.meta.env.VITE_PUBLIC_LK_SANDBOX_AGENT_NAME || undefined,
+  });
 
   useEffect(() => {
     session.start();

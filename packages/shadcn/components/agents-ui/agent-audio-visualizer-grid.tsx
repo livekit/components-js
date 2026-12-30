@@ -27,6 +27,7 @@ import {
   bandsForMotion,
   useAgentMotion,
 } from '@/hooks/agents-ui/use-agent-motion';
+import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 
 /**
  * Resizes an array of per-band volume values to exactly `count` entries.
@@ -85,7 +86,7 @@ export const AgentAudioVisualizerGridCellVariants = cva(
   },
 );
 
-export const AgentAudioVisualizerGridVariants = cva('grid', {
+export const AgentAudioVisualizerGridVariants = cva('grid text-primary', {
   variants: {
     size: {
       icon: ['gap-[2px]'],
@@ -216,9 +217,10 @@ export type AgentAudioVisualizerGridProps = GridOptions & {
    */
   state?: AgentState;
   /**
-   * The color of the grid cells in hexidecimal format.
+   * The color of the grid cells. Any CSS color, including theme variables such as
+   * `var(--primary)`. Defaults to `text-primary`; a text color class in `className` also sets it.
    */
-  color?: `#${string}`;
+  color?: string;
   /**
    * The audio track to visualize. Can be a local/remote audio track or a track reference.
    */
@@ -265,7 +267,7 @@ export type AgentAudioVisualizerGridProps = GridOptions & {
  */
 export function AgentAudioVisualizerGrid({
   size = 'md',
-  state = 'connecting',
+  state: agentState = 'connecting',
   radius,
   color,
   rowCount: _rowCount = 5,
@@ -279,6 +281,7 @@ export function AgentAudioVisualizerGrid({
   style,
   ...props
 }: AgentAudioVisualizerGridProps & ComponentProps<'div'>) {
+  const state = useAgentVisualizerState(agentState);
   const { columnCount, rowCount, items } = useGrid(size, _columnCount, _rowCount);
   const motion = useAgentMotion(motionPreference);
   const highlightedCoordinate = useAgentAudioVisualizerGridAnimator(
@@ -307,7 +310,7 @@ export function AgentAudioVisualizerGrid({
 
   return (
     <div
-      data-lk-state={state}
+      data-lk-state={agentState}
       className={cn(AgentAudioVisualizerGridVariants({ size }), className)}
       style={
         { ...style, gridTemplateColumns: `repeat(${columnCount}, 1fr)`, color } as CSSProperties

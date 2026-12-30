@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
@@ -31,16 +31,20 @@ vi.mock('@/hooks/agents-ui/use-agent-control-bar', () => ({
   })),
 }));
 
+const trackControlProps: any[] = [];
+
 vi.mock('@/components/agents-ui/agent-track-control', () => ({
-  AgentTrackControl: ({ kind, ...props }: any) => (
-    <div data-testid="track-control" data-kind={kind} {...props} />
-  ),
+  AgentTrackControl: ({ kind, pending, error, ...props }: any) => {
+    trackControlProps.push({ kind, pending, error, disabled: props.disabled });
+    return <div data-testid="track-control" data-kind={kind} {...props} />;
+  },
 }));
 
 vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
   AgentTrackToggle: ({ source, ...props }: any) => (
     <button data-testid="track-toggle" data-source={source} {...props} />
   ),
+  activeToggleStyles: [],
   agentTrackToggleVariants: (args: any) => args?.className ?? '',
 }));
 
@@ -87,6 +91,27 @@ describe('AgentControlBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionMock.isConnected = false;
+    trackControlProps.length = 0;
+  });
+
+  it('marks starting tracks pending, not disabled, and passes their errors', () => {
+    const microphoneError = new DOMException('Permission denied', 'NotAllowedError');
+    const cameraError = new Error('Device lost');
+    vi.mocked(controlBarHooks.useInputControls).mockReturnValueOnce({
+      ...vi.mocked(controlBarHooks.useInputControls)(),
+      cameraToggle: { enabled: false, pending: true, toggle: vi.fn() },
+      microphoneToggle: { enabled: false, pending: true, toggle: vi.fn() },
+      microphoneError,
+      cameraError,
+    } as any);
+
+    render(<AgentControlBar isConnected />);
+
+    const byKind = (kind: string) => trackControlProps.findLast((props) => props.kind === kind);
+    expect(byKind('audioinput')).toMatchObject({ pending: true, error: microphoneError });
+    expect(byKind('videoinput')).toMatchObject({ pending: true, error: cameraError });
+    expect(byKind('audioinput').disabled).toBeUndefined();
+    expect(byKind('videoinput').disabled).toBeUndefined();
   });
 
   it('renders expected controls by default', () => {
@@ -96,6 +121,29 @@ describe('AgentControlBar', () => {
     expect(screen.getByTestId('toggle')).toBeInTheDocument();
     expect(screen.getByTestId('disconnect-button')).toBeInTheDocument();
   });
+
+  // `livekit` adds its round shape to `default`
+  it.each([
+    ['default', 'default'],
+    ['outline', 'outline'],
+    ['livekit', 'default'],
+  ] as const)('with the %s variant, device buttons are %s', (variant, expected) => {
+    render(<AgentControlBar isConnected variant={variant} />);
+
+    for (const control of screen.getAllByTestId('track-control')) {
+      expect(control).toHaveAttribute('variant', expected);
+    }
+    expect(screen.getByTestId('track-toggle')).toHaveAttribute('variant', expected);
+  });
+
+  it.each(['default', 'outline', 'livekit'] as const)(
+    'with the %s variant, the End call button keeps its solid red',
+    (variant) => {
+      render(<AgentControlBar isConnected variant={variant} />);
+
+      expect(screen.getByTestId('disconnect-button').className).not.toMatch(/bg-|destructive/);
+    },
+  );
 
   it('applies html attributes (id, class, style, aria)', () => {
     render(
@@ -196,10 +244,32 @@ describe('AgentControlBar', () => {
 
     const input = screen.getByPlaceholderText('Type something...');
     await user.type(input, 'Hello world');
-    await user.click(screen.getByTitle('Send'));
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     await waitFor(() => {
       expect(sendMock).toHaveBeenCalledWith('Hello world');
+    });
+  });
+
+  describe('when sending fails', () => {
+    beforeEach(() => {
+      sendMock.mockRejectedValueOnce(new Error('Data channel closed'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it('keeps the message in the input', async () => {
+      const user = userEvent.setup();
+      render(<AgentControlBar isChatOpen />);
+      const input = screen.getByPlaceholderText('Type something...');
+
+      await user.type(input, 'Hello world{Enter}');
+
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      expect(input).toHaveValue('Hello world');
     });
   });
 });

@@ -114,3 +114,31 @@ export const Outlined: StoryObj<AgentTrackToggleProps> = {
     );
   },
 };
+
+/** Hover or focus a toggle to see what went wrong. Screen readers announce it. The last one has no device, like `AgentTrackControl` shows it. */
+export const Errors: StoryObj<AgentTrackToggleProps> = {
+  render: (args: AgentTrackToggleProps) => (
+    <div className="flex gap-2">
+      <AgentTrackToggle
+        {...args}
+        source={Track.Source.Microphone}
+        pressed={false}
+        error={new DOMException('Permission denied', 'NotAllowedError')}
+      />
+      <AgentTrackToggle
+        {...args}
+        source={Track.Source.Camera}
+        pressed={false}
+        error={new DOMException('Could not start video source', 'NotReadableError')}
+      />
+      <AgentTrackToggle
+        {...args}
+        source={Track.Source.Camera}
+        pressed={false}
+        aria-disabled
+        className="opacity-50"
+        error={new DOMException('Requested device not found', 'NotFoundError')}
+      />
+    </div>
+  ),
+};

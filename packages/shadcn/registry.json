@@ -23,6 +23,20 @@
       "registryDependencies": ["button"]
     },
     {
+      "name": "agent-icon-toggle",
+      "type": "registry:component",
+      "title": "Agent Icon Toggle",
+      "description": "An icon toggle with a tooltip that says what went wrong, announces errors to screen readers, and shows a spinner while pending.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-icon-toggle.tsx",
+          "type": "registry:component"
+        }
+      ],
+      "dependencies": ["lucide-react"],
+      "registryDependencies": ["toggle", "tooltip", "utils"]
+    },
+    {
       "name": "agent-track-toggle",
       "type": "registry:component",
       "title": "Agent Track Toggle",
@@ -39,7 +53,7 @@
         "class-variance-authority",
         "lucide-react"
       ],
-      "registryDependencies": ["toggle", "utils"]
+      "registryDependencies": ["@agents-ui/agent-icon-toggle", "utils"]
     },
     {
       "name": "agent-track-control",
@@ -59,6 +73,52 @@
         "lucide-react"
       ],
       "registryDependencies": ["select", "@agents-ui/agent-track-toggle", "utils"]
+    },
+    {
+      "name": "agent-composer",
+      "type": "registry:component",
+      "title": "Agent Composer",
+      "description": "A text input for sending chat messages to an agent, with a send button, composable parts, and a headless hook.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-composer.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-composer.ts",
+          "type": "registry:hook"
+        }
+      ],
+      "dependencies": [
+        "livekit-client@^2.0.0",
+        "@livekit/components-react@^2.0.0",
+        "lucide-react",
+        "radix-ui"
+      ],
+      "registryDependencies": ["utils", "button"]
+    },
+    {
+      "name": "agent-call-button",
+      "type": "registry:component",
+      "title": "Agent Call Button",
+      "description": "A button for starting a call with the agent, with connecting and error states.",
+      "files": [
+        {
+          "path": "components/agents-ui/agent-call-button.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-call-button.ts",
+          "type": "registry:hook"
+        }
+      ],
+      "dependencies": [
+        "livekit-client@^2.0.0",
+        "@livekit/components-react@^2.0.0",
+        "class-variance-authority",
+        "lucide-react"
+      ],
+      "registryDependencies": ["utils", "button", "@agents-ui/agent-icon-toggle"]
     },
     {
       "name": "agent-control-bar",
@@ -85,11 +145,12 @@
       "registryDependencies": [
         "utils",
         "button",
-        "toggle",
+        "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-track-control",
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-disconnect-button",
-        "@agents-ui/agent-audio-visualizer-bar"
+        "@agents-ui/agent-audio-visualizer-bar",
+        "@agents-ui/agent-composer"
       ]
     },
     {
@@ -108,6 +169,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -137,6 +202,10 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -163,6 +232,10 @@
         },
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
           "type": "registry:hook"
         }
       ],
@@ -264,6 +337,14 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-current-color-rgb.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -272,7 +353,11 @@
         "class-variance-authority",
         "motion"
       ],
-      "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
+      "registryDependencies": [
+        "utils",
+        "@agents-ui/react-shader-toy",
+        "@agents-ui/agent-audio-visualizer-bar"
+      ]
     },
     {
       "name": "agent-audio-visualizer-aura",
@@ -291,6 +376,14 @@
         {
           "path": "hooks/agents-ui/use-agent-motion.ts",
           "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-agent-visualizer-state.ts",
+          "type": "registry:hook"
+        },
+        {
+          "path": "hooks/agents-ui/use-current-color-rgb.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": [
@@ -299,7 +392,11 @@
         "class-variance-authority",
         "motion"
       ],
-      "registryDependencies": ["utils", "@agents-ui/react-shader-toy"]
+      "registryDependencies": [
+        "utils",
+        "@agents-ui/react-shader-toy",
+        "@agents-ui/agent-audio-visualizer-radial"
+      ]
     },
     {
       "name": "nextjs-api-token-route",
@@ -313,7 +410,7 @@
           "target": "app/api/token/route.ts"
         }
       ],
-      "dependencies": ["livekit-server-sdk", "@livekit/protocol"],
+      "dependencies": ["livekit-server-sdk"],
       "categories": ["agents", "api"]
     },
     {
@@ -400,6 +497,8 @@
       "files": [],
       "registryDependencies": [
         "@agents-ui/agent-disconnect-button",
+        "@agents-ui/agent-call-button",
+        "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-track-toggle",
         "@agents-ui/agent-track-control",
         "@agents-ui/agent-control-bar",

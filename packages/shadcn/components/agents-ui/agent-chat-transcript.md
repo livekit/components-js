@@ -4,7 +4,11 @@ For maintainers and coding agents. This file isn't part of the registry item, so
 installed into users' projects.
 
 `AgentChatTranscript` reads new messages from the agent and other participants aloud to screen
-readers. All of it lives in `useMessageAnnouncement` in `agent-chat-transcript.tsx`.
+readers. The logic lives in the `useMessageAnnouncement` hook, in
+`hooks/agents-ui/use-message-announcement.ts`. The component renders what it returns.
+
+Custom transcripts can use the hook too. They need their own hidden live region, as described in
+"Browser findings", and `aria-live="off"` on the visible list if it has `role="log"`.
 
 ## How it works
 
@@ -60,7 +64,8 @@ These were tested with VoiceOver in Safari and Chrome. Recheck both after changi
 ## Tests
 
 `tests/agent-chat-transcript.test.tsx`, under "new message announcements", covers each case above
-with fake timers. Tests can't check what a screen reader says, so after changing the live region,
-open the `AgentChatTranscript` → `InjectMessages` story with VoiceOver on and add several messages
-in Safari and Chrome. Each agent message should be read about a second after it appears, and your
-own messages should be silent.
+with fake timers. `tests/use-message-announcement.test.ts` covers using the hook on its own. Tests
+can't check what a screen reader says, so after changing the live region, open the
+`AgentChatTranscript` → `InjectMessages` story with VoiceOver on and add several messages in Safari
+and Chrome. Each agent message should be read about a second after it appears, and your own
+messages should be silent.

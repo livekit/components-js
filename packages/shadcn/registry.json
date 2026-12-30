@@ -297,6 +297,10 @@
         {
           "path": "components/agents-ui/agent-chat-transcript.tsx",
           "type": "registry:component"
+        },
+        {
+          "path": "hooks/agents-ui/use-message-announcement.ts",
+          "type": "registry:hook"
         }
       ],
       "dependencies": ["@livekit/components-react@^2.0.0", "streamdown"],

@@ -330,6 +330,10 @@ export interface AgentControlBarControls {
    * @defaultValue true (if data publish permission is granted)
    */
   chat?: boolean;
+}
+
+/** The controls to display with `chatMode="always"`. */
+export interface AgentControlBarAlwaysControls extends AgentControlBarControls {
   /**
    * Whether to show the start call button. Only used with `chatMode="always"`.
    *
@@ -338,21 +342,13 @@ export interface AgentControlBarControls {
   start?: boolean;
 }
 
-export interface AgentControlBarProps extends UseInputControlsProps {
+interface AgentControlBarSharedProps extends UseInputControlsProps {
   /**
    * The visual style of the control bar.
    *
    * @default 'default'
    */
   variant?: Variant;
-  /**
-   * `toggle` has a button that opens and closes the text box, and expects a session that's already
-   * connected. `always` keeps the text box open, before, during, and after a call, and adds a
-   * button that starts the call.
-   *
-   * @default 'toggle'
-   */
-  chatMode?: 'toggle' | 'always';
   /**
    * Sends a typed message, instead of the session's chat. Without it, the text box in
    * `chatMode="always"` is disabled until the session connects. Pass it or leave it out for the
@@ -366,17 +362,32 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   actions?: ReactNode;
   /**
-   * Starts the call, instead of the session's `start`, such as to create a conversation first. Pass
-   * `options` on to the session's `start`.
-   * Return a promise to show the button as busy until it settles, and reject to show an error.
-   * Only used with `chatMode="always"`.
+   * Whether to save user choices.
+   *
+   * @default true
    */
-  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
+  saveUserChoices?: boolean;
   /**
-   * The callback for when a call can't start. A blocked or missing microphone goes to
-   * `onDeviceError` instead. Only used with `chatMode="always"`.
+   * Whether the session is connected. End call is disabled while it isn't.
+   * Defaults to the connection state of the session from `SessionProvider`.
    */
-  onCallError?: (error: unknown) => void;
+  isConnected?: boolean;
+  /** The callback for when the user presses End call. */
+  onDisconnect?: () => void;
+  /** The callback for when a device error occurs. */
+  onDeviceError?: (error: { source: Track.Source; error: Error }) => void;
+}
+
+/** The props for the default `chatMode="toggle"`. */
+export interface AgentControlBarProps extends AgentControlBarSharedProps {
+  /**
+   * `toggle` has a button that opens and closes the text box, and expects a session that's already
+   * connected. `always` keeps the text box open, before, during, and after a call, and adds a
+   * button that starts the call. It takes `AgentControlBarAlwaysProps`.
+   *
+   * @default 'toggle'
+   */
+  chatMode?: 'toggle';
   /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
@@ -392,29 +403,43 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    */
   controls?: AgentControlBarControls;
   /**
-   * Whether to save user choices.
-   *
-   * @default true
-   */
-  saveUserChoices?: boolean;
-  /**
-   * Whether the session is connected. End call is disabled while it isn't.
-   * Defaults to the connection state of the session from `SessionProvider`.
-   */
-  isConnected?: boolean;
-  /**
-   * Whether the chat input interface is open.
+   * Whether the chat input interface is open. Only used with `chatMode="toggle"`.
    *
    * @default false
    */
   isChatOpen?: boolean;
-  /** The callback for when the user presses End call. */
-  onDisconnect?: () => void;
-  /** The callback for when the chat is opened or closed. */
+  /** The callback for when the chat is opened or closed. Only used with `chatMode="toggle"`. */
   onIsChatOpenChange?: (open: boolean) => void;
-  /** The callback for when a device error occurs. */
-  onDeviceError?: (error: { source: Track.Source; error: Error }) => void;
 }
+
+/** The props for `chatMode="always"`. */
+export interface AgentControlBarAlwaysProps extends AgentControlBarSharedProps {
+  /** Keeps the text box open, before, during, and after a call. */
+  chatMode: 'always';
+  /**
+   * Starts the call, instead of the session's `start`, such as to create a conversation first. Pass
+   * `options` on to the session's `start`.
+   * Return a promise to show the button as busy until it settles, and reject to show an error.
+   * Only used with `chatMode="always"`.
+   */
+  onStartCall?: (options: StartCallOptions) => void | Promise<void>;
+  /**
+   * The callback for when a call can't start. A blocked or missing microphone goes to
+   * `onDeviceError` instead. Only used with `chatMode="always"`.
+   */
+  onCallError?: (error: unknown) => void;
+  /** Which controls to display, including the start call button. */
+  controls?: AgentControlBarAlwaysControls;
+}
+
+/** Each mode's props, where passing one that only works in the other mode is a type error. */
+type AgentControlBarModeProps =
+  | (AgentControlBarProps & {
+      onStartCall?: never;
+      onCallError?: never;
+      controls?: { start?: never };
+    })
+  | (AgentControlBarAlwaysProps & { isChatOpen?: never; onIsChatOpenChange?: never });
 
 /**
  * A control bar specifically designed for voice assistant interfaces. Provides controls for
@@ -456,7 +481,7 @@ export function AgentControlBar({
   onIsChatOpenChange,
   className,
   ...props
-}: AgentControlBarProps & ComponentProps<'div'>) {
+}: AgentControlBarModeProps & ComponentProps<'div'>) {
   const session = useSessionContext();
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();

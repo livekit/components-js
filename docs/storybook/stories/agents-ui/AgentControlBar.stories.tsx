@@ -2,7 +2,11 @@ import * as React from 'react';
 import { StoryObj } from '@storybook/react-vite';
 import { AgentSessionProvider } from '../../.storybook/lk-decorators/AgentSessionProvider';
 import { MockCallProvider } from '../../.storybook/lk-decorators/MockCallProvider';
-import { AgentControlBar, AgentControlBarProps } from '@livekit/agents-ui';
+import {
+  AgentControlBar,
+  AgentControlBarAlwaysProps,
+  AgentControlBarProps,
+} from '@livekit/agents-ui';
 
 interface Args {
   variant: 'default' | 'outline' | 'livekit';
@@ -119,7 +123,7 @@ function YourActions() {
   );
 }
 
-const ALWAYS_CHAT_ARGS: Partial<AgentControlBarProps> = {
+const ALWAYS_CHAT_ARGS: AgentControlBarAlwaysProps = {
   chatMode: 'always',
   controls: { microphone: true, camera: true, screenShare: true },
   onSend: () => new Promise((resolve) => setTimeout(resolve, 800)),
@@ -128,7 +132,7 @@ const ALWAYS_CHAT_ARGS: Partial<AgentControlBarProps> = {
 /**
  * The text box stays open before, during, and after a call. Start a call to open the controls row.
  */
-export const AlwaysChat: StoryObj<AgentControlBarProps> = {
+export const AlwaysChat: StoryObj<AgentControlBarAlwaysProps> = {
   decorators: [MockCallProvider],
   args: ALWAYS_CHAT_ARGS,
   render: (args) => <AgentControlBar {...args} className="w-[min(32rem,calc(100vw-2rem))]" />,
@@ -138,13 +142,13 @@ export const AlwaysChat: StoryObj<AgentControlBarProps> = {
  * With your own controls in the controls row, such as a model selector. The dashed box marks where
  * they go, and the row is there before a call too.
  */
-export const AlwaysChatWithActions: StoryObj<AgentControlBarProps> = {
+export const AlwaysChatWithActions: StoryObj<AgentControlBarAlwaysProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
 };
 
 /** The same bar at several widths, on its own and with `actions`. */
-export const AlwaysChatWidths: StoryObj<AgentControlBarProps> = {
+export const AlwaysChatWidths: StoryObj<AgentControlBarAlwaysProps> = {
   ...AlwaysChat,
   args: { ...ALWAYS_CHAT_ARGS, actions: <YourActions /> },
   render: ({ actions, ...args }) => (

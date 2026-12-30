@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { log } from '@livekit/components-core';
-import {
-  Mutex,
-  type TokenSourceConfigurable,
-  type TokenSourceFixed,
-  type TokenSourceFetchOptions,
+import type {
+  TokenSourceConfigurable,
+  TokenSourceFixed,
+  TokenSourceFetchOptions,
 } from 'livekit-client';
 
+import { ReadWriteLock } from '../a2a-transport/utils';
 import {
   type AgentThread,
   type ThreadClientPage,
@@ -17,13 +17,14 @@ import { TokenFetchTimeoutError, useThreadTokenSourceFetch } from './useThreadTo
 import { useThreadClient } from './useThreadClient';
 
 /**
- * Held while the list loads a page, so page loads run one at a time, in the order they started. A
- * thread's send takes it too while it creates a thread, so a refresh that starts just before then
- * waits, and sees the new thread instead of a snapshot from before it existed.
+ * Orders page loads against sends. Page loads take the shared (read) side, so they run in parallel; a
+ * thread's send takes the exclusive (write) side while it creates a thread. So a refresh that starts
+ * while a send is creating a thread waits for it, and sees the new thread instead of a snapshot from
+ * before it existed; and a send waits for the page loads already in flight.
  *
  * @internal
  */
-export const threadOperationLock = new Mutex();
+export const threadOperationLock = new ReadWriteLock();
 
 /** @beta */
 export enum ThreadListErrorReason {
@@ -280,33 +281,33 @@ export function useThreadList(
   const latestRef = React.useRef({ scopeOption, pageSize });
   latestRef.current = { scopeOption, pageSize };
 
+  // Fetch a page, holding the read side of the thread operation lock (see `threadOperationLock`) for
+  // the request. The client is set up first, outside the lock, so a slow token fetch doesn't hold up
+  // a send.
   const fetchPage = React.useCallback(
-    ({ cursor, signal }: { cursor?: string; signal?: AbortSignal } = {}) => {
+    async ({ cursor, signal }: { cursor?: string; signal: AbortSignal }) => {
       const { scopeOption, pageSize } = latestRef.current;
-      return getClient().then((client) => {
-        // Getting the client can wait for a token fetch: don't send a request that was superseded
-        // (or unmounted) meanwhile.
-        signal?.throwIfAborted();
-        return client.list({ scope: scopeOption, pageToken: cursor, limit: pageSize }, { signal });
-      });
+      const client = await getClient();
+      // Getting the client can wait for a token fetch: don't send a request that was superseded (or
+      // unmounted) meanwhile.
+      signal.throwIfAborted();
+      const unlock = await threadOperationLock.lockRead();
+      try {
+        signal.throwIfAborted();
+        return await client.list(
+          { scope: scopeOption, pageToken: cursor, limit: pageSize },
+          { signal },
+        );
+      } finally {
+        unlock();
+      }
     },
     [getClient],
   );
 
-  // Fetch a page while holding the thread operation lock (see `threadOperationLock`), until the request
-  // settles.
-  const fetchPageInOrder = React.useCallback(
-    async ({ cursor, signal }: { cursor?: string; signal: AbortSignal }) => {
-      const unlock = await threadOperationLock.lock();
-      if (signal.aborted) {
-        // Superseded while waiting for the lock: skip the request.
-        unlock();
-        throw signal.reason;
-      }
-      return fetchPage({ cursor, signal }).finally(unlock);
-    },
-    [fetchPage],
-  );
+  // The in-flight first-page load's controller. Aborted when the query changes, the list unmounts, or a
+  // refresh replaces the list.
+  const firstPageControllerRef = React.useRef<AbortController | null>(null);
 
   // Which query the list is showing: bumped each time it reloads for a new query (below), so a result
   // fetched for an earlier query can tell it no longer applies.
@@ -317,17 +318,22 @@ export function useThreadList(
   React.useEffect(() => {
     queryGenerationRef.current += 1;
     const controller = new AbortController();
+    firstPageControllerRef.current = controller;
     setState({ status: 'loading', threads: [], nextPageToken: null, error: null });
     void (async () => {
       let page: ThreadClientPage<AgentThread>;
       try {
-        page = await fetchPageInOrder({ signal: controller.signal });
+        page = await fetchPage({ signal: controller.signal });
       } catch (err) {
         if (controller.signal.aborted) {
           return;
         }
         setState({ status: 'error', threads: [], nextPageToken: null, error: pageLoadError(err) });
         return;
+      } finally {
+        if (firstPageControllerRef.current === controller) {
+          firstPageControllerRef.current = null;
+        }
       }
       if (controller.signal.aborted) {
         return;
@@ -343,7 +349,7 @@ export function useThreadList(
     // Re-run on the query identity: the token fetch (`tokenSourceFetch`, which changes with the source or
     // a fetch-option leaf) and the list's own options. Call `refresh()` to pick up a changed credential
     // without remounting.
-  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, fetchPageInOrder, setState]);
+  }, [tokenSourceFetch, scopeOption, pageSize, publicApiUrl, fetchPage, setState]);
 
   // The in-flight `loadMore` request's controller, or null when there is none. Aborted when a refresh
   // replaces the list, the query changes, or the list unmounts.
@@ -370,7 +376,7 @@ export function useThreadList(
     setState({ ...current, status: 'loading-more', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ cursor, signal: controller.signal });
+      page = await fetchPage({ cursor, signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -393,7 +399,7 @@ export function useThreadList(
       nextPageToken: page.nextPageToken,
       error: null,
     });
-  }, [fetchPageInOrder, setState]);
+  }, [fetchPage, setState]);
 
   // The in-flight `refresh` request's controller, or null when there is none. Aborted when another
   // refresh replaces it, the query changes, or the list unmounts.
@@ -405,7 +411,9 @@ export function useThreadList(
 
   const refresh = React.useCallback(async (): Promise<void> => {
     const previous = stateRef.current;
-    // The refresh replaces the list, so a previous refresh or a loadMore still in flight is moot.
+    // The refresh replaces the list, so a first-page load, a previous refresh or a loadMore still in
+    // flight is moot. (Page loads run in parallel, so one left running could land after this one.)
+    firstPageControllerRef.current?.abort();
     refreshControllerRef.current?.abort();
     loadMoreControllerRef.current?.abort();
     const controller = new AbortController();
@@ -414,7 +422,7 @@ export function useThreadList(
     setState({ ...previous, status: 'refreshing', error: null });
     let page: ThreadClientPage<AgentThread>;
     try {
-      page = await fetchPageInOrder({ signal: controller.signal });
+      page = await fetchPage({ signal: controller.signal });
     } catch (err) {
       if (controller.signal.aborted) {
         return;
@@ -436,7 +444,7 @@ export function useThreadList(
       nextPageToken: page.nextPageToken,
       error: null,
     });
-  }, [fetchPageInOrder, setState]);
+  }, [fetchPage, setState]);
 
   // The controllers of `optimisticPrepend`'s in-flight detail fetches. Aborted when the query changes
   // (the details are for the query being left) or the list unmounts.
@@ -474,8 +482,8 @@ export function useThreadList(
       // started is. Not with `client.get`: a list token names no thread ids, and the API only returns
       // a single thread to a token that names it. Independent of the paging controller, and keyed off
       // the latest state (via stateRef), so a concurrent refresh/loadMore can't lose it.
-      // Outside the thread operation lock: it's usually called while the send that started the thread
-      // still holds the lock, and it only fills in a row, so it doesn't need to be ordered.
+      // Like any page load, it takes the read side of the thread operation lock, so it waits for the
+      // send that started the thread to release the write side.
       const controller = new AbortController();
       prependControllersRef.current.add(controller);
       void fetchPage({ signal: controller.signal })

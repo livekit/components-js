@@ -253,7 +253,7 @@ describe('useThreadList', () => {
     requests.length = 0;
 
     // Stand in for a send that is creating a thread.
-    const unlock = await threadOperationLock.lock();
+    const unlock = await threadOperationLock.lockWrite();
     let refreshed = false;
     act(() => {
       void result.current.refresh().then(() => (refreshed = true));
@@ -270,6 +270,63 @@ describe('useThreadList', () => {
     await waitFor(() => expect(refreshed).toBe(true));
     expect(requests).toHaveLength(1);
     expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['tnew', 't1']);
+  });
+
+  test('page loads share the thread operation lock, so they run alongside each other', async () => {
+    const requests = mockThreadsApi(2);
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, { pageSize: 2 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    requests.length = 0;
+
+    // Stand in for another page load in flight: a refresh doesn't wait for it.
+    const unlock = await threadOperationLock.lockRead();
+    try {
+      await act(() => result.current.refresh());
+      expect(requests).toHaveLength(1);
+    } finally {
+      unlock();
+    }
+  });
+
+  test('a refresh during the first load replaces it, even when the first load finishes last', async () => {
+    // The first request (the first page load) waits to be released; later ones answer at once.
+    let releaseFirst = () => {};
+    const firstReleased = new Promise<void>((resolve) => (releaseFirst = resolve));
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1;
+        const threadId = calls === 1 ? 'stale' : 'fresh';
+        if (calls === 1) {
+          await firstReleased;
+        }
+        return new Response(
+          JSON.stringify({
+            items: [{ threadId, scope: 'user-1' }],
+            pageInfo: { nextCursor: '', hasMore: false },
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+    const source = identitySource('user-1');
+    const { result } = renderHook(() => useThreadList(source, {}));
+    await waitFor(() => expect(calls).toBe(1));
+
+    // Refresh while the first load is still in flight.
+    await act(() => result.current.refresh());
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['fresh']);
+
+    // The first load finishing afterwards doesn't overwrite the refreshed list.
+    const SETTLE_MS = 20;
+    await act(async () => {
+      releaseFirst();
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    });
+    expect(result.current).toMatchObject({ status: 'ready', error: null });
+    expect(result.current.threads.map((t) => t.threadId)).toStrictEqual(['fresh']);
   });
 
   test('an explicit scope overrides the token identity', async () => {

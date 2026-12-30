@@ -44,6 +44,7 @@ vi.mock('@/components/agents-ui/agent-track-toggle', () => ({
   AgentTrackToggle: ({ source, ...props }: any) => (
     <button data-testid="track-toggle" data-source={source} {...props} />
   ),
+  activeToggleStyles: [],
   agentTrackToggleVariants: (args: any) => args?.className ?? '',
 }));
 
@@ -120,6 +121,29 @@ describe('AgentControlBar', () => {
     expect(screen.getByTestId('toggle')).toBeInTheDocument();
     expect(screen.getByTestId('disconnect-button')).toBeInTheDocument();
   });
+
+  // `livekit` adds its round shape to `default`
+  it.each([
+    ['default', 'default'],
+    ['outline', 'outline'],
+    ['livekit', 'default'],
+  ] as const)('with the %s variant, device buttons are %s', (variant, expected) => {
+    render(<AgentControlBar isConnected variant={variant} />);
+
+    for (const control of screen.getAllByTestId('track-control')) {
+      expect(control).toHaveAttribute('variant', expected);
+    }
+    expect(screen.getByTestId('track-toggle')).toHaveAttribute('variant', expected);
+  });
+
+  it.each(['default', 'outline', 'livekit'] as const)(
+    'with the %s variant, the End call button keeps its solid red',
+    (variant) => {
+      render(<AgentControlBar isConnected variant={variant} />);
+
+      expect(screen.getByTestId('disconnect-button').className).not.toMatch(/bg-|destructive/);
+    },
+  );
 
   it('applies html attributes (id, class, style, aria)', () => {
     render(

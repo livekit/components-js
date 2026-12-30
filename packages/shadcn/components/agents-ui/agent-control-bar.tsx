@@ -17,6 +17,7 @@ import { AgentDisconnectButton } from '@/components/agents-ui/agent-disconnect-b
 import { AgentTrackControl } from '@/components/agents-ui/agent-track-control';
 import {
   AgentTrackToggle,
+  activeToggleStyles,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
 import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
@@ -24,28 +25,8 @@ import {
   useInputControls,
   usePublishPermissions,
   type UseInputControlsProps,
+  type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
-
-const LK_TOGGLE_VARIANT_1 = [
-  'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
-  'data-[state=off]:[&_~_button]:bg-accent data-[state=off]:[&_~_button]:hover:bg-foreground/10',
-  'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
-  'data-[state=off]:[&_~_button]:border-border data-[state=off]:[&_~_button]:hover:border-foreground/12',
-  'data-[state=off]:text-destructive data-[state=off]:hover:text-destructive data-[state=off]:focus:text-destructive',
-  'data-[state=off]:focus-visible:ring-foreground/12 data-[state=off]:focus-visible:border-ring',
-  'dark:data-[state=off]:[&_~_button]:bg-accent dark:data-[state=off]:[&_~_button]:hover:bg-foreground/10',
-];
-
-const LK_TOGGLE_VARIANT_2 = [
-  'data-[state=off]:bg-accent data-[state=off]:hover:bg-foreground/10',
-  'data-[state=off]:border-border data-[state=off]:hover:border-foreground/12',
-  'data-[state=off]:focus-visible:border-ring data-[state=off]:focus-visible:ring-foreground/12',
-  'data-[state=off]:text-foreground data-[state=off]:hover:text-foreground data-[state=off]:focus:text-foreground',
-  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
-  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
-  'data-[state=on]:focus-visible:border-blue-700/50',
-  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
-];
 
 const MOTION_PROPS: MotionProps = {
   variants: {
@@ -97,6 +78,89 @@ function AgentChatInput({ chatOpen, onSend, className }: AgentChatInputProps) {
   );
 }
 
+type Variant = 'default' | 'outline' | 'livekit';
+
+interface DeviceControlsProps {
+  variant: Variant;
+  inputControls: UseInputControlsReturn;
+  visible: Pick<AgentControlBarControls, 'microphone' | 'camera' | 'screenShare'>;
+}
+
+/** The microphone, camera, and screen share buttons. */
+function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps) {
+  const {
+    microphoneTrack,
+    cameraToggle,
+    microphoneToggle,
+    screenShareToggle,
+    handleAudioDeviceChange,
+    handleVideoDeviceChange,
+    handleMicrophoneDeviceSelectError,
+    handleCameraDeviceSelectError,
+    microphoneError,
+    cameraError,
+  } = inputControls;
+  const toggleVariant = variant === 'outline' ? 'outline' : 'default';
+
+  return (
+    <>
+      {/* Toggle Microphone */}
+      {visible.microphone && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="audioinput"
+          aria-label="Toggle microphone"
+          source={Track.Source.Microphone}
+          pressed={microphoneToggle.enabled}
+          pending={microphoneToggle.pending}
+          audioTrack={microphoneTrack}
+          onPressedChange={microphoneToggle.toggle}
+          onActiveDeviceChange={handleAudioDeviceChange}
+          onMediaDeviceError={handleMicrophoneDeviceSelectError}
+          error={microphoneError}
+          className={cn(
+            variant === 'livekit' &&
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+          )}
+        />
+      )}
+
+      {/* Toggle Camera */}
+      {visible.camera && (
+        <AgentTrackControl
+          variant={toggleVariant}
+          kind="videoinput"
+          aria-label="Toggle camera"
+          source={Track.Source.Camera}
+          pressed={cameraToggle.enabled}
+          pending={cameraToggle.pending}
+          onPressedChange={cameraToggle.toggle}
+          onMediaDeviceError={handleCameraDeviceSelectError}
+          error={cameraError}
+          onActiveDeviceChange={handleVideoDeviceChange}
+          className={cn(
+            variant === 'livekit' &&
+              'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
+          )}
+        />
+      )}
+
+      {/* Toggle Screen Share */}
+      {visible.screenShare && (
+        <AgentTrackToggle
+          variant={toggleVariant}
+          aria-label="Toggle screen share"
+          source={Track.Source.ScreenShare}
+          pressed={screenShareToggle.enabled}
+          pending={screenShareToggle.pending}
+          onPressedChange={screenShareToggle.toggle}
+          className={cn(variant === 'livekit' && 'rounded-full')}
+        />
+      )}
+    </>
+  );
+}
+
 /** Configuration for which controls to display in the AgentControlBar. */
 export interface AgentControlBarControls {
   /**
@@ -137,7 +201,7 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    *
    * @default 'default'
    */
-  variant?: 'default' | 'outline' | 'livekit';
+  variant?: Variant;
   /**
    * This takes an object with the following keys: `leave`, `microphone`, `screenShare`, `camera`,
    * `chat`. Each key maps to a boolean value that determines whether the control is displayed.
@@ -217,18 +281,7 @@ export function AgentControlBar({
   const isConnected = isConnectedProp ?? session.isConnected;
   const publishPermissions = usePublishPermissions();
   const [isChatOpenUncontrolled, setIsChatOpenUncontrolled] = useState(isChatOpen);
-  const {
-    microphoneTrack,
-    cameraToggle,
-    microphoneToggle,
-    screenShareToggle,
-    handleAudioDeviceChange,
-    handleVideoDeviceChange,
-    handleMicrophoneDeviceSelectError,
-    handleCameraDeviceSelectError,
-    microphoneError,
-    cameraError,
-  } = useInputControls({ onDeviceError, saveUserChoices });
+  const inputControls = useInputControls({ onDeviceError, saveUserChoices });
 
   const handleSendMessage = async (message: string) => {
     await send(message);
@@ -274,68 +327,15 @@ export function AgentControlBar({
 
       <div className="flex gap-1">
         <div className="flex grow gap-1">
-          {/* Toggle Microphone */}
-          {visibleControls.microphone && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="audioinput"
-              aria-label="Toggle microphone"
-              source={Track.Source.Microphone}
-              pressed={microphoneToggle.enabled}
-              pending={microphoneToggle.pending}
-              audioTrack={microphoneTrack}
-              onPressedChange={microphoneToggle.toggle}
-              onActiveDeviceChange={handleAudioDeviceChange}
-              onMediaDeviceError={handleMicrophoneDeviceSelectError}
-              error={microphoneError}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Camera */}
-          {visibleControls.camera && (
-            <AgentTrackControl
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              kind="videoinput"
-              aria-label="Toggle camera"
-              source={Track.Source.Camera}
-              pressed={cameraToggle.enabled}
-              pending={cameraToggle.pending}
-              onPressedChange={cameraToggle.toggle}
-              onMediaDeviceError={handleCameraDeviceSelectError}
-              error={cameraError}
-              onActiveDeviceChange={handleVideoDeviceChange}
-              className={cn(
-                variant === 'livekit' && [
-                  LK_TOGGLE_VARIANT_1,
-                  'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
-                ],
-              )}
-            />
-          )}
-
-          {/* Toggle Screen Share */}
-          {visibleControls.screenShare && (
-            <AgentTrackToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
-              aria-label="Toggle screen share"
-              source={Track.Source.ScreenShare}
-              pressed={screenShareToggle.enabled}
-              pending={screenShareToggle.pending}
-              onPressedChange={screenShareToggle.toggle}
-              className={cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full'])}
-            />
-          )}
+          <DeviceControls
+            variant={variant}
+            inputControls={inputControls}
+            visible={visibleControls}
+          />
 
           {/* Toggle Transcript */}
           {visibleControls.chat && (
             <AgentIconToggle
-              variant={variant === 'outline' ? 'outline' : 'default'}
               pressed={isChatOpen || isChatOpenUncontrolled}
               icon={<MessageSquareTextIcon />}
               aria-label="Toggle transcript"
@@ -345,7 +345,7 @@ export function AgentControlBar({
               }}
               className={agentTrackToggleVariants({
                 variant: variant === 'outline' ? 'outline' : 'default',
-                className: cn(variant === 'livekit' && [LK_TOGGLE_VARIANT_2, 'rounded-full']),
+                className: cn(activeToggleStyles, variant === 'livekit' && 'rounded-full'),
               })}
             />
           )}
@@ -357,11 +357,15 @@ export function AgentControlBar({
             onClick={onDisconnect}
             disabled={!isConnected}
             className={cn(
-              variant === 'livekit' &&
-                'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
+              variant === 'livekit' && 'rounded-full font-mono text-xs font-bold tracking-wider',
             )}
           >
-            <span className="sr-only @sm/agent-control-bar:not-sr-only uppercase">
+            <span
+              className={cn(
+                'sr-only @sm/agent-control-bar:not-sr-only',
+                variant === 'livekit' && 'uppercase',
+              )}
+            >
               End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
             </span>
           </AgentDisconnectButton>

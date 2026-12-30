@@ -92,6 +92,9 @@ export interface UseMessageAnnouncementOptions {
   /**
    * What screen readers hear for someone else's new message. Gets the text and the message.
    * Defaults to who sent it, then the text.
+   *
+   * Not called when a message continues after a pause, since its sender was already named. To
+   * change the text itself, such as to remove tags, do it before passing `messages`.
    */
   messageAnnouncement?: (text: string, message: ReceivedMessage) => string;
 }
@@ -106,6 +109,8 @@ export interface MessageAnnouncement {
  * Announces others' messages once each stops changing. A continued message announces only what's
  * new; a rewritten one, all of it. Skips transcripts of audio and history: what's on screen at
  * mount, messages that arrive together, and messages placed before known ones.
+ *
+ * Pass `messages` oldest first. A new message placed before a known one counts as history.
  *
  * Returns the announcements to render in a visually hidden live region, one node each. Keep the
  * region mounted while it's empty, and set `aria-live="off"` on a visible `role="log"` list so

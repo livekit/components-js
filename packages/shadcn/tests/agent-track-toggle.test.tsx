@@ -49,6 +49,31 @@ describe('AgentTrackToggle', () => {
     });
   });
 
+  describe('Colors', () => {
+    it.each(['microphone', 'camera'] as const)('makes the %s red while off', (source) => {
+      render(<AgentTrackToggle source={source} />);
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('data-[state=off]:text-destructive');
+      expect(button.className).not.toContain('blue');
+    });
+
+    it('makes screen share blue while on, and never red', () => {
+      render(<AgentTrackToggle source="screen_share" />);
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('data-[state=on]:text-blue-700');
+      expect(button.className).not.toContain('data-[state=off]:text-destructive');
+    });
+
+    it('keeps the same screen share icon on and off', () => {
+      const { container, rerender } = render(
+        <AgentTrackToggle source="screen_share" pressed={false} />,
+      );
+      const off = container.querySelector('svg')!.outerHTML;
+      rerender(<AgentTrackToggle source="screen_share" pressed />);
+      expect(container.querySelector('svg')!.outerHTML).toBe(off);
+    });
+  });
+
   describe('Pending State', () => {
     it('shows loading icon when pending is true', () => {
       render(<AgentTrackToggle source="microphone" pending={true} />);

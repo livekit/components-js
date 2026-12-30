@@ -239,7 +239,7 @@ describe('AgentControlBar with chatMode="always"', () => {
     ['always', 'outline'],
     ['always', 'livekit'],
   ] as const)(
-    'in %s mode, a device that is off has no red with the %s variant',
+    'in %s mode, a device that is off is pale red and End call is solid red with the %s variant',
     (chatMode, variant) => {
       connectionState = ConnectionState.Connected;
       render(
@@ -247,8 +247,9 @@ describe('AgentControlBar with chatMode="always"', () => {
       );
 
       const microphone = queryMicrophone()!;
-      expect(microphone.className).not.toContain('text-destructive');
-      expect(microphone.parentElement!.className).not.toContain('destructive');
+      expect(microphone).toHaveClass('data-[state=off]:bg-destructive/10');
+      expect(queryEnd()).toHaveClass('bg-destructive');
+      expect(queryEnd()).not.toHaveClass('text-destructive');
     },
   );
 

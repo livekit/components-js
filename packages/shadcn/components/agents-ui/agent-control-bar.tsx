@@ -18,6 +18,7 @@ import { AgentDisconnectButton } from '@/components/agents-ui/agent-disconnect-b
 import { AgentTrackControl } from '@/components/agents-ui/agent-track-control';
 import {
   AgentTrackToggle,
+  activeToggleStyles,
   agentTrackToggleVariants,
 } from '@/components/agents-ui/agent-track-toggle';
 import { AgentIconToggle } from '@/components/agents-ui/agent-icon-toggle';
@@ -28,29 +29,6 @@ import {
   type UseInputControlsReturn,
 } from '@/hooks/agents-ui/use-agent-control-bar';
 import { type StartCallOptions } from '@/hooks/agents-ui/use-agent-call-button';
-
-// On is blue
-const ACTIVE_BUTTON = [
-  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
-  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
-  'data-[state=on]:focus-visible:border-blue-700/50',
-  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
-  'dark:data-[state=on]:hover:bg-blue-500/30',
-];
-
-// The same blue for a device button, its microphone bars, and its menu
-const ACTIVE_CONTROL = [
-  '[&_[data-state=on]]:bg-blue-500/20 [&_[data-state=on]:hover]:bg-blue-500/30',
-  '[&_[data-state=on]]:border-blue-700/10 [&_[data-state=on]]:text-blue-700 [&_[data-state=on]:hover]:text-blue-700',
-  '[&_[data-state=on]:focus-visible]:border-blue-700/50 [&_[data-state=on]:focus-visible]:ring-blue-700/30',
-  'dark:[&_[data-state=on]]:text-blue-300 dark:[&_[data-state=on]:hover]:text-blue-300',
-  '[&_[data-state=on]_.audiovisualizer>*]:bg-blue-700 dark:[&_[data-state=on]_.audiovisualizer>*]:bg-blue-300',
-  '[&_[data-state=on]~button]:bg-blue-500/20 [&_[data-state=on]~button:hover]:bg-blue-500/30',
-  'dark:[&_[data-state=on]~button]:bg-blue-500/20 dark:[&_[data-state=on]~button:hover]:bg-blue-500/30',
-  '[&_[data-state=on]~button]:border-blue-700/10',
-  '[&_[data-state=on]~button_svg]:text-blue-700 dark:[&_[data-state=on]~button_svg]:text-blue-300',
-  '[&_[data-state=on]~button:focus-visible]:border-blue-700/50 [&_[data-state=on]~button:focus-visible]:ring-blue-700/30',
-];
 
 // Gives the call and send buttons the same border as the `outline` device buttons
 const OUTLINE_BUTTON =
@@ -155,7 +133,6 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           onMediaDeviceError={handleMicrophoneDeviceSelectError}
           error={microphoneError}
           className={cn(
-            ACTIVE_CONTROL,
             variant === 'livekit' &&
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
           )}
@@ -176,7 +153,6 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           error={cameraError}
           onActiveDeviceChange={handleVideoDeviceChange}
           className={cn(
-            ACTIVE_CONTROL,
             variant === 'livekit' &&
               'rounded-full [&_button:first-of-type]:rounded-l-full [&_button:last-of-type]:rounded-r-full',
           )}
@@ -192,7 +168,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
           pressed={screenShareToggle.enabled}
           pending={screenShareToggle.pending}
           onPressedChange={screenShareToggle.toggle}
-          className={cn(ACTIVE_BUTTON, variant === 'livekit' && 'rounded-full')}
+          className={cn(variant === 'livekit' && 'rounded-full')}
         />
       )}
     </>
@@ -222,7 +198,7 @@ function BeforeCallControls({
   onChoicesChange,
 }: BeforeCallControlsProps) {
   const toggleVariant = variant === 'outline' ? 'outline' : 'default';
-  const className = cn(ACTIVE_BUTTON, variant === 'livekit' && 'rounded-full');
+  const className = cn(variant === 'livekit' && 'rounded-full');
 
   return (
     <>
@@ -658,12 +634,9 @@ export function AgentControlBar({
       onClick={onDisconnect}
       disabled={!isConnected}
       className={cn(
-        (isAlwaysChat || isLivekit) &&
-          'bg-destructive/10 dark:bg-destructive/10 text-destructive hover:bg-destructive/20 dark:hover:bg-destructive/20 focus:bg-destructive/20',
         // As wide as the send button while its text is hidden
         isAlwaysChat && 'has-[>svg]:px-2.5',
-        isLivekit &&
-          'focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/4 rounded-full font-mono text-xs font-bold tracking-wider',
+        isLivekit && 'rounded-full font-mono text-xs font-bold tracking-wider',
       )}
     >
       <span
@@ -753,7 +726,7 @@ export function AgentControlBar({
                   }}
                   className={agentTrackToggleVariants({
                     variant: variant === 'outline' ? 'outline' : 'default',
-                    className: cn(ACTIVE_BUTTON, variant === 'livekit' && 'rounded-full'),
+                    className: cn(activeToggleStyles, variant === 'livekit' && 'rounded-full'),
                   })}
                 />
               )}

@@ -1,14 +1,7 @@
 import { Fragment, type ComponentProps, useMemo, useState } from 'react';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { Track } from 'livekit-client';
-import {
-  MicIcon,
-  MicOffIcon,
-  MonitorUpIcon,
-  MonitorOffIcon,
-  VideoIcon,
-  VideoOffIcon,
-} from 'lucide-react';
+import { MicIcon, MicOffIcon, MonitorUpIcon, VideoIcon, VideoOffIcon } from 'lucide-react';
 import { AgentIconToggle, describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +32,23 @@ export const agentTrackToggleVariants = cva(['size-9'], {
   },
 });
 
+/** Blue while on, for buttons that show or share something extra, such as screen share and chat. */
+export const activeToggleStyles = [
+  'data-[state=on]:bg-blue-500/20 data-[state=on]:hover:bg-blue-500/30',
+  'data-[state=on]:border-blue-700/10 data-[state=on]:text-blue-700 data-[state=on]:ring-blue-700/30',
+  'data-[state=on]:focus-visible:border-blue-700/50',
+  'dark:data-[state=on]:bg-blue-500/20 dark:data-[state=on]:text-blue-300',
+  'dark:data-[state=on]:hover:bg-blue-500/30',
+];
+
+// Pale red while off, so it's clear that the agent can't hear or see you
+const DEVICE_STYLES = [
+  'data-[state=off]:bg-destructive/10 data-[state=off]:hover:bg-destructive/15',
+  'data-[state=off]:border-destructive/20',
+  'data-[state=off]:text-destructive data-[state=off]:hover:text-destructive',
+  'data-[state=off]:focus-visible:border-destructive data-[state=off]:focus-visible:ring-destructive/30',
+];
+
 function getSourceIcon(source: Track.Source, enabled: boolean) {
   switch (source) {
     case Track.Source.Microphone:
@@ -46,7 +56,7 @@ function getSourceIcon(source: Track.Source, enabled: boolean) {
     case Track.Source.Camera:
       return enabled ? VideoIcon : VideoOffIcon;
     case Track.Source.ScreenShare:
-      return enabled ? MonitorUpIcon : MonitorOffIcon;
+      return MonitorUpIcon;
     default:
       return Fragment;
   }
@@ -159,8 +169,9 @@ export function AgentTrackToggle({
         agentTrackToggleVariants({
           size,
           variant: variant ?? 'default',
-          className,
         }),
+        source === Track.Source.ScreenShare ? activeToggleStyles : DEVICE_STYLES,
+        className,
       )}
       {...props}
     />

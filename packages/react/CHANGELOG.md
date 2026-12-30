@@ -1,5 +1,14 @@
 # @livekit/components-react
 
+## 2.9.27
+
+### Patch Changes
+
+- Give icon-only controls an accessible name. In the `minimal` variation, `ControlBar` keeps each button label as visually hidden text, so screen readers still announce the unread-message count on the chat toggle. `VoiceAssistantControlBar` names its microphone toggle, and the `MediaDeviceMenu` trigger gets a default `aria-label` when it has no content. - [#1526](https://github.com/livekit/components-js/pull/1526) ([@caleb-copeland](https://github.com/caleb-copeland))
+- Refresh `useIsMuted` when a participant is replaced by another instance with the same identity. - [#1552](https://github.com/livekit/components-js/pull/1552) ([@narince](https://github.com/narince))
+- Surface text and chat stream lifecycle, and stop uncaught `DataStreamError`s. `TextStreamData` (`useTextStream`/`useTranscriptions`) and `ReceivedChatMessage` (`useChat`) now each carry a `status` (`TextStreamStatus` and `ReceivedMessageStatus` respectively: `Streaming`/`Complete`/`Failed`), with the error exposed on failed entries. - [#1508](https://github.com/livekit/components-js/pull/1508) ([@1egoman](https://github.com/1egoman))
+- Updated dependencies: @livekit/components-core@0.13.0
+
 ## 2.9.26
 
 ### Patch Changes

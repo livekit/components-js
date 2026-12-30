@@ -21,39 +21,27 @@ import { cn } from '@/lib/utils';
 
 const selectVariants = cva(
   [
-    'rounded-l-none shadow-none pl-2 ',
-    'text-foreground hover:text-muted-foreground',
-    'peer-data-[state=on]/track:bg-muted peer-data-[state=on]/track:hover:bg-foreground/10',
-    'peer-data-[state=off]/track:text-destructive',
+    'rounded-l-none pl-2 shadow-none',
+    // The menu's arrow is as dark as the toggle's icon
+    "[&_svg]:opacity-100 [&_svg:not([class*='text-'])]:text-foreground",
+    'peer-data-[state=off]/track:bg-destructive/10 peer-data-[state=off]/track:hover:bg-destructive/15',
+    'dark:peer-data-[state=off]/track:bg-destructive/10 dark:peer-data-[state=off]/track:hover:bg-destructive/15',
+    'peer-data-[state=off]/track:border-destructive/20 peer-data-[state=off]/track:[&_svg]:text-destructive!',
     'peer-data-[state=off]/track:focus-visible:border-destructive peer-data-[state=off]/track:focus-visible:ring-destructive/30',
-    '[&_svg]:opacity-100',
   ],
   {
     variants: {
       variant: {
         default: [
           'border-none',
-          'peer-data-[state=off]/track:bg-destructive/10',
-          'peer-data-[state=off]/track:hover:bg-destructive/15',
-          'peer-data-[state=off]/track:[&_svg]:text-destructive!',
-
-          'dark:peer-data-[state=on]/track:bg-accent',
-          'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
-          'dark:peer-data-[state=off]/track:bg-destructive/10',
-          'dark:peer-data-[state=off]/track:hover:bg-destructive/15',
+          'bg-secondary hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+          'dark:bg-secondary dark:hover:bg-[color-mix(in_oklab,var(--foreground)_10%,var(--secondary))]',
+          // The line between the toggle and the select, which the border draws for `outline`
+          'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
         ],
         outline: [
           'border border-l-0',
-          'peer-data-[state=off]/track:border-destructive/20',
-          'peer-data-[state=off]/track:bg-destructive/10',
-          'peer-data-[state=off]/track:hover:bg-destructive/15',
-          'peer-data-[state=off]/track:[&_svg]:text-destructive!',
-          'peer-data-[state=on]/track:hover:border-foreground/12',
-
-          'dark:peer-data-[state=off]/track:bg-destructive/10',
-          'dark:peer-data-[state=off]/track:hover:bg-destructive/15',
-          'dark:peer-data-[state=on]/track:bg-accent',
-          'dark:peer-data-[state=on]/track:hover:bg-foreground/10',
+          'bg-transparent hover:bg-foreground/10 dark:bg-transparent dark:hover:bg-foreground/10',
         ],
       },
       size: {
@@ -323,7 +311,7 @@ export function AgentTrackControl({
           error ?? (noDevices ? new DOMException('No device found', 'NotFoundError') : undefined)
         }
         className={cn(
-          'peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:border-r-0 has-[~_button]:pr-2 has-[~_button]:pl-3',
+          'peer/track group/track focus:z-10 has-[.audiovisualizer]:w-auto has-[.audiovisualizer]:px-3 has-[~_button]:rounded-r-none has-[~_button]:pr-2 has-[~_button]:pl-3',
           noDevices && 'opacity-50',
         )}
       >
@@ -335,13 +323,7 @@ export function AgentTrackControl({
             audioTrack={resolvedPressed ? audioTrack : undefined}
             className="audiovisualizer flex h-6 w-auto items-center justify-center gap-0.5"
           >
-            <span
-              className={cn([
-                'h-full min-h-0.5 w-0.5 origin-center',
-                'group-data-[state=on]/track:bg-foreground group-data-[state=off]/track:bg-destructive',
-                'data-lk-muted:bg-muted',
-              ])}
-            />
+            <span className="bg-foreground group-data-[state=off]/track:bg-destructive data-lk-muted:bg-muted h-full min-h-0.5 w-0.5 origin-center" />
           </AgentAudioVisualizerBar>
         )}
       </AgentTrackToggle>
@@ -354,11 +336,7 @@ export function AgentTrackControl({
           activeDeviceId={activeDeviceId}
           onOpen={handleOpenChange}
           onActiveDeviceChange={handleActiveDeviceChange}
-          className={cn([
-            'relative',
-            'before:bg-border before:absolute before:inset-y-0 before:left-0 before:my-2.5 before:w-px has-[~_button]:before:content-[""]',
-            !resolvedPressed && 'before:bg-destructive/20',
-          ])}
+          className="relative"
         />
       )}
     </div>

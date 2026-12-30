@@ -5,6 +5,7 @@ import { useAgent, useSession } from '@livekit/components-react';
 import { type TokenSourceConfigurable, type TokenSourceFixed } from 'livekit-client';
 
 import { type AgentControlBarControls } from '@/components/agents-ui/agent-control-bar';
+import { describeMediaError } from '@/components/agents-ui/agent-icon-toggle';
 import { AgentSessionProvider } from '@/components/agents-ui/agent-session-provider';
 import type { AudioVisualizerConfig } from '@/components/agents-ui/blocks/agent-session-view-01/components/agent-session-block';
 import { PopupView } from './popup-view';
@@ -21,6 +22,30 @@ const DEFAULT_CONTROLS: AgentControlBarControls = {
 export interface AgentPopupError {
   title: string;
   description: string;
+}
+
+const DEVICE_ERROR_NAMES = [
+  'NotAllowedError',
+  'NotFoundError',
+  'NotReadableError',
+  'OverconstrainedError',
+];
+
+const RETRY_HINT = 'Close this, then open it again to retry.';
+
+/** Says what to do about a failed start. The raw error can be technical, so it stays in the console. */
+function describeStartError(cause: unknown): AgentPopupError {
+  // Browsers reject with a DOMException, which isn't always an `Error`
+  const name = typeof cause === 'object' && cause !== null && 'name' in cause ? cause.name : '';
+  const microphoneError = DEVICE_ERROR_NAMES.includes(String(name))
+    ? describeMediaError('Microphone', cause, {
+        blockedHint: "Allow it in your browser's site settings, then open this again.",
+        unavailableHint: RETRY_HINT,
+      })
+    : undefined;
+  return microphoneError
+    ? { title: microphoneError.label, description: microphoneError.hint }
+    : { title: 'Could not connect to the agent', description: RETRY_HINT };
 }
 
 function TriggerProvider({ ...props }: ComponentProps<typeof Trigger>) {
@@ -107,10 +132,7 @@ export function AgentPopup_01({
       if (cancelled) return;
 
       console.error('agent-popup-01: session.start failed:', cause);
-      setError({
-        title: 'Could not connect to the agent',
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
+      setError(describeStartError(cause));
     });
     return () => {
       cancelled = true;

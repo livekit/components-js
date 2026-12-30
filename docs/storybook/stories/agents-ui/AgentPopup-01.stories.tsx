@@ -5,6 +5,12 @@ import { TokenSource } from 'livekit-client';
 import { AgentPopup_01, AgentPopupProps } from '@livekit/agents-ui';
 
 const TOKEN_SOURCE = TokenSource.endpoint('/api/agents-ui/token');
+const CONNECTION_FAILS = TokenSource.custom(() =>
+  Promise.reject(new Error('could not establish signal connection: 401')),
+);
+const MICROPHONE_BLOCKED = TokenSource.custom(() =>
+  Promise.reject(new DOMException('Permission denied', 'NotAllowedError')),
+);
 
 interface Args extends Omit<
   AgentPopupProps,
@@ -154,4 +160,14 @@ export const Config: StoryObj<AgentPopupProps> = {
       </div>
     );
   },
+};
+
+/** Every call fails to connect. Open the popup to see why. The raw error is only in the console. */
+export const ConnectionFails: StoryObj = {
+  render: () => <AgentPopup_01 tokenSource={CONNECTION_FAILS} />,
+};
+
+/** The browser blocks the microphone. Open the popup to see how to fix it. */
+export const MicrophoneBlocked: StoryObj = {
+  render: () => <AgentPopup_01 tokenSource={MICROPHONE_BLOCKED} />,
 };

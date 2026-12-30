@@ -296,7 +296,7 @@
           "type": "registry:component"
         }
       ],
-      "dependencies": ["@livekit/components-react@^2.0.0", "streamdown"],
+      "dependencies": ["@livekit/components-react@^2.0.0", "lucide-react", "streamdown"],
       "registryDependencies": [
         "message-scroller",
         "message",
@@ -472,6 +472,7 @@
       "registryDependencies": [
         "utils",
         "button",
+        "@agents-ui/agent-icon-toggle",
         "@agents-ui/agent-session-provider",
         "@agents-ui/start-audio-button",
         "@agents-ui/agent-session-view-01"

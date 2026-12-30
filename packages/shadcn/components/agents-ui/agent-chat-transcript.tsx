@@ -2,9 +2,10 @@
 
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { type AgentState, type ReceivedMessage } from '@livekit/components-react';
+import { CircleAlertIcon } from 'lucide-react';
 import { Streamdown } from 'streamdown';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
-import { Message, MessageContent } from '@/components/ui/message';
+import { Message, MessageContent, MessageFooter } from '@/components/ui/message';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
 import {
   MessageScroller,
@@ -78,12 +79,15 @@ export interface AgentChatTranscriptLabels {
   thinking: string;
   /** What screen readers hear for someone else's new message. Gets the text and the message. */
   messageAnnouncement: (text: string, message: ReceivedMessage) => string;
+  /** Under a reply that stopped before it was finished. Screen readers hear it too. */
+  replyCutOff: string;
 }
 
 export const defaultAgentChatTranscriptLabels: AgentChatTranscriptLabels = {
   thinking: 'Thinking...',
   messageAnnouncement: (text, { from }) =>
     `${(from && !from.isAgent && (from.name || from.identity)) || 'Agent'}: ${text}`,
+  replyCutOff: 'This reply was cut off.',
 };
 
 /** Fills in defaults for any label that's missing or `undefined`, such as an untranslated one. */
@@ -94,6 +98,7 @@ function withDefaultLabels(
     thinking: labels.thinking ?? defaultAgentChatTranscriptLabels.thinking,
     messageAnnouncement:
       labels.messageAnnouncement ?? defaultAgentChatTranscriptLabels.messageAnnouncement,
+    replyCutOff: labels.replyCutOff ?? defaultAgentChatTranscriptLabels.replyCutOff,
   };
 }
 
@@ -159,14 +164,27 @@ interface TrackedMessage {
 }
 
 /**
- * Which messages are announced: not your own, and not transcripts of audio
- * (`lk.transcribed_track_id`), which the voice already said aloud. Text replies from an agent with
- * its audio off have no track, so they're announced. History is skipped separately, below.
+ * Whether someone else's message stopped before it was finished, such as when the agent left partway
+ * through. Earlier versions of `@livekit/components-react` have no `status`, so its type is loose.
  */
-function shouldAnnounce(message: ReceivedMessage) {
-  const isOwn = message.from?.isLocal;
-  const isTranscribedAudio = Boolean(message.attributes?.['lk.transcribed_track_id']);
-  return !isOwn && !isTranscribedAudio;
+function isCutOff(message: ReceivedMessage) {
+  return !message.from?.isLocal && (message as { status?: string }).status === 'failed';
+}
+
+/**
+ * The messages to announce: not your own, and not transcripts of audio
+ * (`lk.transcribed_track_id`), which the voice already said aloud. Text replies from an agent with
+ * its audio off have no track, so they're announced. A reply that was cut off says so at its end,
+ * spoken or not. History is skipped separately, below.
+ */
+function getAnnouncedMessages(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
+  return messages.flatMap((message) => {
+    if (message.from?.isLocal) return [];
+    const isTranscribedAudio = Boolean(message.attributes?.['lk.transcribed_track_id']);
+    if (!isCutOff(message)) return isTranscribedAudio ? [] : [message];
+    const text = isTranscribedAudio ? '' : message.message;
+    return [{ ...message, message: `${text}\n\n${labels.replyCutOff}` }];
+  });
 }
 
 /**
@@ -177,7 +195,7 @@ function shouldAnnounce(message: ReceivedMessage) {
  * How it fits together: https://github.com/livekit/components-js/blob/main/packages/shadcn/components/agents-ui/agent-chat-transcript.md
  */
 function useMessageAnnouncement(messages: ReceivedMessage[], labels: AgentChatTranscriptLabels) {
-  const remoteMessages = messages.filter(shouldAnnounce);
+  const remoteMessages = getAnnouncedMessages(messages, labels);
   const [tracked] = useState(
     () =>
       new Map<string, TrackedMessage>(
@@ -414,6 +432,12 @@ export function AgentChatTranscript({
                           )}
                         </BubbleContent>
                       </Bubble>
+                      {isCutOff(receivedMessage) && (
+                        <MessageFooter className="gap-1.5">
+                          <CircleAlertIcon aria-hidden className="text-destructive size-3.5" />
+                          {labels.replyCutOff}
+                        </MessageFooter>
+                      )}
                     </MessageContent>
                   </Message>
                 </MessageScrollerItem>

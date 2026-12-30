@@ -74,6 +74,7 @@ export function useInputControls({
   onDeviceError,
 }: UseInputControlsProps = {}): UseInputControlsReturn {
   const {
+    isConnected,
     local: { microphoneTrack },
   } = useSessionContext();
 
@@ -104,6 +105,12 @@ export function useInputControls({
   useEffect(() => {
     if (cameraToggle.enabled) setCameraError(undefined);
   }, [cameraToggle.enabled]);
+
+  // An error from one call doesn't carry over to the next
+  useEffect(() => {
+    if (!isConnected) return;
+    return () => setMicrophoneError(undefined);
+  }, [isConnected]);
 
   const screenShareToggle = useTrackToggle({
     source: Track.Source.ScreenShare,

@@ -1,5 +1,16 @@
 # @livekit/components-core
 
+## 0.13.0
+
+### Minor Changes
+
+- Surface text and chat stream lifecycle, and stop uncaught `DataStreamError`s. `TextStreamData` (`useTextStream`/`useTranscriptions`) and `ReceivedChatMessage` (`useChat`) now each carry a `status` (`TextStreamStatus` and `ReceivedMessageStatus` respectively: `Streaming`/`Complete`/`Failed`), with the error exposed on failed entries. - [#1508](https://github.com/livekit/components-js/pull/1508) ([@1egoman](https://github.com/1egoman))
+
+### Patch Changes
+
+- Send the legacy chat message only to the `destinationIdentities` passed to `send`, so a private chat message is no longer broadcast to the whole room on the legacy topic. - [#1547](https://github.com/livekit/components-js/pull/1547) ([@csh0034](https://github.com/csh0034))
+- Match only standard participants when `useRemoteParticipant` is given `kind: ParticipantKind.STANDARD`. - [#1531](https://github.com/livekit/components-js/pull/1531) ([@imeerkhurram](https://github.com/imeerkhurram))
+
 ## 0.12.17
 
 ### Patch Changes

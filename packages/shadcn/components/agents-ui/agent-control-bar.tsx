@@ -215,14 +215,12 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
 interface EndCallProps {
   variant: Variant;
   disabled: boolean;
-  /** Hides the text on wider bars too, since your own controls need the room for longer. */
-  hasActions: boolean;
   onClick?: () => void;
   className?: string;
 }
 
 /** End call, with as much of its text as the bar has room for. */
-function EndCall({ variant, disabled, hasActions, onClick, className }: EndCallProps) {
+function EndCall({ variant, disabled, onClick, className }: EndCallProps) {
   const styles = VARIANT_STYLES[variant];
 
   return (
@@ -231,22 +229,8 @@ function EndCall({ variant, disabled, hasActions, onClick, className }: EndCallP
       disabled={disabled}
       className={cn(className, styles.endCall)}
     >
-      <span
-        className={cn(
-          'sr-only',
-          styles.endCallText,
-          hasActions ? '@md/agent-control-bar:not-sr-only' : '@sm/agent-control-bar:not-sr-only',
-        )}
-      >
-        End{' '}
-        <span
-          className={cn(
-            'sr-only',
-            hasActions ? '@lg/agent-control-bar:not-sr-only' : '@md/agent-control-bar:not-sr-only',
-          )}
-        >
-          call
-        </span>
+      <span className={cn('sr-only @sm/agent-control-bar:not-sr-only', styles.endCallText)}>
+        End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
       </span>
     </AgentDisconnectButton>
   );
@@ -640,7 +624,6 @@ export function AgentControlBar({
       <EndCall
         variant={variant}
         disabled={!isConnected}
-        hasActions={hasActions}
         onClick={onDisconnect}
         // As wide as the send button while its text is hidden
         className={cn(isAlwaysChat && 'has-[>svg]:px-2.5')}

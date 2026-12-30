@@ -8,7 +8,7 @@ import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visu
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerWave } from '@/hooks/agents-ui/use-agent-audio-visualizer-wave';
-import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 import { cn } from '@/lib/utils';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
@@ -137,6 +137,11 @@ interface WaveShaderProps {
   /** Called when the browser can't render the shader. */
   onUnsupported?: () => void;
   /**
+   * Draws only when a value changes instead of every frame, for when the visualizer is still.
+   * @default false
+   */
+  paused?: boolean;
+  /**
    * Class name
    * @default ''
    */
@@ -192,6 +197,7 @@ function WaveShader({
   frequency = 20.0,
   lineWidth = 2.0,
   blur = 0.5,
+  paused = false,
   onUnsupported,
   ref,
   className,
@@ -206,6 +212,7 @@ function WaveShader({
       <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={globalThis.devicePixelRatio ?? 1}
         onUnsupported={onUnsupported}
         uniforms={{
@@ -361,6 +368,8 @@ export function AgentAudioVisualizerWave({
     volume,
     motion,
   });
+  // Still frames don't change, so the shader only draws when a value does
+  const paused = useAgentMotion(motion) === 'still';
   const [isUnsupported, setIsUnsupported] = useState(false);
 
   if (isUnsupported) {
@@ -386,6 +395,7 @@ export function AgentAudioVisualizerWave({
     <WaveShader
       onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
+      paused={paused}
       data-lk-state={agentState}
       speed={speed}
       color={color}

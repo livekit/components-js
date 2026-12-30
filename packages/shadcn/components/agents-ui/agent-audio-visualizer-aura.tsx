@@ -9,7 +9,7 @@ import { AgentAudioVisualizerRadial } from '@/components/agents-ui/agent-audio-v
 import { ReactShaderToy } from '@/components/agents-ui/react-shader-toy';
 import { useCurrentColorRgb } from '@/hooks/agents-ui/use-current-color-rgb';
 import { useAgentAudioVisualizerAura } from '@/hooks/agents-ui/use-agent-audio-visualizer-aura';
-import { type AgentMotionPreference } from '@/hooks/agents-ui/use-agent-motion';
+import { type AgentMotionPreference, useAgentMotion } from '@/hooks/agents-ui/use-agent-motion';
 import { useAgentVisualizerState } from '@/hooks/agents-ui/use-agent-visualizer-state';
 import { cn } from '@/lib/utils';
 
@@ -212,6 +212,11 @@ interface AuraShaderProps {
   /** Called when the browser can't render the shader. */
   onUnsupported?: () => void;
   /**
+   * Draws only when a value changes instead of every frame, for when the visualizer is still.
+   * @default false
+   */
+  paused?: boolean;
+  /**
    * Aurora wave speed
    * @default 1.0
    */
@@ -312,6 +317,7 @@ function AuraShader({
   colorShift = 1.0,
   brightness = 1.0,
   themeMode: themeModeProp,
+  paused = false,
   onUnsupported,
   ref,
   className,
@@ -329,6 +335,7 @@ function AuraShader({
       <span {...probeProps} />
       <ReactShaderToy
         fs={shaderSource}
+        paused={paused}
         devicePixelRatio={devicePixelRatio}
         onUnsupported={onUnsupported}
         uniforms={{
@@ -478,6 +485,8 @@ export function AgentAudioVisualizerAura({
     volume,
     motion,
   );
+  // Still frames don't change, so the shader only draws when a value does
+  const paused = useAgentMotion(motion) === 'still';
   const [isUnsupported, setIsUnsupported] = useState(false);
 
   if (isUnsupported) {
@@ -503,6 +512,7 @@ export function AgentAudioVisualizerAura({
     <AuraShader
       onUnsupported={() => setIsUnsupported(true)}
       ref={ref}
+      paused={paused}
       data-lk-state={agentState}
       blur={0.2}
       color={color}

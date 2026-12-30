@@ -606,6 +606,25 @@ describe('A2ATransport.requestMessageStream', () => {
     await rejection;
   });
 
+  test('rejects with CredentialsFailed, caused by the token error, when the token source fails', async () => {
+    // The token endpoint refuses to mint a token.
+    const failure = new Error('token refused');
+    const transport = new A2ATransport(
+      TokenSource.custom(async () => {
+        throw failure;
+      }),
+      {
+        baseUrl: 'https://p.livekit.cloud/agents/a/dev/chat',
+      },
+    );
+
+    await expect(transport.requestMessageStream('hi')).rejects.toMatchObject({
+      name: 'A2ATransportError',
+      reason: A2ATransportErrorReason.CredentialsFailed,
+      cause: failure,
+    });
+  });
+
   test('rejects an aborted request with an A2ATransportError, not a DOMException', async () => {
     const transport = new A2ATransport(
       TokenSource.custom(() => new Promise(() => {})),

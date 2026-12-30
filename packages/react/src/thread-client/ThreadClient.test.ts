@@ -221,6 +221,22 @@ describe('ThreadClient', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('a failed token fetch rejects with CredentialsFailed, caused by the token error', async () => {
+    // The token endpoint refuses to mint a token.
+    const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
+    const failure = new Error('token refused');
+    const client = new ThreadClient(serverUrl, async () => {
+      throw failure;
+    });
+
+    await expect(client.delete('AT_1')).rejects.toMatchObject({
+      name: 'ThreadClientError',
+      reason: ThreadClientErrorReason.CredentialsFailed,
+      cause: failure,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   test('aborting while the token is being fetched rejects with Aborted without a request', async () => {
     const calls = mockFetch({ body: { thread: { threadId: 'AT_1' } } });
     const client = new ThreadClient(serverUrl, () => new Promise<string>(() => {}));

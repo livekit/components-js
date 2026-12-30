@@ -38,6 +38,11 @@ export enum A2ATransportErrorReason {
   MessageStreamRpcError = 5,
   /** The agent answered `tasks/cancel` with a JSON-RPC error; see the error's `rpcCode`. */
   CancelTaskRpcError = 6,
+  /**
+   * The credentials couldn't be fetched: the token source failed or timed out. `cause` holds the
+   * underlying error.
+   */
+  CredentialsFailed = 7,
 }
 
 /** An error thrown by {@link A2ATransport} (and {@link agentEndpointUrl}). */
@@ -52,14 +57,24 @@ export class A2ATransportError extends Error {
   constructor(
     reason: A2ATransportErrorReason,
     message: string,
-    options?: { status?: number; rpcCode?: number },
+    options?: { status?: number; rpcCode?: number; cause?: unknown },
   ) {
-    super(message);
+    super(message, { cause: options?.cause });
     this.name = 'A2ATransportError';
     this.reason = reason;
     this.reasonName = A2ATransportErrorReason[reason];
     this.status = options?.status;
     this.rpcCode = options?.rpcCode;
+  }
+
+  /** The credentials couldn't be fetched; `cause` is the token source's error. */
+  static credentialsFailed(cause: unknown): A2ATransportError {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return new A2ATransportError(
+      A2ATransportErrorReason.CredentialsFailed,
+      `Failed to fetch the credentials: ${detail}`,
+      { cause },
+    );
   }
 }
 
@@ -505,8 +520,13 @@ export class A2ATransport extends (EventEmitter as new () => TypedEmitter<A2ATra
     this.publicApiUrl = options.publicApiUrl;
   }
 
-  private getCredentials(): Promise<TokenSourceResponseObject> {
-    return this.credentialsFetch();
+  /** Fetch the credentials, wrapping a failure in a `CredentialsFailed` error. */
+  private async getCredentials(): Promise<TokenSourceResponseObject> {
+    try {
+      return await this.credentialsFetch();
+    } catch (err) {
+      throw A2ATransportError.credentialsFailed(err);
+    }
   }
 
   private async getThreadClient(): Promise<ThreadClient> {

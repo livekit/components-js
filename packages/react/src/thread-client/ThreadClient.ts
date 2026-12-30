@@ -254,6 +254,11 @@ export enum ThreadClientErrorReason {
   FetchFailed = 17,
   /** The response body could not be read or is not valid JSON; `cause` holds the underlying error. */
   BodyParseFailed = 18,
+  /**
+   * The credentials couldn't be fetched: the token source failed or timed out. `cause` holds the
+   * underlying error.
+   */
+  CredentialsFailed = 19,
 }
 
 /**
@@ -327,6 +332,17 @@ export class ThreadClientError extends Error {
     this.status = status;
     this.reason = reason;
     this.reasonName = ThreadClientErrorReason[reason];
+  }
+
+  /** The credentials couldn't be fetched; `cause` is the token source's error. */
+  static credentialsFailed(cause: unknown): ThreadClientError {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    return new ThreadClientError(
+      0,
+      ThreadClientErrorReason.CredentialsFailed,
+      `Failed to fetch the credentials: ${detail}`,
+      { cause },
+    );
   }
 }
 
@@ -417,9 +433,18 @@ export class ThreadClient {
       options.requestTimeoutMilliseconds ?? DEFAULT_REQUEST_TIMEOUT_MILLISECONDS;
   }
 
+  /** Fetch the credentials, wrapping a failure in a `CredentialsFailed` error. */
+  private async fetchCredentials(): Promise<TokenSourceResponseObject> {
+    try {
+      return await this.credentials();
+    } catch (err) {
+      throw ThreadClientError.credentialsFailed(err);
+    }
+  }
+
   /** The scope a thread is created or listed in when none is given: the token's. */
   private async defaultScope(): Promise<string | undefined> {
-    const { participantToken } = await this.credentials();
+    const { participantToken } = await this.fetchCredentials();
     const payload = decodeTokenPayload(participantToken) as ReturnType<
       typeof decodeTokenPayload
     > & { agentThread?: { scope?: string } };
@@ -604,7 +629,7 @@ export class ThreadClient {
     }
     // Fetching credentials can take a round trip (or hang); an abort meanwhile ends the request.
     const { serverUrl, participantToken: token } = await untilAborted(
-      this.credentials(),
+      this.fetchCredentials(),
       options.signal,
       abortedError,
     );

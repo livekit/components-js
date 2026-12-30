@@ -42,7 +42,6 @@ interface VariantStyles {
   startCall?: string;
   send: string;
   endCall?: string;
-  endCallText?: string;
 }
 
 // The same border as the `outline` device buttons
@@ -70,8 +69,7 @@ const VARIANT_STYLES: Record<Variant, VariantStyles> = {
     chatInput: '[&_button]:rounded-full',
     startCall: 'bg-accent hover:bg-foreground/10 dark:hover:bg-foreground/10 rounded-full',
     send: 'rounded-full',
-    endCall: 'rounded-full font-mono text-xs font-bold tracking-wider',
-    endCallText: 'uppercase',
+    endCall: 'rounded-full font-mono text-xs font-bold tracking-wider uppercase',
   },
 };
 
@@ -212,30 +210,6 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
   );
 }
 
-interface EndCallProps {
-  variant: Variant;
-  disabled: boolean;
-  onClick?: () => void;
-  className?: string;
-}
-
-/** End call, with as much of its text as the bar has room for. */
-function EndCall({ variant, disabled, onClick, className }: EndCallProps) {
-  const styles = VARIANT_STYLES[variant];
-
-  return (
-    <AgentDisconnectButton
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(className, styles.endCall)}
-    >
-      <span className={cn('sr-only @sm/agent-control-bar:not-sr-only', styles.endCallText)}>
-        End <span className="sr-only @md/agent-control-bar:not-sr-only">call</span>
-      </span>
-    </AgentDisconnectButton>
-  );
-}
-
 interface LayoutProps extends DeviceControlsProps {
   onSend?: (message: string) => void | Promise<void>;
   actions?: ReactNode;
@@ -273,7 +247,7 @@ function ToggleChatLayout({
         <AgentChatInput chatOpen={chatOpen} onSend={onSend} className={styles.chatInput} />
       </motion.div>
 
-      <div className={cn('flex gap-1', actions && 'flex-wrap')}>
+      <div className="flex flex-wrap gap-1">
         <div className="flex grow gap-1">
           <DeviceControls variant={variant} inputControls={inputControls} visible={visible} />
 
@@ -291,15 +265,11 @@ function ToggleChatLayout({
           )}
         </div>
 
-        {actions ? (
-          // Moves to a new line as one on a narrow bar
-          <div className="ml-auto flex min-w-0 items-center gap-1">
-            {actions}
-            {endCall}
-          </div>
-        ) : (
-          endCall
-        )}
+        {/* Moves to a new line as one on a narrow bar */}
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          {actions}
+          {endCall}
+        </div>
       </div>
     </>
   );
@@ -621,13 +591,13 @@ export function AgentControlBar({
     onSend,
     actions: hasActions ? actionsProp : undefined,
     endCall: visibleControls.leave && (
-      <EndCall
-        variant={variant}
-        disabled={!isConnected}
+      <AgentDisconnectButton
         onClick={onDisconnect}
-        // As wide as the send button while its text is hidden
-        className={cn(isAlwaysChat && 'has-[>svg]:px-2.5')}
-      />
+        disabled={!isConnected}
+        className={VARIANT_STYLES[variant].endCall}
+      >
+        End call
+      </AgentDisconnectButton>
     ),
   };
 

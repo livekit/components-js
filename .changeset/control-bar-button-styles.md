@@ -2,12 +2,12 @@
 '@livekit/agents-ui': minor
 ---
 
-In `AgentControlBar`, blue now means on, and red only means End call or an error, with every
-`variant`.
+`AgentControlBar` uses the same colors with every `variant`: solid red for End call, pale red for a
+microphone or camera that's off, and blue for screen share and chat while they're on.
 
-- The microphone, camera, screen share, and chat buttons are blue while they're on. When off, they're
-  gray, or bordered with `variant="outline"`, instead of red.
+- Every other button is gray, or bordered with `variant="outline"`.
+- With `livekit`, End call is solid red instead of pale red.
+- Screen share keeps the same icon when it's off, instead of a crossed-out one.
 - Icons are at full strength whether a button is on or off, and only fade when it's disabled.
 - The End call button's text is in sentence case, except with `livekit`, where it stays uppercase.
-- `AgentTrackControl` and `AgentTrackToggle` have the same gray and bordered styles on their own, so
-  they're no longer red when off either.
+- `AgentTrackControl` and `AgentTrackToggle` have the same styles on their own.

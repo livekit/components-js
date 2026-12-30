@@ -24,6 +24,10 @@ const selectVariants = cva(
     'rounded-l-none pl-2 shadow-none',
     // The menu's arrow is as dark as the toggle's icon
     "[&_svg]:opacity-100 [&_svg:not([class*='text-'])]:text-foreground",
+    'peer-data-[state=off]/track:bg-destructive/10 peer-data-[state=off]/track:hover:bg-destructive/15',
+    'dark:peer-data-[state=off]/track:bg-destructive/10 dark:peer-data-[state=off]/track:hover:bg-destructive/15',
+    'peer-data-[state=off]/track:border-destructive/20 peer-data-[state=off]/track:[&_svg]:text-destructive!',
+    'peer-data-[state=off]/track:focus-visible:border-destructive peer-data-[state=off]/track:focus-visible:ring-destructive/30',
   ],
   {
     variants: {
@@ -319,7 +323,7 @@ export function AgentTrackControl({
             audioTrack={resolvedPressed ? audioTrack : undefined}
             className="audiovisualizer flex h-6 w-auto items-center justify-center gap-0.5"
           >
-            <span className="bg-foreground data-lk-muted:bg-muted h-full min-h-0.5 w-0.5 origin-center" />
+            <span className="bg-foreground group-data-[state=off]/track:bg-destructive data-lk-muted:bg-muted h-full min-h-0.5 w-0.5 origin-center" />
           </AgentAudioVisualizerBar>
         )}
       </AgentTrackToggle>

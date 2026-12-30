@@ -18,14 +18,15 @@ const HISTORY_BATCH_SIZE = 3;
 
 /**
  * Strips Markdown punctuation that would be read aloud. Leaves lone symbols like `5 * 3`. Link text
- * can't hold `[`, so a long run of `[` stays fast. A link's URL can hold one level of `()`.
+ * can't hold `[`, and bold text can't hold its own marker, so long runs of either stay fast. A
+ * link's URL can hold one level of `()`.
  */
 function toSpokenText(markdown: string) {
   return markdown
-    .replace(/^\s*```.*$/gm, '')
+    .replace(/^[ \t]*```.*$/gm, '')
     .replace(/`([^`\n]+)`/g, '$1')
     .replace(/!?\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
-    .replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, '$2')
+    .replace(/(\*\*|__|~~)(?=\S)((?:(?!\1)[^\n])*\S)\1/g, '$2')
     .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2')
     .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2')
     .replace(/^\s{0,3}(#{1,6}|>|[-*+])\s+/gm, '')

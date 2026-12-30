@@ -138,7 +138,12 @@ type SessionActions = {
 
   prepareConnection: () => Promise<void>;
 
-  /** Connect to the underlying room and dispatch any agents */
+  /**
+   * Connect to the underlying room and dispatch any agents.
+   *
+   * Rejects if it can't connect. If it connects but a device can't start, it rejects with the
+   * device's error, and the session stays connected.
+   */
   start: (options?: SessionConnectOptions) => Promise<void>;
 
   /** Disconnect from the underlying room */
@@ -676,16 +681,16 @@ export function useSession(
       room.once(RoomEvent.Disconnected, onDisconnected);
 
       let tokenDispatchesAgent = false;
-      await Promise.all([
-        tokenSourceFetch().then(({ serverUrl, participantToken }) => {
-          const participantTokenPayload = decodeTokenPayload(participantToken);
-          const participantTokenAgentDispatchCount =
-            participantTokenPayload.roomConfig?.agents?.length ?? 0;
-          tokenDispatchesAgent = participantTokenAgentDispatchCount > 0;
+      const connecting = tokenSourceFetch().then(({ serverUrl, participantToken }) => {
+        const participantTokenPayload = decodeTokenPayload(participantToken);
+        const participantTokenAgentDispatchCount =
+          participantTokenPayload.roomConfig?.agents?.length ?? 0;
+        tokenDispatchesAgent = participantTokenAgentDispatchCount > 0;
 
-          return room.connect(serverUrl, participantToken, roomConnectOptions);
-        }),
+        return room.connect(serverUrl, participantToken, roomConnectOptions);
+      });
 
+      const startingTracks = Promise.all([
         // Start microphone (with preconnect buffer) by default
         tracks.microphone?.enabled
           ? room.localParticipant.setMicrophoneEnabled(
@@ -709,6 +714,12 @@ export function useSession(
             )
           : Promise.resolve(),
       ]);
+      // Handled below, once the connection settles
+      startingTracks.catch(() => {});
+
+      // Wait for the connection first, so a blocked device doesn't hide that it failed
+      await connecting;
+      await startingTracks;
 
       await waitUntilConnected(signal);
       if (tokenDispatchesAgent) {

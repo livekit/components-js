@@ -67,6 +67,7 @@ export function Trigger({
           isConnecting && 'animate-spin',
           isConnecting &&
             'bg-current/30 bg-conic from-transparent from-30% via-current via-50% to-transparent to-70%',
+          isConnecting && 'forced-colors:forced-color-adjust-none forced-colors:text-[CanvasText]!',
           isDestructive && 'bg-transparent',
         )}
         style={{ color }}
@@ -75,6 +76,7 @@ export function Trigger({
         className={cn(
           'absolute z-10 grid place-items-center rounded-full transition-colors inset-0',
           isConnecting && 'bg-background text-background inset-0.5',
+          isConnecting && 'forced-colors:forced-color-adjust-none forced-colors:bg-[Canvas]',
           isDestructive && 'bg-destructive text-white',
         )}
       >
@@ -99,7 +101,7 @@ export function Trigger({
           // Pick black vs white based on the user-set brand color so the
           // icon stays readable across a bright yellow, deep navy, etc.
           <BotIcon
-            className="text-background size-6"
+            className="text-background size-6 forced-colors:text-[CanvasText]!"
             aria-hidden="true"
             style={
               color

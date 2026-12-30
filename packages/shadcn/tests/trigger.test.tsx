@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
+import { MotionConfig } from 'motion/react';
 import { Trigger } from '@/components/agents-ui/blocks/agent-popup-01/components/trigger';
 
 describe('Trigger', () => {
@@ -76,6 +77,16 @@ describe('Trigger', () => {
         error={{ title: 'Oops', description: 'Failed' }}
         onToggle={vi.fn()}
       />,
+    );
+    const ring = screen.getByRole('button').querySelector('.animate-spin');
+    expect(ring).toBeNull();
+  });
+
+  it('does not spin the connecting ring when reduced motion is on', () => {
+    render(
+      <MotionConfig reducedMotion="always">
+        <Trigger color="#3b82f6" isPressed={true} isConnected={false} onToggle={vi.fn()} />
+      </MotionConfig>,
     );
     const ring = screen.getByRole('button').querySelector('.animate-spin');
     expect(ring).toBeNull();

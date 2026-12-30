@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Children, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useChat, useSessionContext } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import { MessageSquareTextIcon } from 'lucide-react';
@@ -177,6 +177,7 @@ function DeviceControls({ variant, inputControls, visible }: DeviceControlsProps
 
 interface AlwaysChatLayoutProps extends DeviceControlsProps {
   isConnected: boolean;
+  canSend: boolean;
   canStart: boolean;
   onSend?: (message: string) => void | Promise<void>;
   onStartCall?: (options: StartCallOptions) => void | Promise<void>;
@@ -195,6 +196,7 @@ function AlwaysChatLayout({
   inputControls,
   visible,
   isConnected,
+  canSend,
   canStart,
   onSend,
   onStartCall,
@@ -227,7 +229,7 @@ function AlwaysChatLayout({
   }, [isConnected]);
 
   const showStart = canStart && !isConnected;
-  const hasControls = isConnected || actions != null;
+  const hasControls = isConnected || !!actions;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-1">
@@ -235,6 +237,7 @@ function AlwaysChatLayout({
       <AgentComposer
         // Switching between the session's chat and `onSend` would remount it, so pick once
         onSend={onSend}
+        disabled={!canSend}
         onError={console.error}
         className="contents"
       >
@@ -349,7 +352,8 @@ export interface AgentControlBarControls {
    */
   screenShare?: boolean;
   /**
-   * Whether to show the chat toggle control.
+   * Whether to show the chat toggle control. `chatMode="always"` has no toggle, and always shows
+   * its text box.
    *
    * @defaultValue true (if data publish permission is granted)
    */
@@ -381,6 +385,7 @@ export interface AgentControlBarProps extends UseInputControlsProps {
    * Sends a typed message, instead of the session's chat. Without it, the text box in
    * `chatMode="always"` is disabled until the session connects. Pass it or leave it out for the
    * control bar's lifetime.
+   * With it, people can type even when the session's token can't send data.
    */
   onSend?: (message: string) => void | Promise<void>;
   /**
@@ -467,7 +472,7 @@ export function AgentControlBar({
   variant = 'default',
   chatMode = 'toggle',
   onSend,
-  actions,
+  actions: actionsProp,
   onStartCall,
   onCallError,
   controls,
@@ -498,6 +503,11 @@ export function AgentControlBar({
     camera: controls?.camera ?? publishPermissions.camera,
     chat: controls?.chat ?? publishPermissions.data,
   };
+
+  // `condition && <Control />` can leave `false` or an empty value, which shows nothing
+  const actions = Children.toArray(actionsProp).some((child) => child !== '')
+    ? actionsProp
+    : undefined;
 
   const isAlwaysChat = chatMode === 'always';
   const isLivekit = variant === 'livekit';
@@ -561,6 +571,7 @@ export function AgentControlBar({
           inputControls={inputControls}
           visible={visibleControls}
           isConnected={isConnected}
+          canSend={!!onSend || publishPermissions.data}
           canStart={controls?.start ?? true}
           onSend={onSend}
           onStartCall={onStartCall}
@@ -584,7 +595,7 @@ export function AgentControlBar({
             />
           </motion.div>
 
-          <div className="flex gap-1">
+          <div className={cn('flex gap-1', actions && 'flex-wrap')}>
             <div className="flex grow gap-1">
               <DeviceControls
                 variant={variant}
@@ -610,10 +621,16 @@ export function AgentControlBar({
               )}
             </div>
 
-            {actions}
+            {/* Your own controls, which move to a new line with End call on a narrow bar */}
+            {actions && (
+              <div className="ml-auto flex min-w-0 items-center gap-1">
+                {actions}
+                {endCall}
+              </div>
+            )}
 
             {/* Disconnect */}
-            {endCall}
+            {!actions && endCall}
           </div>
         </>
       )}

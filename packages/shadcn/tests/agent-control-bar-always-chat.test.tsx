@@ -10,6 +10,7 @@ const endMock = vi.fn();
 const toggleMock = vi.fn();
 let connectionState: ConnectionState;
 let microphoneEnabled: boolean;
+let canPublishData: boolean;
 
 vi.mock('@livekit/components-react', () => ({
   useChat: () => ({ send: sendMock }),
@@ -40,7 +41,7 @@ vi.mock('@livekit/components-react', () => ({
   }),
   useLocalParticipantPermissions: () =>
     connectionState === ConnectionState.Connected
-      ? { canPublish: true, canPublishSources: [], canPublishData: true }
+      ? { canPublish: true, canPublishSources: [], canPublishData }
       : undefined,
   useMultibandTrackVolume: () => [0, 0, 0],
 }));
@@ -57,6 +58,7 @@ describe('AgentControlBar with chatMode="always"', () => {
     startMock.mockReset().mockResolvedValue(undefined);
     connectionState = ConnectionState.Disconnected;
     microphoneEnabled = false;
+    canPublishData = true;
   });
 
   it('has no start button by default', () => {
@@ -217,6 +219,24 @@ describe('AgentControlBar with chatMode="always"', () => {
     connectionState = ConnectionState.Connected;
     rerender(bar());
     expect(screen.getByRole('button', { name: 'Model' })).toBeInTheDocument();
+  });
+
+  it.each([false, null, '', [false]])('has no controls row for empty actions (%j)', (actions) => {
+    const { container } = render(<AgentControlBar chatMode="always" actions={actions} />);
+
+    const row = container.querySelector('[aria-label="Call controls"]')!.parentElement;
+    expect(row).toHaveAttribute('inert');
+  });
+
+  it("disables the text box when the token can't send data, unless onSend sends it", () => {
+    connectionState = ConnectionState.Connected;
+    canPublishData = false;
+    const { unmount } = render(<AgentControlBar chatMode="always" />);
+    expect(getInput()).toBeDisabled();
+    unmount();
+
+    render(<AgentControlBar chatMode="always" onSend={vi.fn()} />);
+    expect(getInput()).toBeEnabled();
   });
 
   it('hides start and end with controls', () => {

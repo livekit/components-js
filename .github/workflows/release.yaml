@@ -48,7 +48,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
       - id: verwalter
-        uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+        uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: release
           args: ${{ inputs.package && format('--package {0}', inputs.package) || '' }}
@@ -83,7 +83,7 @@ jobs:
       - run: pnpm install
       - run: pnpm turbo run build --filter='./packages/*'
       - run: pnpm gen:docs
-      - uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+      - uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -105,7 +105,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
-      - uses: livekit/verwalter@c27cdf33dd964fcbc16c348a6ba0f351fb82ad13 # v0.34.0
+      - uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: status
           args: --check

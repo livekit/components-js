@@ -193,6 +193,23 @@ describe('AgentControlBar with chatMode="always"', () => {
     expect(queryMicrophone()).not.toHaveAttribute('data-error');
   });
 
+  it("doesn't carry a microphone error over to the next call", async () => {
+    const user = userEvent.setup();
+    startMock.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    const { rerender } = render(<AgentControlBar chatMode="always" />);
+
+    await user.click(getStart());
+    connectionState = ConnectionState.Connected;
+    rerender(<AgentControlBar chatMode="always" />);
+    await waitFor(() => expect(queryMicrophone()).toHaveAttribute('data-error'));
+
+    connectionState = ConnectionState.Disconnected;
+    rerender(<AgentControlBar chatMode="always" />);
+    connectionState = ConnectionState.Connected;
+    rerender(<AgentControlBar chatMode="always" />);
+    expect(queryMicrophone()).not.toHaveAttribute('data-error');
+  });
+
   it('can start another call while the first still waits for the agent', async () => {
     const user = userEvent.setup();
     startMock.mockReturnValue(new Promise(() => {}));

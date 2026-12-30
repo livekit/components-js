@@ -51,6 +51,24 @@ describe('Email regex tests', () => {
     t.expect(createEmailRegExp().exec('mailto:livekit@gmail.com')?.[0]).toBe('livekit@gmail.com');
   });
 
+  test('leaves out the punctuation around an address', (t) => {
+    for (const text of [
+      'Write to jane@livekit.io, please',
+      'Is it jane@livekit.io?',
+      'Ask jane@livekit.io!',
+      'Try jane@livekit.io; or call',
+      'Support (jane@livekit.io) can help',
+      'Jane <jane@livekit.io> wrote',
+      'It is "jane@livekit.io" now',
+    ]) {
+      t.expect(text.match(createEmailRegExp())).toEqual(['jane@livekit.io']);
+    }
+    t.expect('jane@livekit.io,bob@livekit.io'.match(createEmailRegExp())).toEqual([
+      'jane@livekit.io',
+      'bob@livekit.io',
+    ]);
+  });
+
   test('exact', (t) => {
     for (const fixture of fixtures) {
       t.expect(createEmailRegExp({ exact: true }).test(fixture)).toBeTruthy();

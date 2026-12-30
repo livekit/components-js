@@ -34,7 +34,8 @@ export function createUrlRegExp(options: RegExOptions) {
   };
 
   const protocol = `(?:(?:[a-z]+:)?//)?`;
-  const auth = '(?:\\S+@)?';
+  // does not start with a bracket or quote, so that an email address in `(...)` or `<...>` is not a url
+  const auth = '(?:[^\\s,;"\'(<[]\\S*@)?';
   const ip = new RegExp(
     '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)){3}',
     'g',

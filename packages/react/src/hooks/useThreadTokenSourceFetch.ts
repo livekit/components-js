@@ -17,7 +17,28 @@ export type ThreadTokenSourceFetch = (force?: boolean) => Promise<TokenSourceRes
 const EMPTY_FETCH_OPTIONS: TokenSourceFetchOptions = {};
 
 /**
- * Wrap a thread's token source in a single fetch callback. Both `useThread` (for its transport and its
+ * How long a token fetch may take before it fails. Without a bound, a token endpoint that hangs would
+ * leave a thread loading forever, and hold up everything waiting on its credentials.
+ */
+const TOKEN_FETCH_TIMEOUT_MILLISECONDS = 15_000;
+
+/**
+ * A thread's token source didn't respond within the time allowed for a token fetch.
+ * @beta
+ */
+export class TokenFetchTimeoutError extends Error {
+  readonly timeoutMilliseconds: number;
+
+  constructor(timeoutMilliseconds: number) {
+    super(`The token source didn't respond within ${timeoutMilliseconds}ms`);
+    this.name = 'TokenFetchTimeoutError';
+    this.timeoutMilliseconds = timeoutMilliseconds;
+  }
+}
+
+/**
+ * Wrap a thread's token source in a single fetch callback, which fails with a
+ * {@link TokenFetchTimeoutError} if the source doesn't respond in time. Both `useThread` (for its transport and its
  * decode-on-mount) and `useThreadList` (for its `ThreadClient`) build on a token source this way.
  *
  * The returned callback's identity is stable across renders, and changes only when the token source or a
@@ -45,9 +66,16 @@ export function useThreadTokenSourceFetch(
 
   return React.useCallback<ThreadTokenSourceFetch>(
     (force) =>
-      tokenSource instanceof TokenSourceConfigurable
-        ? tokenSource.fetch(options, force)
-        : tokenSource.fetch(),
+      new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new TokenFetchTimeoutError(TOKEN_FETCH_TIMEOUT_MILLISECONDS));
+        }, TOKEN_FETCH_TIMEOUT_MILLISECONDS);
+        const fetched =
+          tokenSource instanceof TokenSourceConfigurable
+            ? tokenSource.fetch(options, force)
+            : tokenSource.fetch();
+        fetched.then(resolve, reject).finally(() => clearTimeout(timeout));
+      }),
     [tokenSource, options],
   );
 }

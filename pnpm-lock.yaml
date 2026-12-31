@@ -417,7 +417,7 @@ importers:
         specifier: ^2.13.2
         version: 2.20.2
       lucide-react:
-        specifier: ^1.0.0
+        specifier: ^1.33.0
         version: 1.78.0(@types/react@19.2.18)(react@19.2.8)
       motion:
         specifier: ^12.16.0

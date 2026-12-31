@@ -191,11 +191,17 @@ describe('AgentIconToggle', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button'));
+    const button = screen.getByRole('button');
+    await user.click(button);
 
     expect(onPressedChange).not.toHaveBeenCalled();
-    expect(screen.getByRole('button')).toHaveFocus();
+    expect(button).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Microphone blocked');
+    expect(button.querySelector('.lucide-circle-alert')).toBeInTheDocument();
+
+    // A click closes the tooltip, so hover again to see that it still shows the error
+    await user.unhover(button);
+    await user.hover(button);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Microphone blocked');
   });
 

@@ -1,5 +1,5 @@
 import { type Room, type TextStreamInfo } from 'livekit-client';
-import { from, scan, Subject, type Observable } from 'rxjs';
+import { from, scan, Subject, Subscription, type Observable } from 'rxjs';
 import { share, tap } from 'rxjs/operators';
 import { ParticipantAgentAttributes } from '../helper';
 
@@ -81,7 +81,7 @@ export function setupTextStream(room: Room, topic: string): Observable<TextStrea
   }
 
   const textStreamsSubject = new Subject<TextStreamData[]>();
-  let textStreams: TextStreamData[] = [];
+  let readers: Subscription;
 
   const segmentAttribute = ParticipantAgentAttributes.TranscriptionSegmentId;
 
@@ -92,7 +92,14 @@ export function setupTextStream(room: Room, topic: string): Observable<TextStrea
         // `share()` resets on refcount zero, so this runs once per subscription
         // window: on the first subscriber, and again after every reconnect on a
         // reused room. Each window starts from an empty buffer.
-        textStreams = [];
+        readers = new Subscription();
+        const textStreams: TextStreamData[] = [];
+        const headers = new WeakMap<TextStreamInfo, { order: number; segmentId?: string }>();
+        // A trailer can supply a missing segment id. Keep the header id when present.
+        const segmentOf = (info: TextStreamInfo) =>
+          headers.get(info)?.segmentId || info.attributes?.[segmentAttribute];
+        let nextReaderOrder = 0;
+
         room.registerTextStreamHandler(topic, async (reader, participantInfo) => {
           // Create an observable from the reader
           const streamObservable = from(reader).pipe(
@@ -101,28 +108,15 @@ export function setupTextStream(room: Room, topic: string): Observable<TextStrea
             }, ''),
           );
 
-          const isTranscription = !!reader.info.attributes?.[segmentAttribute];
+          // Header order determines which correction is newer, even if its
+          // first chunk arrives before the older reader's first chunk.
+          const info = reader.info;
+          const order = nextReaderOrder++;
+          headers.set(info, { order, segmentId: info.attributes?.[segmentAttribute] });
 
-          // Locate this reader's entry. Transcription updates for a segment arrive
-          // as separate streams sharing the same lk.segment_id, so they merge into
-          // a single entry; everything else is keyed by stream id.
-          const indexOfStream = () =>
-            textStreams.findIndex(
-              (stream) =>
-                stream.streamInfo.id === reader.info.id ||
-                (isTranscription &&
-                  stream.streamInfo.attributes?.[segmentAttribute] ===
-                    reader.info.attributes?.[segmentAttribute]),
-            );
-
-          // The index of this reader's entry, but only while this reader still
-          // owns it. In a merged transcription segment a newer reader takes the
-          // entry over, so an older reader that ends afterwards must not set the
-          // segment's status (or roll back its streamInfo).
-          const indexOwnedByReader = () => {
-            const index = indexOfStream();
-            return index !== -1 && textStreams[index].streamInfo.id === reader.info.id ? index : -1;
-          };
+          // Once replaced, a reader must not set the new owner's terminal status.
+          const indexOwnedByReader = () =>
+            textStreams.findIndex((entry) => entry.streamInfo === info);
 
           const emit = () => textStreamsSubject.next([...textStreams]);
 
@@ -131,29 +125,29 @@ export function setupTextStream(room: Room, topic: string): Observable<TextStrea
           // observable error by rethrowing it globally from a timer, so a benign
           // mid-stream disconnect surfaces as an uncaught DataStreamError that no
           // application code can catch.
-          streamObservable.subscribe({
+          const subscription = streamObservable.subscribe({
             next: (accumulatedText) => {
-              const index = indexOfStream();
+              const segmentId = segmentOf(info);
+              if (segmentId && accumulatedText === '') return;
+
+              // A segment belongs to its sender. Fall back to stream id for
+              // ordinary text streams, whose readers have no segment id.
+              const index = textStreams.findIndex((entry) => {
+                if (entry.participantInfo.identity !== participantInfo.identity) return false;
+                const other = segmentOf(entry.streamInfo);
+                return segmentId ? other === segmentId : !other && entry.streamInfo.id === info.id;
+              });
               if (index !== -1) {
-                textStreams[index] = {
-                  status: TextStreamStatus.Streaming,
-                  text: accumulatedText,
-                  participantInfo: textStreams[index].participantInfo,
-                  // Carry the latest streamInfo forward. Keeping the original would
-                  // freeze attributes that change over a segment's lifetime — notably
-                  // lk.transcription_final flipping "false" -> "true" on the final
-                  // user STT result.
-                  streamInfo: reader.info,
-                };
-              } else {
-                // Stream id wasn't found (new stream)
-                textStreams.push({
-                  status: TextStreamStatus.Streaming,
-                  text: accumulatedText,
-                  participantInfo,
-                  streamInfo: reader.info,
-                });
+                const owner = headers.get(textStreams[index].streamInfo);
+                if (owner && owner.order > order) return;
               }
+              textStreams[index === -1 ? textStreams.length : index] = {
+                status: TextStreamStatus.Streaming,
+                text: accumulatedText,
+                participantInfo,
+                // Keep the latest attributes, including lk.transcription_final.
+                streamInfo: info,
+              };
               emit();
             },
             // A clean close from the writer means the stream's text is whole. Nothing
@@ -192,9 +186,11 @@ export function setupTextStream(room: Room, topic: string): Observable<TextStrea
               emit();
             },
           });
+          readers.add(subscription);
         });
       },
       finalize: () => {
+        readers.unsubscribe();
         room.unregisterTextStreamHandler(topic);
       },
     }),

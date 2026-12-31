@@ -36,7 +36,8 @@ function createFakeRoom() {
     room,
     registerTextStreamHandler,
     disconnect: () => disconnectListeners.forEach((listener) => listener()),
-    push: (topic: string, reader: unknown) => handlers.get(topic)?.(reader, { identity: 'agent' }),
+    push: (topic: string, reader: unknown, identity = 'agent') =>
+      handlers.get(topic)?.(reader, { identity }),
   };
 }
 
@@ -46,6 +47,13 @@ function fakeReader(id: string, chunks: string[]) {
     async *[Symbol.asyncIterator]() {
       for (const chunk of chunks) yield chunk;
     },
+  };
+}
+
+function transcript(id: string, chunks: string[], final = false) {
+  return {
+    ...fakeReader(id, chunks),
+    info: { id, attributes: { 'lk.segment_id': '1', 'lk.transcription_final': String(final) } },
   };
 }
 
@@ -209,6 +217,144 @@ describe('setupTextStream', () => {
       sub.unsubscribe();
     },
   );
+
+  it('routes a correction by segment even when the sender reuses an earlier stream id', async () => {
+    const { room, push } = createFakeRoom();
+    let latest: TextStreamData[] = [];
+    const sub = setupTextStream(room, TOPIC).subscribe((entries) => (latest = entries));
+
+    for (const [id, segment, text] of [
+      ['a', 'one', 'Meet'],
+      ['b', 'two', 'Monday'],
+      ['a', 'two', 'Tuesday'],
+    ]) {
+      const reader = transcript(id, [text]);
+      reader.info.attributes['lk.segment_id'] = segment;
+      await push(TOPIC, reader);
+      await flush();
+    }
+
+    expect(latest.map((entry) => entry.text)).toEqual(['Meet', 'Tuesday']);
+    sub.unsubscribe();
+  });
+
+  it('can correct a segment id first reported when the earlier stream closes', async () => {
+    const { room, push } = createFakeRoom();
+    let latest: TextStreamData[] = [];
+    const sub = setupTextStream(room, TOPIC).subscribe((entries) => (latest = entries));
+    const attributes: Record<string, string> = {};
+    await push(TOPIC, {
+      info: { id: 'first', attributes },
+      async *[Symbol.asyncIterator]() {
+        yield 'Monday';
+        attributes['lk.segment_id'] = '1';
+      },
+    });
+    await flush();
+    await push(TOPIC, transcript('second', ['Tuesday'], true));
+    await flush();
+    expect(latest.map((entry) => entry.text)).toEqual(['Tuesday']);
+    sub.unsubscribe();
+  });
+
+  it('drops unfinished readers after the last subscriber leaves', async () => {
+    const { room, push } = createFakeRoom();
+    const stream = setupTextStream(room, TOPIC);
+    const first = stream.subscribe();
+    const release = new Future<void, never>();
+    await push(TOPIC, {
+      ...transcript('old', []),
+      async *[Symbol.asyncIterator]() {
+        await release.promise;
+        yield 'old';
+      },
+    });
+    await flush();
+    first.unsubscribe();
+
+    const after: string[][] = [];
+    const second = stream.subscribe((entries) => after.push(entries.map((e) => e.text)));
+    await push(TOPIC, fakeReader('new', ['new']));
+    await flush();
+    release.resolve?.();
+    await flush();
+
+    expect(after).toEqual([['new'], ['new']]);
+    second.unsubscribe();
+  });
+
+  it.each(['b', 'a'])(
+    'keeps separate senders for one segment id (second sender uses stream %s)',
+    async (secondId) => {
+      const { room, push } = createFakeRoom();
+      let latest: TextStreamData[] = [];
+      const sub = setupTextStream(room, TOPIC).subscribe((entries) => (latest = entries));
+
+      await push(TOPIC, transcript('a', ['Monday']), 'alex');
+      await flush();
+      await push(TOPIC, transcript(secondId, ['Tuesday']), 'blair');
+      await flush();
+      await push(TOPIC, transcript('a2', ['Monday morning']), 'alex');
+      await flush();
+
+      expect(latest).toMatchObject([
+        { participantInfo: { identity: 'alex' }, text: 'Monday morning' },
+        { participantInfo: { identity: 'blair' }, text: 'Tuesday' },
+      ]);
+      sub.unsubscribe();
+    },
+  );
+
+  it.each([
+    { name: 'late first chunk', prefix: '', replacement: ['Book Tuesday'], owner: 'newer' },
+    { name: 'late second chunk', prefix: 'Book ', replacement: ['Book Tuesday'], owner: 'newer' },
+    { name: 'empty chunk', prefix: 'Book ', replacement: [''], owner: 'older' },
+    { name: 'empty replacement', prefix: 'Book ', replacement: [], owner: 'older' },
+  ])('keeps the right transcription reader ($name)', async ({ prefix, replacement, owner }) => {
+    const { room, push } = createFakeRoom();
+    let latest: TextStreamData[] = [];
+    const sub = setupTextStream(room, TOPIC).subscribe((entries) => (latest = entries));
+    const release = new Future<void, never>();
+    await push(TOPIC, {
+      ...transcript('older', []),
+      async *[Symbol.asyncIterator]() {
+        if (prefix) yield prefix;
+        await release.promise;
+        yield 'Monday';
+      },
+    });
+    await flush();
+    await push(TOPIC, transcript('newer', replacement, true));
+    await flush();
+    release.resolve?.();
+    await flush();
+
+    expect(latest).toMatchObject([
+      {
+        text: owner === 'newer' ? 'Book Tuesday' : 'Book Monday',
+        status: TextStreamStatus.Complete,
+        streamInfo: {
+          id: owner,
+          attributes: { 'lk.transcription_final': String(owner === 'newer') },
+        },
+      },
+    ]);
+    sub.unsubscribe();
+  });
+
+  it('does not let an empty reader complete a failed stream with the same id', async () => {
+    const { room, push } = createFakeRoom();
+    let latest: TextStreamData[] = [];
+    const sub = setupTextStream(room, TOPIC).subscribe((entries) => (latest = entries));
+
+    await push(TOPIC, failingReader('a', ['partial'], new Error('interrupted')));
+    await flush();
+    await push(TOPIC, fakeReader('a', []));
+    await flush();
+
+    expect(latest).toMatchObject([{ text: 'partial', status: TextStreamStatus.Failed }]);
+    sub.unsubscribe();
+  });
 
   it('wraps a non-Error read failure in an Error', async () => {
     const { room, push } = createFakeRoom();
